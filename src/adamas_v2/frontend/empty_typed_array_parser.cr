@@ -1,8 +1,7 @@
 module AdamasV2
-  # Owns the measured `[] of Type` atom. The scanner decision is selected by
-  # ParseSession only when an otherwise unsupported `[` begins an expression;
-  # this parser admits adjacent brackets and horizontal marker spacing while
-  # sharing the common recursive type grammar for its element.
+  # Owns adjacent empty array atoms. ExperimentalAdamas may leave the element
+  # type contextual; `of Type` continues through the common recursive type
+  # grammar and the existing typed-array source corridor.
   private class EmptyTypedArrayParser
     @session : ParseSession
     @typed_suffix : TypedArraySuffixParser
@@ -26,7 +25,23 @@ module AdamasV2
             @session.unsupported(@session.source_span(opening.span.start_byte, closing.span.end_byte), "empty typed array brackets must be adjacent")
           end
           @session.consume_item
-          @typed_suffix.parse(opening, closing, [] of NodeRef)
+          if marker = @session.current_token
+            if marker.kind.keyword? && marker.value == "of"
+              return @typed_suffix.parse(opening, closing, [] of NodeRef)
+            end
+          end
+
+          unless @session.language_profile.experimental_adamas?
+            @session.unsupported(
+              @session.source_span(opening.span.start_byte, closing.span.end_byte),
+              "bare empty arrays require the experimental Adamas source profile"
+            )
+          end
+
+          @session.append(
+            SyntaxNodeKind::ArrayLiteral,
+            @session.source_span(opening.span.start_byte, closing.span.end_byte)
+          )
         end
       end
     end

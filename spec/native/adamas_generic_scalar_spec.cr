@@ -369,6 +369,7 @@ describe "G4a rigid generic composition" do
   {
     "same(x, 1_i32)"     => "1_i32",
     "same(x, 1)"         => "1",
+    "same(1, x)"         => "1",
     "same(1_i32, x)"     => "x",
     "same(x, y)"         => "y",
     "same(x, id(y))"     => "id(y)",
@@ -1009,6 +1010,35 @@ describe "Adamas generic scalar product graph" do
         [{"transform", ["Item", "Result"]}],
         "transform",
       )
+    end
+  end
+end
+
+describe "G4b direct generic diagnostics" do
+  {
+    "same([], [])"        => {"[]", "cannot infer", false},
+    "same(300, 1_u8)"     => {"300", "outside UInt8", false},
+    "same(1_u8, 300)"     => {"300", "outside UInt8", false},
+    "same(1, true)"       => {"1", "Bool", false},
+    "same(true, 1)"       => {"1", "Bool", false},
+    "same([300], [1_u8])" => {"300", "outside UInt8", false},
+    "same([], [1])"       => {"same([], [1])", "Array(Int32)", true},
+    "same([1], [])"       => {"same([1], [])", "Array(Int32)", true},
+    "same(1, 1_u8)"       => {"same(1, 1_u8)", "UInt8", true},
+  }.each do |call, test|
+    it "distinguishes contextual errors from native limitations in #{call}" do
+      prefix = "# café\ndef same(a : type T, b : T) -> T; a; end\n"
+      with_adamas_composition(prefix + call + "\n") do |product, output, _|
+        adamas_generic_scalar_expect_no_publication(product, output)
+        error = product.native_result.not_nil!.diagnostic.not_nil!
+        fragment, message, unsupported = test
+        error.message.should contain(message)
+        error.code.should eq(unsupported ? AdamasV2::NativeDiagnosticCode::UnsupportedSyntax : AdamasV2::NativeDiagnosticCode::InvalidType)
+        start = prefix.bytesize + call.byte_index(fragment).not_nil!
+        span = error.range.as(AdamasV2::SourceSpan)
+        span.start_byte.should eq(start)
+        span.end_byte.should eq(start + fragment.bytesize)
+      end
     end
   end
 end

@@ -355,9 +355,9 @@ module AdamasV2
         uses.concat(input_uses)
       end
       result_type_node = @session.node_for(result_type)
-      result = CallableTypeFormals.bare_segment(result_type_node) { |ref| @session.node_for(ref) }
+      result = AdamasGenericHeader.result_segment(result_type_node) { |ref| @session.node_for(ref) }
       unless result
-        @session.unsupported(result_type_node.span, "explicit type binders require a bare type variable for the definition result")
+        @session.unsupported(result_type_node.span, "a generic result must name an input type variable, optionally inside Array(T)")
       end
       if error = AdamasGenericHeader.binding_error(uses, result)
         @session.reject(error[0], ParseIssueCode::UnexpectedToken, error[1])

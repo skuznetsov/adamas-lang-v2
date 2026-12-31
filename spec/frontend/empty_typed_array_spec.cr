@@ -3,12 +3,13 @@ require "../spec_helper"
 private def empty_typed_array_parse(
   source : String,
   label : String,
+  language_profile : AdamasV2::SourceLanguageProfile = AdamasV2::SourceLanguageProfile::Crystal,
 ) : {AdamasV2::SourceRevision, AdamasV2::ParseResult}
   revision = AdamasV2::SourceRevision.capture(
     AdamasV2::SourceUnitKey.new("empty-typed-array-spec", "mem://empty-typed-array/#{label}", "root"),
     source.to_slice
   )
-  {revision, AdamasV2::Parser.new(revision).parse}
+  {revision, AdamasV2::Parser.new(revision, language_profile: language_profile).parse}
 end
 
 private def empty_typed_array_text(
@@ -39,6 +40,45 @@ private def empty_typed_array_expect_not_complete(source : String, label : Strin
 end
 
 describe "empty explicitly typed array atom" do
+  it "admits bare empty arrays only in the ExperimentalAdamas expression profile" do
+    source = "same([], [1_i32])\n[] of Int32\nitems[0]\n"
+    revision, result = empty_typed_array_parse(
+      source,
+      "contextual-empty-array",
+      AdamasV2::SourceLanguageProfile::ExperimentalAdamas
+    )
+    issue = result.issue.try { |item| "#{item.code}: #{item.message}" } || "none"
+    result.status.should eq(AdamasV2::ParseStatus::Complete), "status=#{result.status}, issue=#{issue}"
+    tree = result.tree.not_nil!
+
+    same = tree.nodes.find { |node| node.kind.call? && node.name == "same" }.not_nil!
+    same.call_form.should eq(AdamasV2::CallForm::ParenthesizedDirect)
+    same.children.size.should eq(2)
+    inferred_empty = tree.resolve(same.children[0])
+    inferred_empty.kind.should eq(AdamasV2::SyntaxNodeKind::ArrayLiteral)
+    inferred_empty.children.should be_empty
+    empty_typed_array_text(revision, inferred_empty.span).should eq("[]")
+    nonempty = tree.resolve(same.children[1])
+    nonempty.kind.should eq(AdamasV2::SyntaxNodeKind::NonemptyArrayLiteral)
+    nonempty.children.size.should eq(1)
+
+    arrays = tree.nodes.select { |node| node.kind.array_literal? }
+    arrays.size.should eq(2)
+    typed = arrays.find { |node| !node.children.empty? }.not_nil!
+    empty_typed_array_text(revision, typed.span).should eq("[] of Int32")
+    typed.children.size.should eq(1)
+
+    index_reads = tree.nodes.select { |node| node.kind.call? && node.call_form == AdamasV2::CallForm::IndexRead }
+    index_reads.size.should eq(1)
+    items_index = index_reads.first
+    items_index.not_nil!.name.should eq("[]")
+    empty_typed_array_text(revision, items_index.not_nil!.span).should eq("items[0]")
+
+    _crystal_revision, crystal_result = empty_typed_array_parse(source, "contextual-empty-array-crystal")
+    crystal_result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    crystal_result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+  end
+
   it "preserves an Array condition in block unless without else" do
     source = "class EmptyTypedArrayUnlessNoElseProbe\n  def condition : Bool\n    unless [] of Bool\n      false\n    end\n  end\nend\n"
     _revision, result = empty_typed_array_parse(source, "unless-array-no-else")

@@ -6,7 +6,8 @@ experimental `.adm` profile and preserves them through declaration
 inventory in bare, Array, and callback restrictions. G3 checks invariant
 Array restrictions and closed root-class ancestry in the local HIR matcher.
 G4a checks rigid scalar composition in the selected Adamas root graph.
-G4b–G5 and generic aggregates remain proposals.
+G4b checks contextual integer and array literals for one HIR candidate.
+G4c–G5 and generic aggregates remain proposals.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
 [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g4-add-bounded-context-and-nominal-constraints).
 
@@ -117,11 +118,77 @@ both Array input spellings and records their formals.
 Qualify the preferred result syntax separately, with callback arrows and
 non-generic signatures as controls. Keep the explicit binder unambiguous.
 
-### Order after G4a
+## G4b. Contextual literals
+
+**Implemented scope.** The [local matcher](../src/adamas_v2/semantic/project_hir/project_hir_type_unifier.cr)
+checks one explicit generic declaration and one positional call in an
+isolated `.adm` root. It reads literal evidence from the captured call.
+A fact about an unfinished expression can arrive later. A contextual `[]` has no independent type
+and must never be encoded as an unknown element type inside a closed key.
+Keep authored evaluation order independent from constraint order.
+
+1. Authenticate the call, declaration, every supplied fact and the
+   syntax of each literal. An annotation, a Boolean or an explicitly
+   typed integer supplies independent evidence. A nonempty array can
+   synthesize its element type from independent homogeneous elements.
+   Keep `[]` and unsuffixed numbers deferred. A missing nonliteral
+   fact keeps the call pending even when a result type is available.
+2. Solve invariant input equalities before bare inputs. Only a declared
+   invariant result such as `-> Array(T)` may fill an open binding from
+   a matching expected application. A bare `-> T` imposes an
+   assignability check only. A solved input cannot be widened by either.
+3. Default remaining unsuffixed integers to `Int32`. Check literals
+   against the resulting substitution, including nested elements, widths
+   and ranges. If no type fixes `[]`, ask for an annotation at the empty
+   literal. Return the checked argument types to this candidate alone.
+
+The [literal checker](../src/adamas_v2/semantic/project_hir/project_hir_contextual_literal.cr)
+handles Boolean values, signed decimal and hexadecimal integers, explicit
+`_i32` and `_u8` widths, adjacent `[]` and recursively literal arrays
+with or without `of Type`. The local type depth limit is eight. Other
+numeric widths, floating point and nonliteral elements inside a literal
+array stay outside this slice. Typed nonliteral arguments still enter as
+individual source-owned facts. A contextual result cannot be resubmitted
+as an independent type for `[]` or an unsuffixed integer.
+
+| Call and context | Local decision |
+| --- | --- |
+| `same([], [1])` or `same([1], [])` | `T = Array(Int32)` after defaulting. |
+| `same([1], [] of UInt8)` | Check `1` as `UInt8`. No intermediate `Int32` array. |
+| `same([], [])` with a bare `-> T` and expected `Array(UInt8)` | Ask for an element annotation at the first `[]`. |
+| `push([], 1)` with inputs `Array(T), T`, result `Array(T)` and expected `Array(UInt8)` | Bind `T = UInt8` before defaulting. Replacing `1` with `300` fails at the number. |
+| Same context with `push([], 1_i32)` | Report `Array(Int32)` against `Array(UInt8)` and retain the explicit input witness. |
+| `same(1, x)` and `same(x, 1)` in a scalar body with rigid `x : U` | Both fail at `1`. An explicit `1_i32` remains an independent witness. |
+
+**Coverage and publication.** A declaration-scope call appears as an
+unexpanded hook in the raw inventory. The candidate-local view can
+account for those records only when every one denotes a direct,
+parenthesized, block-free root call of the candidate's name in the
+same capture. A sibling hook, conditional declaration or macro keeps the
+environment incomplete. This view never changes raw coverage, selects an
+overload, authenticates macros or authorizes an instance. The independent
+scalar-fact path still works without a complete nominal environment.
+
+The [product diagnostic](../src/adamas_v2/native/project_native_call_graph_builder.cr)
+can refine a type or syntax refusal for one direct root call after
+the scalar body, macro and single-candidate checks. A solved `Array` or
+`UInt8` binding is reported as outside native scalar generics. Neither
+the HIR result nor this diagnostic supplies container lowering, an
+ownership rule or an allocation proof. Composite signatures remain
+unsupported by the scalar graph, even when unused.
+
+The [regressions](../spec/semantic/adamas_generic_constraints_spec.cr)
+compare 400 ordered pairs against explicit admissible type sets, replay
+late facts in both orders, and attack fabricated facts, stale captures,
+shadowed names and depth exhaustion. The [native checks](../spec/native/adamas_generic_scalar_spec.cr)
+verify exact byte ranges and absence of artifacts on refusal. Repeat
+after changes to source metadata, hooks, literal payloads, binding order,
+primitive authority or macro selection.
+
+### Order after G4b
 
 | Step | New evidence required before admission |
 | --- | --- |
-| G4b · contextual literals and application results | Recover an empty literal from an independent witness. Reverse argument order. Preserve invariant conflicts under result context. |
 | G4c · callbacks | Distinguish a synthesized result from a circular assumption. Check captures, lifetime, call count and effects including an allocating callback under `no alloc`. |
 | G4d · named constraints | Freeze ordinary resolution at the declaration. Admit only a declared capability with owner-authorized conformance. Exercise a richer concrete overload and a foreign competing implementation. |
 | G5 · private inference | Derive a direct forwarder from its body alone. Adding a caller cannot change an interface. |
@@ -129,14 +196,10 @@ non-generic signatures as controls. Keep the explicit binder unambiguous.
 
 ### Decisions for the next gates
 
-* **Literal evidence (G4b).** An unsuffixed integer may default to
-  `Int32` after independent witnesses have settled. Keep `pick(1, x)`
-  consistent with its root equivalent. A rigid `U` can include `Bool`,
-  so `same(x, 1)` cannot assume `U = Int32`. Neither can `same(x, [])`
-  assume a container. A known `Array(U)` can supply the element type in
-  `same(xs, [])`. With a solved `UInt8` witness, report an out-of-range
-  `300` at the literal in either argument order. Explicit suffixes keep
-  their own types. G4a uses only the existing scalar literal rules.
+* **Open element types.** A rigid `U` alone cannot justify checking
+  `same(x, [])`. A known `Array(U)` should give `same(xs, [])` its element
+  type when symbolic container bodies are supported. Keep this separate
+  from G4b's closed application keys.
 * **Substitution order.** Before enabling nested input binders, carry the
   ordered substitution from checked signature selection into lowering.
   Reading bare binder positions from parameters is sufficient in G4a.
@@ -221,12 +284,13 @@ currently admitted explicit form.
    reserved as a concrete type name in these signatures. An ordinary
    input parameter may have a unary callback restriction such as
    `Item -> type Result`. The callback input and output each take a
-   bare formal reference or binder. The outer result remains a bare
-   reference to a bound formal. The declaration inventory preserves
-   ordered formal handles in all these positions. Scalar call matching
+   bare formal reference or binder. The outer result may reference a bound
+   formal directly or under nested `Array(T)` applications. The `of`
+   spelling remains input-only in explicit generic signatures. The
+   declaration inventory preserves ordered formal handles in these positions. Scalar call matching
    and native publication require bare formal parameter restrictions.
-   G3 matches the Array restrictions on typed inputs. G4 adds
-   context-sensitive callback typing.
+   G3 matches the Array restrictions on typed inputs. G4b adds literal
+   context. G4c will address callback typing.
 
    Nominal, labelled, defaulted, constrained, and concrete input
    restrictions require their own qualification. Import lookup and
@@ -263,8 +327,8 @@ currently admitted explicit form.
 
 The experimental G3 HIR lane consumes already-checked positional argument
 facts from one isolated captured `.adm` root. It authenticates the argument
-handles and the source-owned type identities. The caller supplies the association between
-an expression and its checked type. The profile's unary `Array` constructor
+handles and the source-owned type identities. The caller supplies checked nonliteral types. G4b reconstructs
+literal terms from the same captured source. The profile's unary `Array` constructor
 requires a clear root name. Captured unary generic classes and structs carry
 exact constructor identities for comparison. Source class assignability
 uses a bounded chain of explicit superclass paths between single-contribution

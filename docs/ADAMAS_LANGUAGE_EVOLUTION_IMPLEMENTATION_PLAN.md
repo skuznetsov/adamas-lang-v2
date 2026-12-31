@@ -8,7 +8,8 @@ flow in HIR. G1 has an internal scalar implementation. G2 qualifies
 explicit scalar binders through execution and nested Array and callback
 restrictions through declaration inventory. G3 checks invariant restrictions
 and closed class ancestry on typed HIR inputs. G4a checks scalar
-compositions before concrete specialization. The experimental definition
+compositions before concrete specialization. G4b resolves contextual
+literals in the local HIR matcher. The experimental definition
 result guard reports a separated same-line `or` at the header boundary.
 The Boolean formatter API canonicalizes the two symbolic operator spellings
 in experimental source revisions.
@@ -21,7 +22,7 @@ The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md) separates the target langua
 
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
-| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. | G4b adds bounded literal context, G4c checks callbacks and G4d adds named constraints. G5 adds bounded declaration inference after the explicit contract is exercised. |
+| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. | G4c checks callbacks and G4d adds named constraints. G5 adds bounded declaration inference after the explicit contract is exercised. |
 | English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in` and `not in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
@@ -739,7 +740,8 @@ On the same direct public root signature, admit formal references inside
 unary `Array of ...` and `Array(...)` applications, including nested
 applications. Admit one bare formal input and one bare formal output in
 an arrow callback restriction. Either type position can introduce a
-formal. The definition's result remains a bare, previously bound formal.
+formal. G2 requires a bare, previously bound result formal. G4b extends
+that position to nested `Array(T)` applications in the local matcher.
 The parameter list owns commas and the outer result arrow follows its
 closing parenthesis. Preserve the authored type, application and binder
 spans. Both Array spellings share the generic type constructor shape, and
@@ -911,16 +913,37 @@ source and cycles at the back edge. Retain the acyclic diamond with a
 shared leaf as a control. Re-run the same product tests after changing
 the set of admitted declarations.
 
-#### G4b through G4d
+#### G4b verification
 
-For G4b add an empty literal with a known element type alongside an
-unconstrained empty literal. Compare a bare declared result `T` with an
-invariant result application whose expected type can supply equality for
-an unbound formal. Confirm the invariant result context preserves a
-mixed-input conflict. In G4c add a callback typed from a known input and
+[G4b](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4b-contextual-literals)
+separates source-owned literal terms from checked nonliteral facts. At
+`9af7f12a` a bare empty array required `of`, a direct numeric call could
+stay pending, and the result grammar refused `Array(T)`. Recheck the
+three boundaries together under the pinned Crystal source and manifest.
+
+```sh
+crystal spec spec/frontend/adamas_generic_binder_spec.cr \
+  spec/frontend/empty_typed_array_spec.cr \
+  spec/frontend/empty_typed_array_shape_spec.cr \
+  spec/semantic/adamas_local_generic_inference_spec.cr \
+  spec/semantic/adamas_generic_constraints_spec.cr \
+  spec/semantic/project_hir_type_unifier_spec.cr \
+  spec/native/adamas_generic_scalar_spec.cr
+```
+
+Require agreement with the ordered-pair reference sets, the same result
+under reversed fact delivery, a source-local annotation or range error and
+no output on failure. Keep Crystal `forall`, raw hook coverage, rigid
+declaration checks and the scalar instance domain intact. Roll back
+literal matching, the result and empty-array syntax and the diagnostic
+consumer together if these checks diverge.
+
+#### G4c and G4d
+
+In G4c add a callback typed from a known input and
 whose result supplies a still-unbound formal. In G4d add a nominal
-`where T is Comparable` witness. Reuse the G3 semantic focus and add new
-`spec/semantic/adamas_generic_constraints_spec.cr`. Require an annotation
+`where T is Comparable` witness. Extend the
+[G4b constraints tests](../spec/semantic/adamas_generic_constraints_spec.cr). Require an annotation
 at the unresolved literal, stable ordered bindings for the callback and
 nominal identity for the constraint. Complete the callback and input
 obligations in both orders. Compare the recorded source and type

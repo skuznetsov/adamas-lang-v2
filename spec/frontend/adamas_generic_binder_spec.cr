@@ -318,3 +318,24 @@ describe "Adamas nested generic binder syntax" do
     parsed.status.complete?.should be_true, parsed.issue.try(&.message)
   end
 end
+
+describe "Adamas generic result applications" do
+  it "keeps Array result leaves tied to the input binder" do
+    {"Array(T)", "Array(Array(T))"}.each do |result|
+      source, parsed = parse_adamas_generic_header("wrap(value : type T) -> #{result}")
+      parsed.status.complete?.should be_true, parsed.issue.try(&.message)
+      tree = parsed.tree.not_nil!
+      signature = tree.resolve(tree.resolve(tree.root).children.first)
+      AdamasV2::CallableTypeFormals.refs(tree, signature).map { |ref| tree.resolve(ref).name }.should eq(["T"])
+      adamas_generic_source(source, tree.resolve(signature.children.last).span).should eq(result)
+    end
+  end
+
+  it "rejects a new binder, an unknown leaf or a different constructor in the result" do
+    {"Array(U)", "Array(type T)", "Box(T)", "Array(T, T)", "Array(::T)"}.each do |result|
+      _, parsed = parse_adamas_generic_header("wrap(value : type T) -> #{result}")
+      parsed.status.complete?.should be_false, result
+      parsed.tree.should be_nil
+    end
+  end
+end

@@ -164,7 +164,50 @@ private def empty_typed_array_shape_publish_fragment(
   AdamasV2::SyntaxTree.new(revision, arena, array_ref, nodes)
 end
 
+private def empty_typed_array_shape_publish_bare(
+  source : String,
+  label : String,
+  language_profile : AdamasV2::SourceLanguageProfile = AdamasV2::SourceLanguageProfile::ExperimentalAdamas,
+  span_end : Int64? = nil,
+) : AdamasV2::SyntaxTree
+  revision = AdamasV2::SourceRevision.capture(
+    AdamasV2::SourceUnitKey.new("empty-typed-array-shape", "mem://empty-typed-array-shape/#{label}", "root"),
+    source.to_slice
+  )
+  arena = AdamasV2::ArenaId.create(revision, "bare-array-fragment-#{label}")
+  ref = AdamasV2::NodeRef.new(arena, 0_i64)
+  node = AdamasV2::SyntaxNode.new(
+    ref,
+    AdamasV2::SyntaxNodeKind::ArrayLiteral,
+    AdamasV2::SourceSpan.new(revision, 0_i64, span_end || source.bytesize.to_i64),
+    nil,
+    nil,
+    [] of AdamasV2::NodeRef
+  )
+  AdamasV2::SyntaxTree.new(revision, arena, ref, [node], language_profile: language_profile)
+end
+
 describe "empty typed ArrayLiteral source shape" do
+  it "publishes only an exact ExperimentalAdamas bare-empty ArrayLiteral" do
+    accepted = empty_typed_array_shape_publish_bare("[]", "bare-control")
+    accepted.resolve(accepted.root).kind.should eq(AdamasV2::SyntaxNodeKind::ArrayLiteral)
+    accepted.resolve(accepted.root).children.should be_empty
+
+    expect_raises(ArgumentError) do
+      empty_typed_array_shape_publish_bare(
+        "[]",
+        "crystal-profile",
+        AdamasV2::SourceLanguageProfile::Crystal
+      )
+    end
+    expect_raises(ArgumentError) do
+      empty_typed_array_shape_publish_bare("[ ]", "spaced-brackets")
+    end
+    expect_raises(ArgumentError) do
+      empty_typed_array_shape_publish_bare("[] of Item", "unconsumed-typed-suffix", span_end: 2_i64)
+    end
+  end
+
   it "uses the complete authored marker and one full Path child" do
     forms = [
       {"[] of Item", "Item"},

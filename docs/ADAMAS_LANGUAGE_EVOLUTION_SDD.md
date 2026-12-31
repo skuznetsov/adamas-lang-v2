@@ -11,6 +11,8 @@ callback restrictions. G3 checks invariant Array inputs with typed argument
 facts and explains a failed subtype obligation with both authored spans.
 [G4a](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4a-rigid-scalar-composition)
 checks explicit scalar generic bodies under rigid formal types.
+[G4b](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4b-contextual-literals)
+checks literal arguments and invariant result context in the local matcher.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.
@@ -592,6 +594,12 @@ notation at the authored marker. It uses `:` to introduce the result type.
 checks nested invariant Array applications and bounded root-class
 assignability on already-typed HIR facts. The result retains the fixed
 formal, the failed subtype obligation, and both authored argument spans.
+G4b allows adjacent `[]` in Adamas expressions and `-> Array(T)` in
+explicit generic signatures. A source-owned literal and the known types
+of its siblings can solve a local call in either argument order. Only
+an invariant declared result can supply a missing equality. Bare result
+context checks assignability after solving the inputs. The native graph
+can distinguish unsupported bindings from a bad literal on a direct call.
 Container lowering and callback semantics require separate evidence.
 
 Closed-union refinement comes before open `Object` lookup and storage.

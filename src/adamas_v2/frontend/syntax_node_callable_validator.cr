@@ -454,7 +454,7 @@ module AdamasV2
         return false unless input_uses
         uses.concat(input_uses)
       end
-      result_name = CallableTypeFormals.bare_segment(result) { |ref| @nodes[ref.index.to_i32] }
+      result_name = AdamasGenericHeader.result_segment(result) { |ref| @nodes[ref.index.to_i32] }
       !result_name.nil? && AdamasGenericHeader.binding_error(uses, result_name).nil?
     end
 

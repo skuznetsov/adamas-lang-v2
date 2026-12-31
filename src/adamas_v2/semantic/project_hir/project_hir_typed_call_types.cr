@@ -2,6 +2,7 @@ module AdamasV2
   enum ProjectHirPrimitiveType
     Int32
     Bool
+    UInt8
   end
 
   # A type key describes identity. The local matcher validates its source
@@ -11,7 +12,10 @@ module AdamasV2
     abstract def hash(hasher)
 
     def self.supported?(key : ProjectHirTypeKey) : Bool
-      key.class == ProjectHirPrimitiveTypeKey || key.class == ProjectHirForallTypeVariableKey
+      # Only the original two primitive kinds have cold body/instance authority.
+      return true if key.class == ProjectHirForallTypeVariableKey
+      return false unless key.is_a?(ProjectHirPrimitiveTypeKey) && key.class == ProjectHirPrimitiveTypeKey
+      key.kind.in?(ProjectHirPrimitiveType::Int32, ProjectHirPrimitiveType::Bool)
     end
   end
 
@@ -65,6 +69,7 @@ module AdamasV2
     def initialize(@parameter : ProjectHirForallTypeVariableKey, @argument : ProjectHirTypeKey)
       raise ArgumentError.new("type binding parameter has an unsupported class") unless @parameter.class == ProjectHirForallTypeVariableKey
       unless ProjectHirTypeKey.supported?(@argument) ||
+             (@argument.class == ProjectHirPrimitiveTypeKey && @argument.as?(ProjectHirPrimitiveTypeKey).try(&.kind.u_int8?)) ||
              @argument.class == ProjectHirSourceRootTypeKey || @argument.class == ProjectHirApplicationTypeKey
         raise ArgumentError.new("type binding argument has an unsupported class")
       end
@@ -411,6 +416,9 @@ module AdamasV2
     InvariantTypeArgumentMismatch
     SubtypeConstraintMismatch
     ResultTypeMismatch
+    LiteralAnnotationRequired
+    LiteralTypeMismatch
+    LiteralOutOfRange
   end
 
   enum ProjectHirFormalUnknownReason
@@ -432,6 +440,8 @@ module AdamasV2
     getter reason : ProjectHirFormalNotApplicableReason
     getter conflicting_argument : ProjectHirNodeHandle?
     getter explanation : ProjectHirFormalFailureExplanation?
+    getter result_conflict : ProjectHirResultConflict?
+    getter literal_target : ProjectHirTypeKey?
 
     def initialize(
       @call_site : ProjectDeclarationCallSite,
@@ -439,6 +449,8 @@ module AdamasV2
       @reason : ProjectHirFormalNotApplicableReason,
       @conflicting_argument : ProjectHirNodeHandle? = nil,
       @explanation : ProjectHirFormalFailureExplanation? = nil,
+      @result_conflict : ProjectHirResultConflict? = nil,
+      @literal_target : ProjectHirTypeKey? = nil,
     )
     end
   end
@@ -449,6 +461,7 @@ module AdamasV2
     @type_bindings : Array(ProjectHirTypeBinding)
     @value_bindings : Array(ProjectHirValueBinding)
     @formal_argument_mapping : Array(ProjectHirFormalArgumentMapping)
+    getter result_type : ProjectHirTypeKey?
 
     def initialize(
       @call_site : ProjectDeclarationCallSite,
@@ -456,7 +469,10 @@ module AdamasV2
       type_bindings : Array(ProjectHirTypeBinding),
       value_bindings : Array(ProjectHirValueBinding),
       formal_argument_mapping : Array(ProjectHirFormalArgumentMapping),
+      @result_type : ProjectHirTypeKey? = nil,
+      literal_evidence : Array(ProjectHirLiteralEvidence) = [] of ProjectHirLiteralEvidence,
     )
+      @literal_evidence = literal_evidence.dup
       @type_bindings = type_bindings.dup
       @value_bindings = value_bindings.dup
       @formal_argument_mapping = formal_argument_mapping.dup
@@ -472,6 +488,10 @@ module AdamasV2
 
     def formal_argument_mapping : Array(ProjectHirFormalArgumentMapping)
       @formal_argument_mapping.dup
+    end
+
+    def literal_evidence : Array(ProjectHirLiteralEvidence)
+      @literal_evidence.dup
     end
   end
 

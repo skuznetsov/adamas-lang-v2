@@ -14,6 +14,33 @@ module AdamasV2
     def initialize(@sources : ProjectHirSourceSnapshot)
       raise ArgumentError.new("local types require an exact HIR source snapshot") unless @sources.class == ProjectHirSourceSnapshot
       @nominal = @sources.nominal_index
+      @covered = @nominal.source_declaration_coverage_state.complete? && @nominal.source_declaration_unknowns.empty?
+    end
+
+    # A bare root call is itself inventoried as an unexpanded hook. Only
+    # for provisional applicability may the exact candidate's direct calls
+    # be accounted for here. No macro, inventory or native authority changes.
+    def self.for_candidate(index : ProjectCallableIndex, candidate : ProjectDeclarationEvent) : self
+      new(index.sources).tap { |types| types.account_root_calls(index, candidate) }
+    end
+
+    protected def account_root_calls(index : ProjectCallableIndex, candidate : ProjectDeclarationEvent) : Nil
+      return if @covered
+      return unless index.class == ProjectCallableIndex && index.sources.same?(@sources) &&
+                    index.declaration_event(candidate.source_ref).try(&.same?(candidate))
+      return unless candidate.generic_callable? && candidate.callable_owner_category.root? && candidate.receiver_category.none? &&
+                    candidate.visibility.public? && candidate.callable_forall_list.nil?
+      unknowns = @nominal.source_declaration_unknowns
+      @covered = !unknowns.empty? && unknowns.all? do |unknown|
+        next false unless unknown.reason.unexpanded_hook? && !unknown.lexical_owner_ref &&
+                          @nominal.root_namespace?(unknown.lexical_owner_namespace_ref)
+        site = index.call_site_for_call(@sources.handle(unknown.source_ref))
+        !!(site && site.scope.declaration_scope? && site.invocation_kind.call? && !site.block &&
+          site.call_form == CallForm::ParenthesizedDirect && site.name == candidate.name &&
+          site.invocation.source_ref == unknown.source_ref && !site.lexical_owner && !site.enclosing_callable &&
+          site.source_capture_event_ordinal == unknown.source_capture_event_ordinal &&
+          site.project_source_capture_event_ordinal == unknown.project_source_capture_event_ordinal)
+      end
     end
 
     # Resolves only a checked single-segment root path or a bounded unary
@@ -65,8 +92,8 @@ module AdamasV2
     def assignable?(actual : ProjectHirTypeKey, expected : ProjectHirTypeKey) : Bool
       return false unless valid?(actual) && valid?(expected)
       return true if actual == expected
-      return false unless actual.class == ProjectHirSourceRootTypeKey && expected.class == ProjectHirSourceRootTypeKey
-      source_class_subtype?(actual.as(ProjectHirSourceRootTypeKey), expected.as(ProjectHirSourceRootTypeKey))
+      return false unless actual.is_a?(ProjectHirSourceRootTypeKey) && expected.is_a?(ProjectHirSourceRootTypeKey)
+      source_class_subtype?(actual, expected)
     rescue ArgumentError | IndexError | TypeCastError
       false
     end
@@ -104,8 +131,7 @@ module AdamasV2
       if intrinsic_name?(name)
         return nil unless intrinsic_name_clear?(name)
         return nil if name == "Array"
-        primitive = name == "Int32" ? ProjectHirPrimitiveType::Int32 : ProjectHirPrimitiveType::Bool
-        return ProjectHirPrimitiveTypeKey.new(primitive)
+        return ProjectHirPrimitiveTypeKey.new(ProjectHirPrimitiveType.parse(name))
       end
       return nil if name == "Object"
 
@@ -123,6 +149,8 @@ module AdamasV2
           intrinsic_name_clear?("Int32")
         when .bool?
           intrinsic_name_clear?("Bool")
+        when .u_int8?
+          intrinsic_name_clear?("UInt8")
         else
           false
         end
@@ -316,7 +344,7 @@ module AdamasV2
     end
 
     private def intrinsic_name?(name : String) : Bool
-      name.in?("Array", "Int32", "Bool")
+      name.in?("Array", "Int32", "Bool", "UInt8")
     end
 
     private def root_name_footprints(name : String) : Array(ProjectNominalUncertaintyFootprint)
@@ -329,8 +357,8 @@ module AdamasV2
       keys.size == 1 ? keys.first? : nil
     end
 
-    private def ready_source? : Bool
-      return false unless @nominal.source_declaration_coverage_state.complete? && @nominal.source_declaration_unknowns.empty?
+    def ready_source? : Bool
+      return false unless @covered
       return false if @nominal.root_slot_named("Object") || !root_name_footprints("Object").empty?
       unit = root_unit_key
       unit ? @sources.tree_for(unit).language_profile.experimental_adamas? : false

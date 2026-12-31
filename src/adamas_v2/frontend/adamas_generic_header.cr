@@ -63,6 +63,18 @@ module AdamasV2
       uses
     end
 
+    # Results may project an input formal under invariant unary Arrays.
+    # The shared rule also guards externally reconstructed syntax trees.
+    def self.result_segment(type : SyntaxNode, &resolve : NodeRef -> SyntaxNode) : SyntaxNode?
+      while type.kind.generic_type?
+        return nil unless type.value.nil? && type.children.size == 2
+        base = yield(type.children.first)
+        return nil unless base.value.nil? && CallableTypeFormals.bare_segment(base, &resolve).try(&.name) == "Array"
+        type = yield(type.children.last)
+      end
+      CallableTypeFormals.bare_segment(type, &resolve) if type.value.nil?
+    end
+
     def self.binding_error(uses : Array(Use), result : SyntaxNode) : Tuple(SourceSpan, String)?
       reserved = Set(String).new
       uses.each { |segment, binder| reserved << segment.name.not_nil! if binder }

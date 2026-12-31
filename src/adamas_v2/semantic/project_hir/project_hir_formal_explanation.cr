@@ -1,4 +1,11 @@
 module AdamasV2
+  record ProjectHirResultConflict,
+    actual : ProjectHirTypeKey, expected : ProjectHirTypeKey, witness : ProjectHirFormalArgumentEvidence?
+
+  # An output of one candidate check, never an independent argument fact.
+  record ProjectHirLiteralEvidence,
+    literal : ProjectHirNodeHandle, type_key : ProjectHirTypeKey, contextual : Bool
+
   struct ProjectHirFormalArgumentEvidence
     getter argument : ProjectHirNodeHandle
     getter span : SourceSpan

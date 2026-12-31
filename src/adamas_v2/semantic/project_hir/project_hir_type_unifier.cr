@@ -53,25 +53,38 @@ module AdamasV2
         return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::CandidateVisibilityUnknown)
       end
 
+      arguments = ProjectHirCallArguments.checked_positionals(site, sources)
+      return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm) unless arguments
+
       scalar_shape = ProjectHirFormalShape.from_callable_type_formals(event, sources)
       # Bare scalar facts use the same authority as before. Require the
       # closed type environment for applications, nominal keys, or context.
-      needs_local_types = type_input.is_a?(Array(ProjectHirArgumentTypeFact)) &&
-                          (scalar_shape.nil? || !expected_result_type.nil? ||
-                           type_input.any? { |fact| fact.type_key.class != ProjectHirPrimitiveTypeKey })
-      local_types = if needs_local_types && event.generic_callable? && event.callable_forall_list.nil? &&
-                       sources.tree_for(event.source_ref.unit_key).language_profile.experimental_adamas?
-                      ProjectHirLocalTypes.new(sources)
-                    end
+      if type_input.is_a?(Array(ProjectHirArgumentTypeFact)) && event.generic_callable? && !event.callable_forall_list &&
+         sources.tree_for(event.source_ref.unit_key).language_profile.experimental_adamas?
+        types = ProjectHirLocalTypes.for_candidate(index, event)
+        # G1 can still consume pretyped scalar facts in an incomplete
+        # nominal environment. Never take that path to infer an empty
+        # array or allow a supplied fact to preempt a numeric default.
+        synthesize = type_input.empty? || types.ready_source?
+        needs_local_types = !scalar_shape || expected_result_type ||
+                            type_input.any? { |fact| !ProjectHirTypeKey.supported?(fact.type_key) } ||
+                            arguments.any? do |argument|
+                              node = sources.resolve(argument)
+                              next false unless ProjectHirContextualLiteral.literal?(node)
+                              synthesize || !ProjectHirContextualLiteral.fixed_scalar(node)
+                            end
+        if needs_local_types
+          local_types = types
+        else
+          pretyped_scalars = true
+        end
+      end
       shape = local_types ? ProjectHirFormalShape.from_adamas_local(event, sources, local_types) : scalar_shape
       return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedFormalType) unless shape
 
       if expected_result_type && (!shape.result_position || !local_types.try(&.valid?(expected_result_type)))
         return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm)
       end
-
-      arguments = ProjectHirCallArguments.checked_positionals(site, sources)
-      return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm) unless arguments
 
       actual_type_keys = if type_input.is_a?(Array(ProjectHirArgumentTypeFact))
                            ProjectHirCallArguments.ordered_types(arguments, type_input, sources, local_types)
@@ -89,19 +102,45 @@ module AdamasV2
         )
       end
 
-      if actual_type_keys.any?(&.nil?)
-        missing = [] of ProjectHirNodeHandle
-        actual_type_keys.each_with_index do |key, position|
-          missing << arguments[position] if key.nil?
+      # The scalar body checker has already checked the concrete payload.
+      # Defer its unsuffixed Int32 defaults so a rigid caller formal is
+      # never displaced by a literal in an earlier argument position.
+      scalar_body = type_input.is_a?(Array(ProjectHirTypeKey)) && site.enclosing_callable &&
+                    !event.callable_forall_list && sources.tree_for(event.source_ref.unit_key).language_profile.experimental_adamas?
+      independent = Array(ProjectHirTypeKey?).new(arguments.size)
+      literals = {} of Int32 => ProjectHirContextualLiteral
+      missing = [] of ProjectHirNodeHandle
+      arguments.each_with_index do |argument, i|
+        key = actual_type_keys[i]
+        if local_types && ProjectHirContextualLiteral.literal?(sources.resolve(argument))
+          literal = ProjectHirContextualLiteral.capture(argument, sources, local_types)
+          # A supplied fact cannot invent an anchor for [] or fix a numeric
+          # default before the candidate's independent witnesses arrive.
+          unless literal && (!key || key == literal.known) && (!literal.known || local_types.valid?(literal.known.not_nil!))
+            return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm, [argument.source_ref])
+          end
+          literals[i] = literal
+          key = literal.known
+        elsif pretyped_scalars && key
+          if fixed = ProjectHirContextualLiteral.fixed_scalar(sources.resolve(argument))
+            unless key == ProjectHirPrimitiveTypeKey.new(fixed)
+              return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm, [argument.source_ref])
+            end
+          end
+        elsif scalar_body && key.is_a?(ProjectHirPrimitiveTypeKey) && key.kind.int32?
+          if deferred = ProjectHirContextualLiteral.deferred_integer(argument, sources.resolve(argument))
+            literals[i] = deferred
+            key = nil
+          end
+        elsif !key
+          missing << argument
         end
-        return ProjectHirFormalPending.new(site, candidate_ref, missing)
+        independent << key
       end
+      return ProjectHirFormalPending.new(site, candidate_ref, missing) unless missing.empty?
 
-      complete_types = Array(ProjectHirTypeKey).new(actual_type_keys.size) do |position|
-        actual_type_keys[position].not_nil!
-      end
       ProjectHirFormalConstraints.new(
-        sources, site, candidate_ref, shape, arguments, complete_types, local_types
+        sources, site, candidate_ref, shape, arguments, independent, local_types, literals
       ).solve(restrictions, expected_result_type)
     rescue ArgumentError | IndexError
       applicability_unknown(site, template.event.source_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm)
@@ -200,7 +239,7 @@ module AdamasV2
       sources : ProjectHirSourceSnapshot,
       site : ProjectDeclarationCallSite,
     ) : Bool
-      return true if key.class == ProjectHirPrimitiveTypeKey
+      return ProjectHirTypeKey.supported?(key) if key.class == ProjectHirPrimitiveTypeKey
       variable = key.as?(ProjectHirForallTypeVariableKey)
       return false unless variable
       variable = variable.not_nil!

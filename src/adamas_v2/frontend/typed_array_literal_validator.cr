@@ -1,6 +1,6 @@
 module AdamasV2
-  # Authenticates the common ArrayLiteral contract: ordered expression
-  # children, then one recursive element type, all tied to source delimiters.
+  # Authenticates typed ArrayLiteral children or the profile-gated bare-empty
+  # form, with source-owned delimiters and suffixes.
   private class TypedArrayLiteralValidator
     def initialize(
       @revision : SourceRevision,
@@ -17,8 +17,13 @@ module AdamasV2
       refs = node.children
       node.span.validate_for!(@revision)
 
+      if children.empty?
+        validate_bare_empty!(input)
+        return
+      end
+
       unless input.revision.id == @revision.id && node.kind.array_literal? &&
-             valid_metadata_absence?(node) && !children.empty? && children.size == refs.size &&
+             valid_metadata_absence?(node) && children.size == refs.size &&
              children.each_with_index.all? { |child, index| child.ref == refs[index] }
         raise ArgumentError.new("ArrayLiteral requires ordered element children followed by one recursive type child")
       end
@@ -57,6 +62,27 @@ module AdamasV2
 
       unless valid_typed_suffix_layout?(node, closing, type_node)
         raise ArgumentError.new("ArrayLiteral requires a source-owned of marker and typed suffix corridor")
+      end
+    end
+
+    private def validate_bare_empty!(input : SyntaxNodeShapeInput) : Nil
+      node = input.node
+      unless input.revision.id == @revision.id && @layout.experimental_adamas? && node.kind.array_literal? &&
+             valid_metadata_absence?(node) && node.children.empty? && input.children.empty?
+        raise ArgumentError.new("bare empty ArrayLiteral requires the ExperimentalAdamas profile and no children")
+      end
+
+      opening = node.span.start_byte
+      closing = opening + 1
+      unless node.span.end_byte == closing + 1 && @layout.span_matches_at?(opening, "[]") &&
+             @literal_source_index.authored_open_bracket?(opening) &&
+             @delimited_source_index.valid_bracket_pair?(opening, closing)
+        raise ArgumentError.new("bare empty ArrayLiteral requires one exact source-owned adjacent bracket pair")
+      end
+
+      marker = @layout.skip_horizontal_only(node.span.end_byte, @revision.byte_size)
+      if marker && @delimited_source_index.keyword_at?(marker, "of")
+        raise ArgumentError.new("bare empty ArrayLiteral cannot omit its source-owned typed suffix")
       end
     end
 

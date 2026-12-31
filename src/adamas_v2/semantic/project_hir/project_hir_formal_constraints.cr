@@ -1,5 +1,5 @@
 require "./project_hir_formal_shape"
-require "./project_hir_formal_explanation"
+require "./project_hir_contextual_literal"
 
 module AdamasV2
   private class ProjectHirFormalConstraints
@@ -18,8 +18,9 @@ module AdamasV2
       @candidate_ref : ProjectNominalNodeRef,
       @shape : ProjectHirFormalShape,
       @arguments : Array(ProjectHirNodeHandle),
-      @actual_types : Array(ProjectHirTypeKey),
+      @actual_types : Array(ProjectHirTypeKey?),
       @local_types : ProjectHirLocalTypes?,
+      @literals : Hash(Int32, ProjectHirContextualLiteral),
     )
       @bindings = {} of Int32 => Binding
     end
@@ -31,7 +32,8 @@ module AdamasV2
       # Invariant equalities anchor a formal before bare inputs can bind it.
       restrictions.each_with_index do |restriction, index|
         next if restriction.array_depth.zero?
-        type = invariant_leaf(@actual_types[index], restriction.array_depth)
+        next unless actual = @actual_types[index]
+        type = invariant_leaf(actual, restriction.array_depth)
         unless type
           return ProjectHirFormalNotApplicable.new(
             @site, @candidate_ref, ProjectHirFormalNotApplicableReason::InvariantConstructorMismatch, @arguments[index]
@@ -44,32 +46,86 @@ module AdamasV2
 
       restrictions.each_with_index do |restriction, index|
         next unless restriction.array_depth.zero?
-        if conflict = bind(restriction.formal_position, index, @actual_types[index], invariant: false)
+        next unless actual = @actual_types[index]
+        if conflict = bind(restriction.formal_position, index, actual, invariant: false)
           return conflict
         end
       end
 
-      ordered_bindings = @shape.forall_variables.map do |variable|
-        binding = @bindings[variable.position]?
-        unless binding
-          return ProjectHirFormalApplicabilityUnknown.new(
-            @site, @candidate_ref, ProjectHirFormalUnknownReason::UnsupportedFormalType, [@site.call.source_ref, @candidate_ref]
-          )
-        end
-        ProjectHirTypeBinding.new(variable, binding.type_key)
+      # Keep independent witnesses separate. An expected result and a
+      # numeric default have no authored argument to cite as an anchor.
+      solved = @bindings.transform_values(&.type_key)
+      result_position = @shape.result_position
+      depth = @shape.result_array_depth
+      if expected_result_type && result_position && depth > 0 && !solved.has_key?(result_position)
+        leaf = invariant_leaf(expected_result_type, depth)
+        return ProjectHirFormalNotApplicable.new(@site, @candidate_ref, ProjectHirFormalNotApplicableReason::ResultTypeMismatch) unless leaf
+        solved[result_position] = leaf
       end
 
-      if expected_result_type
-        result = @bindings[@shape.result_position.not_nil!].type_key
-        unless @local_types.not_nil!.assignable?(result, expected_result_type)
-          return ProjectHirFormalNotApplicable.new(@site, @candidate_ref, ProjectHirFormalNotApplicableReason::ResultTypeMismatch)
+      @literals.each do |index, literal|
+        restriction = restrictions[index]
+        next if solved.has_key?(restriction.formal_position)
+        next unless fallback = literal.fallback
+        leaf = invariant_leaf(fallback, restriction.array_depth)
+        unless leaf
+          return ProjectHirFormalNotApplicable.new(
+            @site, @candidate_ref, ProjectHirFormalNotApplicableReason::InvariantConstructorMismatch, literal.source
+          )
+        end
+        solved[restriction.formal_position] = leaf
+      end
+
+      evidence = [] of ProjectHirLiteralEvidence
+      @literals.each do |index, literal|
+        restriction = restrictions[index]
+        unless solution = solved[restriction.formal_position]?
+          return ProjectHirFormalNotApplicable.new(
+            @site, @candidate_ref, ProjectHirFormalNotApplicableReason::LiteralAnnotationRequired, literal.annotation_site
+          )
+        end
+        target = wrap_arrays(solution, restriction.array_depth)
+        return unsupported if @local_types && !@local_types.not_nil!.valid?(target)
+        if failure = literal.check(target, evidence)
+          return ProjectHirFormalNotApplicable.new(
+            @site, @candidate_ref, failure.reason, failure.literal, literal_target: failure.target
+          )
+        end
+      end
+
+      ordered_bindings = @shape.forall_variables.map do |variable|
+        type = solved[variable.position]?
+        return unsupported unless type
+        ProjectHirTypeBinding.new(variable, type)
+      end
+
+      if result_position
+        result = wrap_arrays(solved[result_position], depth)
+        return unsupported if @local_types && !@local_types.not_nil!.valid?(result)
+        if expected_result_type && !@local_types.not_nil!.assignable?(result, expected_result_type)
+          witness = @bindings[result_position]?.try { |binding| argument_evidence(binding.argument_index) }
+          return ProjectHirFormalNotApplicable.new(
+            @site, @candidate_ref, ProjectHirFormalNotApplicableReason::ResultTypeMismatch,
+            result_conflict: ProjectHirResultConflict.new(result, expected_result_type, witness)
+          )
         end
       end
 
       mapping = @arguments.each_index.map do |position|
         ProjectHirFormalArgumentMapping.new(position, position)
       end.to_a
-      ProjectHirFormalApplicable.new(@site, @candidate_ref, ordered_bindings, [] of ProjectHirValueBinding, mapping)
+      ProjectHirFormalApplicable.new(@site, @candidate_ref, ordered_bindings, [] of ProjectHirValueBinding, mapping, result, evidence)
+    end
+
+    private def unsupported : ProjectHirFormalApplicabilityUnknown
+      ProjectHirFormalApplicabilityUnknown.new(
+        @site, @candidate_ref, ProjectHirFormalUnknownReason::UnsupportedFormalType, [@site.call.source_ref, @candidate_ref]
+      )
+    end
+
+    private def wrap_arrays(type : ProjectHirTypeKey, depth : Int32) : ProjectHirTypeKey
+      depth.times { type = ProjectHirApplicationTypeKey.new(ProjectHirBuiltinTypeConstructor::Array, type) }
+      type
     end
 
     private def invariant_leaf(type : ProjectHirTypeKey, array_depth : Int32) : ProjectHirTypeKey?
@@ -118,7 +174,7 @@ module AdamasV2
 
     private def argument_evidence(index : Int32) : ProjectHirFormalArgumentEvidence
       argument = @arguments[index]
-      ProjectHirFormalArgumentEvidence.new(argument, @sources.resolve(argument).span, @actual_types[index])
+      ProjectHirFormalArgumentEvidence.new(argument, @sources.resolve(argument).span, @actual_types[index].not_nil!)
     end
   end
 end

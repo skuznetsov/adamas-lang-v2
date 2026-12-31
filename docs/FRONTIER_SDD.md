@@ -20,6 +20,25 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Contextual generic literals
+
+**Step 97 · 2026-12-31.** [G4b](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4b-contextual-literals)
+checks integer and array literals in a single captured Adamas root.
+At `9af7f12a` the parser required `of` for `[]` and the matcher needed
+pretyped arguments. In the [local checks](../spec/semantic/adamas_generic_constraints_spec.cr),
+`same([], [1])` infers `Array(Int32)` in either order. A late input
+holds the call pending. A declared `-> Array(T)` can use an invariant
+expected result to fill a missing binding. A bare `-> T` cannot.
+
+The [product cases](../spec/native/adamas_generic_scalar_spec.cr)
+distinguish the annotation required for `same([], [])` from the
+range error on `300` in `same(300, 1_u8)`. The scalar graph still
+requires checked `Int32` or `Bool` bindings. Composite execution,
+ownership, effects, overload ranking and callbacks require further work.
+Recheck the [G4b cases](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g4b-verification)
+when changing source ownership, literal decoding, candidate matching,
+macro checks or graph admission. G4c will test callback dependencies.
+
 ## Rigid scalar generic calls
 
 **Step 96 · 2026-12-31.** The first [G4a implementation](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4a-rigid-scalar-composition)
@@ -44,8 +63,7 @@ distinguish a rigid outer variable from another declaration's formal
 and a second instance from a contradictory demand. The profile remains
 one result expression with direct, unique scalar callees. Generic imports,
 callbacks, ownership, allocation effects and recursive execution each
-need separate evidence. Next, G4b tests empty literals with and without
-an independent invariant witness.
+need separate evidence.
 
 ## Processing unbounded records in fragments
 
@@ -9155,9 +9173,10 @@ The [local generic inference SDD](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md)
 defines the language and solver proposal. The
 [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md)
 lists ordered gates and scoped rollback for the design slices. The `.adm`
-result annotation guard, G3 invariant HIR matching and
-[G4a scalar composition](#rigid-scalar-generic-calls) are implemented.
-The next generic inference gate is G4b contextual literals and results.
+result annotation guard, G3 invariant HIR matching,
+[G4a scalar composition](#rigid-scalar-generic-calls) and
+[G4b contextual literals](#contextual-generic-literals) are implemented.
+The next generic inference gate is G4c callback typing.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).
 

@@ -186,7 +186,7 @@ module AdamasV2
           positions = shape.parameter_positions
           position = positions[i]
           first = positions.index(position).not_nil!
-          expected = describe(arguments[first], owner, owner_shape)
+          expected = describe(match.literal_target || arguments[first], owner, owner_shape)
           actual = describe(arguments[i], owner, owner_shape)
           return Issue.new(conflict, "#{owner.name}: #{callee.name}.#{shape.formal_name(position)} requires #{expected}, got #{actual}")
         end

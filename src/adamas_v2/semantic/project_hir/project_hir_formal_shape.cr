@@ -13,12 +13,14 @@ module AdamasV2
   # optionally wrapped in unary invariant Arrays in the local Adamas lane.
   class ProjectHirFormalShape
     getter result_position : Int32?
+    getter result_array_depth : Int32
 
     private def initialize(
       @forall_variables : Array(ProjectHirForallTypeVariableKey),
       @formal_names : Array(String),
       @restrictions : Array(ProjectHirFormalRestriction),
       @result_position : Int32?,
+      @result_array_depth : Int32,
     )
     end
 
@@ -81,6 +83,7 @@ module AdamasV2
 
       parameters = signature.children
       result_position : Int32? = nil
+      result_array_depth = 0
       if event.callable_forall_list
         parameters.pop
         return nil if parameters.empty?
@@ -90,10 +93,10 @@ module AdamasV2
           parameters.pop
         end
       else
-        result_name = CallableTypeFormals.bare_name(tree, tree.resolve(parameters.pop))
-        return nil unless result_name
-        result_position = names.index(result_name)
-        return nil unless result_position
+        result = restriction_for(tree, tree.resolve(parameters.pop), names, local_types)
+        return nil unless result
+        result_position = result.formal_position
+        result_array_depth = result.array_depth
       end
 
       restrictions = positional_restrictions(tree, parameters, names, local_types)
@@ -102,7 +105,7 @@ module AdamasV2
       variables = names.each_index.map do |position|
         ProjectHirForallTypeVariableKey.new(event.source_ref, position.to_i32)
       end.to_a
-      new(variables, names, restrictions, result_position)
+      new(variables, names, restrictions, result_position, result_array_depth)
     rescue ArgumentError | IndexError
       nil
     end
@@ -133,28 +136,31 @@ module AdamasV2
       local_types : ProjectHirLocalTypes?,
     ) : Array(ProjectHirFormalRestriction)?
       restrictions = [] of ProjectHirFormalRestriction
-      allow_array = local_types.try(&.unshadowed_array?) == true
       parameter_refs.each do |ref|
         parameter = tree.resolve(ref)
         return nil unless parameter.kind.method_parameter? && parameter.children.size == 1 && parameter.external_parameter_name.nil?
-        type = tree.resolve(parameter.children.first)
-        array_depth = 0
-        while type.kind.generic_type?
-          return nil unless allow_array && type.children.size == 2
-          base = tree.resolve(type.children.first)
-          return nil unless base.value.nil? && CallableTypeFormals.bare_name(tree, base) == "Array"
-          array_depth += 1
-          return nil if array_depth > ProjectHirLocalTypes::MAX_TYPE_DEPTH
-          type = tree.resolve(type.children.last)
-        end
-
-        name = CallableTypeFormals.bare_name(tree, type)
-        return nil unless name
-        position = names.index(name)
-        return nil unless position
-        restrictions << ProjectHirFormalRestriction.new(position, array_depth)
+        restriction = restriction_for(tree, tree.resolve(parameter.children.first), names, local_types)
+        return nil unless restriction
+        restrictions << restriction
       end
       restrictions
+    end
+
+    private def self.restriction_for(
+      tree : SyntaxTree, type : SyntaxNode, names : Array(String), local_types : ProjectHirLocalTypes?,
+    ) : ProjectHirFormalRestriction?
+      depth = 0
+      while type.kind.generic_type?
+        return nil unless local_types.try(&.unshadowed_array?) && type.children.size == 2
+        base = tree.resolve(type.children.first)
+        return nil unless base.value.nil? && CallableTypeFormals.bare_name(tree, base) == "Array"
+        depth += 1
+        return nil if depth > ProjectHirLocalTypes::MAX_TYPE_DEPTH
+        type = tree.resolve(type.children.last)
+      end
+      name = CallableTypeFormals.bare_name(tree, type)
+      position = names.index(name) if name
+      ProjectHirFormalRestriction.new(position, depth) if position
     end
 
     private def self.owned_formals(
