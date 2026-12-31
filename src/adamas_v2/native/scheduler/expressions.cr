@@ -306,6 +306,7 @@ module AdamasV2
       end
       id = object.code
       if args.empty? && (index = object.kind.readers[node.name]?)
+        check_visible_types(node, @reader_types[{object.kind, node.name.not_nil!}]?)
         @record_operations << node.ref if object.kind.plain_record?
         return project_field(node, object, index)
       end

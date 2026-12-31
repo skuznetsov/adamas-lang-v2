@@ -158,7 +158,8 @@ module AdamasV2
       root_unit = units_by_key[root]?
       return ProjectNominalReplayInvalid.new("RootUnitMissing", "project replay root is absent") unless root_unit
 
-      registration = NominalRegistrationReplay.new
+      file_scoped = input.parsed.adamas_modules? && units_by_key.size > 1
+      registration = NominalRegistrationReplay.new(file_scoped: file_scoped)
       owners = {} of NodeRef => ProjectNominalNodeRef
       facts = {} of NodeRef => NominalDeclarationFact
       declaration_ordinals = {} of NodeRef => Int64
@@ -351,7 +352,7 @@ module AdamasV2
     ) : Array(ProjectNominalRegistrationDiagnostic)
       diagnostics.map do |diagnostic|
         first_local_ref = if diagnostic.code.generic_header_conflict?
-                            registration.generic_header_owner_ref(diagnostic.reserved_slot_key) || diagnostic.first_source_ref
+                            registration.generic_header_owner_ref(diagnostic.first_source_ref) || diagnostic.first_source_ref
                           else
                             diagnostic.first_source_ref
                           end

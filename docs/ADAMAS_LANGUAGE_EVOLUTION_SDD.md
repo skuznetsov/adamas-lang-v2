@@ -21,6 +21,8 @@ checks named constraints against direct implementing owners in local HIR.
 infers the signature of a private parameter forwarder from its body.
 [G6a](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6a-staticarray-specializations)
 checks concrete static array keys and specializes scheduled value structs.
+[G6b](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6b-exported-generic-value-structs)
+exports generic value structs in the scheduled module profile.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.
@@ -160,6 +162,9 @@ signature. Aliases preserve identity. A module can use private types
 internally but cannot expose them through a public signature or layout.
 Place imports before imported variant constructors. Value-module helpers
 can also take ordinary values without a borrowed input.
+[Step 102](FRONTIER_SDD.md#exported-generic-value-structs) extends this
+boundary to explicit applications such as `Batch(Int32, 2)`. The compiler
+checks the template in its defining file and the actuals in the caller.
 
 [Step 72](FRONTIER_SDD.md#exported-async-workers) adds file-level
 `export async def`. A direct importer calls it inside a task scope using

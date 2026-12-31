@@ -41,6 +41,10 @@ the error type included in the static channel identity.
 
 A struct supplies a single empty initializer with typed instance field
 parameters. Closed generic instantiations substitute their own arguments.
+An [exported template](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6b-exported-generic-value-structs)
+retains its defining module across direct imports and aliases. Its
+concrete arguments and resulting layout must be self-contained, even
+when an argument occupies no field.
 A typed `getter field : T` or a typed method that reads one stored field
 must agree with the initializer. Tuples support `Tuple(T, U)` and `{T, U}`.
 A `StaticArray(T, N).new(value)` evaluates the fill once. A stored

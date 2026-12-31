@@ -20,6 +20,23 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Exported generic value structs
+
+**Step 102 · 2026-12-31.** [G6b](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6b-exported-generic-value-structs)
+lets direct importers share a value such as `Batch(Int32, 2)` across
+helpers, workers and channels. At `1f899459` a blanket guard rejected
+generic exports. Two unrelated files declaring `Box(T)` and `Box(U)`
+also collided during project registration. The [index](PROJECT_NOMINAL_SDD.md#adamas-module-registration)
+now keeps file ownership through replay. The scheduler checks the open
+interface in its declaring module, substitutes caller arguments and
+checks the concrete layout before reuse. Exported values exclude scoped
+handles, borrowed views and buffer owners. The
+[verification probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6b-verification)
+cover changed dependencies, copy boundaries, typed failures, native
+and replay execution and Linux object proofs. Recheck when changing
+imports, layout or ownership rules. Noncopyable generic storage still
+needs move and drop semantics on every exit.
+
 ## Static array specializations
 
 **Step 101 · 2026-12-31.** [G6a](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6a-staticarray-specializations)
@@ -32,7 +49,7 @@ carrier. An initialized `UInt8` element occupies one word. A task-local
 read buffer retains its packed byte representation and cannot be copied.
 Re-run the [G6a checks](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6a-verification)
 when changing declaration identity, storage, transport or target layout.
-Exported generic templates and noncopyable elements remain open.
+[G6b](#exported-generic-value-structs) extends this to imported value templates.
 
 ## Private generic signatures
 
@@ -1176,8 +1193,9 @@ external call in the generated object all fail at their respective checks.
 The [next step](#borrowed-slices-across-modules) tests a scanner in a second
 file. [Step 71](#exported-value-types-and-errors) adds cross-file typed
 failures. [Step 72](#exported-async-workers) adds worker imports.
-Exported generic definitions, mixed `.cr`
-imports, separate compilation and cached interface reuse remain open.
+[Step 102](#exported-generic-value-structs) adds generic value structs.
+Generic function exports, mixed `.cr` imports, separate compilation and
+cached interface reuse remain open.
 The two-file predicate establishes no self-hosted compiler stage.
 
 ## Borrowed slices across modules
@@ -1331,8 +1349,9 @@ implicit re-exports and reconstructed nested exports are refused.
 accept concrete structs with typed initializers and checked readers,
 implicitly tagged enums with optional payloads and transparent aliases.
 Exported values must have finite, self-contained layouts. A borrowed
-slice remains an input only. Reference classes, exported generic
-definitions and embedded task or channel handles are outside this boundary.
+slice remains an input only. [Generic structs](#exported-generic-value-structs)
+follow the same rule on each specialization. Reference classes and
+embedded task or channel handles are outside this boundary.
 A declared error set uses distinct enum declarations. Its payload fields
 can name `Int32`, `Bool`, `UInt32`, `UInt64` or another such enum, up to 32
 enum levels. Aliases cannot replace a declaration or a payload type in
@@ -9237,10 +9256,11 @@ result annotation guard, G3 invariant HIR matching,
 [G4b contextual literals](#contextual-generic-literals),
 [G4c contextual callbacks](#contextual-generic-callbacks),
 [G4d named constraints](#named-generic-constraints),
-[G5 private inference](#private-generic-signatures) and
-[G6a static arrays](#static-array-specializations) are implemented
-within their stated profiles. More general data and module specialization
-still need ownership and layout evidence.
+[G5 private inference](#private-generic-signatures),
+[G6a static arrays](#static-array-specializations) and
+[G6b generic value exports](#exported-generic-value-structs) are implemented
+within their stated profiles. Noncopyable data still needs ownership
+and layout evidence.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).
 

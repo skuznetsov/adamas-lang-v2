@@ -137,15 +137,23 @@ module AdamasV2
       replay.finish
     end
 
-    def initialize
+    # A prefix lookup must see slots and uncertainty from the same scope.
+    private class RegistrationScope
+      getter slots = {} of NominalSlotKey => Int64
+      getter footprints = [] of NominalUncertaintyFootprint
+    end
+
+    @module_scopes : Hash(SourceUnitKey, RegistrationScope)?
+
+    def initialize(*, file_scoped : Bool = false)
+      @scope = RegistrationScope.new
+      @module_scopes = {} of SourceUnitKey => RegistrationScope if file_scoped
       @slots = [] of NominalMutableSlot
       @slot_by_id = {} of Int64 => NominalMutableSlot
       @kind_by_id = {} of Int64 => NominalKind
-      @slot_by_key = {} of NominalSlotKey => Int64
       @slot_by_declaration = {} of NodeRef => Int64
       @owner_states = {} of NodeRef => NominalOwnerState
       @events = [] of NominalRegistrationEventImage
-      @footprints = [] of NominalUncertaintyFootprint
       @diagnostics = [] of NominalRegistrationDiagnostic
       @next_slot_id = 1_i64
 
@@ -165,17 +173,45 @@ module AdamasV2
       arena_id : ArenaId,
       has_required_unit : Bool,
     ) : Nil
+      # Adamas imports expose names to the module resolver. They never
+      # reopen a declaration in another file, even across interleaved imports.
+      if scopes = @module_scopes
+        @scope = scopes[revision.unit] ||= RegistrationScope.new
+      end
       process(fact, revision, arena_id, has_required_unit)
     end
 
     def finish : NominalReplayResult
       return NominalReplayResult.new(nil, @diagnostics) unless @diagnostics.empty?
-      image = NominalRegistrationImage.new(@slots, @events, @slot_by_key, @slot_by_declaration, @footprints)
+      keys, footprints = @module_scopes ? project_module_names : {@scope.slots, @scope.footprints}
+      image = NominalRegistrationImage.new(@slots, @events, keys, @slot_by_declaration, footprints)
       NominalReplayResult.new(image, [] of NominalRegistrationDiagnostic)
     end
 
-    def generic_header_owner_ref(key : NominalSlotKey) : NodeRef?
-      slot_id = @slot_by_key[key]?
+    # Owner-qualified queries retain every slot. A project-wide lookup
+    # without an import scope cannot choose between same-spelled roots.
+    private def project_module_names
+      keys = {} of NominalSlotKey => Int64
+      ambiguous = Set(NominalSlotKey).new
+      # Recombine only after registration, in original project event order.
+      footprints = @events.flat_map(&.footprints).uniq
+      @slots.each do |slot|
+        next unless parent = slot.parent_slot_id
+        key = NominalSlotKey.new(parent, slot.name)
+        next if ambiguous.includes?(key)
+        if keys.delete(key)
+          ambiguous << key
+          footprints << NominalUncertaintyFootprint.new(parent, [slot.name],
+            NominalUnknownReason::UnresolvedRegistration, slot.first_source_ref.not_nil!)
+        else
+          keys[key] = slot.id
+        end
+      end
+      {keys, footprints}
+    end
+
+    def generic_header_owner_ref(first_source_ref : NodeRef) : NodeRef?
+      slot_id = @slot_by_declaration[first_source_ref]?
       slot_id.try { |id| @slot_by_id[id].generic_header_owner_ref }
     end
 
@@ -200,9 +236,9 @@ module AdamasV2
       owner_slot = owner_state.slot_id
       owner_kind = owner_slot.try { |slot_id| @slot_by_id[slot_id]?.try(&.kind) }
       view = NominalRegistrationReadView.new(
-        @slot_by_key,
+        @scope.slots,
         @kind_by_id,
-        @footprints,
+        @scope.footprints,
         has_required_unit
       )
       resolution = NominalDeclarationPrefixResolver.resolve(fact, owner_slot, owner_kind, owner_state.footprints, view)
@@ -223,7 +259,7 @@ module AdamasV2
       parent_slot_id = resolution.parent_slot_id
       terminal = fact.path.names.last
       key = NominalSlotKey.new(parent_slot_id, terminal)
-      slot = if existing_id = @slot_by_key[key]?
+      slot = if existing_id = @scope.slots[key]?
                @slot_by_id[existing_id]
              else
                header_owner_ref = fact.generic_header ? fact.node_ref : nil
@@ -231,7 +267,7 @@ module AdamasV2
                @slots << created
                @slot_by_id[@next_slot_id] = created
                @kind_by_id[@next_slot_id] = created.kind
-               @slot_by_key[key] = @next_slot_id
+               @scope.slots[key] = @next_slot_id
                @next_slot_id += 1_i64
                created
              end
@@ -307,7 +343,7 @@ module AdamasV2
     end
 
     private def add_footprint(footprint : NominalUncertaintyFootprint) : Nil
-      @footprints << footprint unless @footprints.includes?(footprint)
+      @scope.footprints << footprint unless @scope.footprints.includes?(footprint)
     end
 
     private def compatibility_message(error : NominalRegistrationError, slot : NominalMutableSlot, fact : NominalDeclarationFact) : String

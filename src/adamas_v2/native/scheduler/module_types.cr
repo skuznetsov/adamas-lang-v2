@@ -14,6 +14,7 @@ module AdamasV2
     @type_bindings = {} of String => TypeBinding
     @type_names = Set(String).new
     @signature_types = {} of NodeRef => Array(TypeBinding)
+    @reader_types = {} of Tuple(Kind, String) => Array(TypeBinding)
     @module_values = false
 
     private def self.value_modules?(origins : ProjectSourceOrigins) : Bool
@@ -72,7 +73,9 @@ module AdamasV2
             # Signatures and layouts are public. Function bodies may use
             # private helpers and private intermediate values.
             if self.class.type_declaration?(node)
-              validate_public_types(node)
+              # Struct interfaces are checked field by field after the
+              # graph of type and length parameters is complete.
+              validate_public_types(node) unless node.kind.class_def?
             else
               bindings = [] of TypeBinding
               validate_public_types(children(node).first, bindings)
@@ -89,19 +92,107 @@ module AdamasV2
       if node.kind.path?
         name = @tree.resolve(node.children.first).name
         if binding = @type_scopes[@tree][name]?
-          reject(node, "private type '#{name}' cannot appear in a module export") unless binding.exported?
-          signature.try(&.push(binding))
+          require_public_type(node, binding, signature)
         end
         return
       end
       children(node).each { |child| validate_public_types(child, signature) }
     end
 
+    private def require_public_type(node : SyntaxNode, binding : TypeBinding, signature : Array(TypeBinding)?) : Nil
+      reject(node, "private type '#{binding.name}' cannot appear in a module export") unless binding.exported?
+      signature.try(&.push(binding))
+    end
+
+    # Check the open interface once, after role propagation and before any
+    # alias can demand a specialization. Never invent a layout for a binder.
+    private def validate_export_structs : Nil
+      @declarations.each do |key, decl|
+        next unless decl.node.kind.class_def? && @type_bindings[key]?.try(&.exported?)
+        in_type_tree(key) do
+          decl.fields.each_value { |type| validate_template_type(type, decl) }
+          decl.readers.each_value do |field, type|
+            reject(type, "a getter must name a stored field") unless decl.fields.has_key?(field)
+            bindings = [] of TypeBinding
+            validate_template_type(type, decl, bindings)
+            @signature_types[type.ref] = bindings unless bindings.empty?
+          end
+        end
+      end
+    end
+
+    private def validate_template_type(node : SyntaxNode, decl : Declaration,
+                                       signature : Array(TypeBinding)? = nil, depth = 0) : Nil
+      # Concrete structs have a full layout check below. Record their
+      # reader dependencies under the same visibility rule as templates.
+      return validate_public_types(node, signature) if decl.parameters.empty?
+      reject(node, "scheduled type exceeds 32 levels") if depth >= 32
+      parts = children(node)
+      if node.kind.tuple_type? || node.kind.union_type? || node.kind.nilable_type?
+        reject(node, "a tuple needs copyable scheduled values") if node.kind.tuple_type? && parts.empty?
+        parts.each { |part| validate_template_type(part, decl, signature, depth + 1) }
+        return
+      end
+
+      if node.kind.static_array_type?
+        name = "StaticArray"
+      elsif node.kind.path?
+        name = simple_name(node)
+        parts.clear
+      elsif (node.kind.generic_type? || node.kind.generic_application?) && parts.size >= 2
+        name = simple_name(parts.shift)
+      else
+        reject(node, "expected a type argument, received a length") if node.kind.number_literal?
+        reject(node, "expected a finite scheduled value type")
+      end
+
+      # Binders shadow declarations in the defining file.
+      if decl.parameters.includes?(name)
+        reject(node, "a scheduled parameter cannot be a type constructor") unless parts.empty?
+        reject(node, "length parameter '#{name}' cannot be used as a type") if decl.lengths.includes?(name)
+        return
+      end
+      if name.in?("Task", "Channel")
+        reject(node, "exported value types cannot contain task or channel handles")
+      end
+      target = nil
+      if name == "StaticArray"
+        reject(node, "StaticArray requires an element type and a length") unless parts.size == 2
+      elsif name != "Tuple" || parts.empty?
+        key = type_key(node, name)
+        if binding = @type_bindings[key]?
+          require_public_type(node, binding, signature)
+        elsif !@types.has_key?(key)
+          unproven(node, "'#{name}' lacks a proven by-value layout")
+        end
+        target = @declarations[key]?
+        if parts.size != (target.try(&.parameters.size) || 0)
+          reject(node, "wrong number of type arguments for '#{name}'")
+        end
+      end
+      parts.each_with_index do |part, index|
+        if (name == "StaticArray" && index == 1) || (target && target.lengths.includes?(target.parameters[index]))
+          if part.kind.path?
+            length = simple_name(part)
+            reject(part, "expected a constant length, received type '#{length}'") unless decl.lengths.includes?(length)
+          else
+            array_length(part, Bindings.new)
+          end
+        else
+          validate_template_type(part, decl, signature, depth + 1)
+        end
+      end
+    end
+
     # Inference cannot turn an import into an implicit re-export. Check
     # the names written in the signature before transparent alias expansion.
     private def check_signature_visibility(call : SyntaxNode, callable : SyncHelper | Worker) : Nil
       return if callable.tree.same?(@tree)
-      return unless bindings = @signature_types[callable.node.ref]?
+      check_visible_types(call, @signature_types[callable.node.ref]?)
+    end
+
+    private def check_visible_types(call : SyntaxNode, bindings : Array(TypeBinding)?) : Nil
+      return unless bindings
       bindings.each do |binding|
         unless @type_scopes[@tree][binding.name]?.try(&.key) == binding.key
           reject(call, "type '#{binding.name}' is not visible here. Import its declaring module directly")
@@ -159,9 +250,14 @@ module AdamasV2
     end
 
     private def check_export_layout(key : String, kind : Kind) : Nil
-      if kind.handles? && (binding = @type_bindings[key]?) && binding.exported?
-        reject(binding.node, "exported value types cannot contain task or channel handles")
+      if (binding = @type_bindings[key]?) && binding.exported?
+        check_export_value(binding.node, kind)
       end
+    end
+
+    private def check_export_value(node : SyntaxNode, kind : Kind) : Nil
+      reject(node, "exported value types cannot contain task or channel handles") if kind.handles?
+      reject(node, "exported value types require self-contained storage") if kind.local_only?
     end
   end
 end

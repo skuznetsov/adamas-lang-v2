@@ -12,9 +12,10 @@ in local HIR. G4d checks named constraints, direct conformance and
 declaration-bound calls in that same HIR profile. G5 derives the signature
 of a private parameter forwarder and executes its scalar instances.
 G6a checks concrete static array keys in HIR and specializes scheduled
-value structs with stored array extents.
+value structs with stored array extents. G6b exports these value
+templates across explicit Adamas module imports.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6a-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6b-verification).
 
 ## Goal and starting point
 
@@ -513,14 +514,87 @@ changed imported alias. Revalidate after a change to the target, runtime
 carriers, ownership classification or lowering. The
 [verification probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6a-verification)
 exercise these boundaries. Public array parameters and results in C,
-arbitrary constant expressions, exported generic templates and native
-execution of general HIR aggregate functions remain outside this slice.
+arbitrary constant expressions and native execution of general HIR
+aggregate functions remain outside this slice.
 
-### Order after G6a
+## G6b. Exported generic value structs
+
+A scheduled Adamas module can export an explicitly parameterized value
+struct. The type and length arguments are supplied at each use. This
+three-file example returns 42. The two imports of `types` name one
+declaration, and the two spellings of the extent have one value.
+
+```crystal
+# types.adm
+export struct Batch(T, N)
+  getter values : T[N]
+  def initialize(@values : StaticArray(T, N))
+  end
+end
+
+# worker.adm
+import "./types"
+export def doubled(row : Batch(Int32, 2)) : Int32 no alloc
+  row.values[0] + row.values[1]
+end
+
+# main.adm
+import "./types"
+import "./worker"
+doubled(Batch(Int32, 0x2).new(StaticArray(Int32, 2).new(21)))
+```
+
+### What the compiler checks
+
+1. **Declaration identity.** The [project index](PROJECT_NOMINAL_SDD.md#adamas-module-registration)
+   registers each file's declarations separately. The [module resolver](../src/adamas_v2/native/scheduler/module_types.cr)
+   grants access only through a direct import of an exported name.
+   Equal names, equal widths and identical headers in disjoint files
+   do not imply type equality. Two visible definitions of one name are
+   ambiguous. An exported alias can give a concrete application a new
+   spelling and retains its identity.
+2. **Open interface.** Bind type and extent positions across the complete
+   graph of stored fields before checking exported templates. For example,
+   a field `Batch(T, N)` in `Envelope(N, T)` makes the first parameter of
+   `Envelope` a length. Binders shadow same-spelled file declarations.
+   Check free names in the defining file, including getters. Reject private
+   dependencies, unavailable storage types, task and channel handles,
+   malformed arity and invalid literal lengths even without a caller.
+   The direct visibility rule for functions also applies to fixed names
+   in exported struct getters, including concrete structs. A getter returning `T` needs
+   no import of a same-spelled declaration.
+3. **Concrete demand.** Resolve each actual in the caller's scope. A
+   caller-private value is legal there and cannot occur in a public
+   signature. Intern the declaring identity and the ordered, normalized
+   type and length arguments within one captured program. Check every
+   type argument, even one absent from storage. The [layout builder](../src/adamas_v2/native/scheduler/payloads.cr)
+   substitutes into the original declaration, checks getters against
+   fields, and verifies the complete substituted layout before publishing
+   it. Actual widths, recursive layout and concrete getter agreement are
+   checked on demand. An unused template has no concrete ABI.
+4. **Ownership and effects.** Only self-contained values cross this
+   boundary. A tuple, alias, array, variant or nested record cannot hide
+   a scoped handle, buffer owner or borrowed view. Private wrappers remain
+   subject to the scheduler's group checks. The empty field initializer,
+   field-only getters, frame and tag limits, typed failure paths and G6a
+   word representation still apply. Imported calls participate in the
+   whole-run `no alloc` proof through generated IR and the target object.
+   A heap estimate of zero alone cannot establish that proof.
+
+A fresh capture recomputes visibility, parameter roles and layouts, even
+if only the dependency changed. A discovery ordinal is local to its
+capture. No template instance or proof is reusable across captures.
+Refresh the [G6b probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6b-verification)
+after changes to source ownership, substitution, carriers, target or
+effect analysis. This scope covers scheduled `.adm` values, including
+worker inputs and results. Generic function exports, separate compilation,
+a public C aggregate ABI and noncopyable elements remain open.
+
+### Order after G6b
 
 | Step | New evidence required before admission |
 | --- | --- |
-| Generic data and modules | Check imported template identity, layout and substitution order on each demand. Prove moves and drops on success, failure and cancellation before admitting noncopyable elements. |
+| Noncopyable generic data | Prove a unique move or borrow and exactly one required drop per owner on success, failure, cancellation and partial initialization. |
 
 ### Decisions for the next gates
 
@@ -897,6 +971,7 @@ Claims about execution additionally require the normal product compilation path.
 |---|---|
 | [Explicit scalar identity](../spec/native/adamas_generic_scalar_spec.cr) at `Int32`, `Bool`, and `Int32` again | Fresh substitutions at all calls. Two distinct completed monomorphic bodies. The repeated `Int32` call reuses its instance in the same sealed graph. |
 | [Static array type keys](../spec/semantic/adamas_static_array_type_spec.cr) across bracket and constructor forms | The G5 binding retains the exact element and length. Shadowing or an element from another source capture prevents admission. |
+| [Imported generic structs](../spec/native/adamas_scheduler_generic_module_spec.cr) with disjoint same-named templates, changed dependencies and phantom parameters | Preserve original owners and ordered arguments. Reject hidden getter types and handle-bearing actuals. Revalidate the new capture and execute the original one. |
 | [Scheduled array specialization](../spec/native/adamas_static_array_specialization_spec.cr) with reordered wrapper parameters, equal-width shapes and changed imports | Only a stored extent seeds a constant. Scope escape and local-only elements fail. A changed element or length invalidates the transfer. The target rejects a mismatched carrier. |
 | [G5 private forwarder](../spec/semantic/adamas_private_generic_signature_spec.cr) with consumers before and after the declaration, all six orders of three distinct arguments, no uses and an invalid use | The normalized signature is byte-identical. A changed body that returns a constant requires explicit annotations even with zero callers. |
 | [G1 scalar facts](../spec/semantic/adamas_local_generic_inference_spec.cr) from two interleaved calls, in either completion order, plus a duplicate and two foreign-capture cases | Missing slots are explicit. Each call completes independently. The conflicting argument span is stable. Invalid evidence yields `Unknown` and cannot complete a call. |

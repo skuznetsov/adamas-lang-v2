@@ -31,6 +31,34 @@ private module LinuxSchedulerSpec
     AdamasV2::NativeSliceCompiler.new(profile, scheduler_replay: replay, scheduler_profile: scheduler_profile, scheduler_explain: explain).compile(snapshot, File.join(directory, "out"), target, mode, harness: harness)
   end
 
+  def self.generic_module_project : Hash(String, String)
+    {
+      "types.adm" => <<-ADM,
+        export struct Batch(T, N)
+          getter values : T[N]
+          def initialize(@values : StaticArray(T, N))
+          end
+        end
+        ADM
+      "worker.adm" => <<-ADM,
+        import "./types"
+        export async def sum(batch : Batch(Int32, 2)) : Int32 no alloc
+          batch.values[0] + batch.values[1]
+        end
+        ADM
+      "main.adm" => <<-ADM,
+        import "./types"
+        import "./worker"
+        fun total() : Int32 no alloc
+          scope do
+            batch = Batch(Int32, 2).new(StaticArray(Int32, 2).new(21))
+            await sum(batch)
+          end
+        end
+        ADM
+    }
+  end
+
   def self.slice_view_project(root_no_alloc : Bool = true) : Hash(String, String)
     root_effect = root_no_alloc ? " no alloc" : ""
     {
@@ -93,13 +121,13 @@ private module LinuxSchedulerSpec
   end
 
   def self.compile_project(directory : String, files : Hash(String, String), arch : String, mode = "debug",
-                           *, profile = manifest(arch), replay = false) : AdamasV2::NativeCompileResult
+                           *, profile = manifest(arch), replay = false, explain = false) : AdamasV2::NativeCompileResult
     files.each { |name, source| File.write(File.join(directory, name), source) }
     root = File.join(directory, "main.adm")
     target = "#{arch}-unknown-linux-gnu"
     snapshot = AdamasV2::SpecSupport::HostedCleanup.session(directory, project: true).run(root_path: root, target: target)
     snapshot.readiness.ready_for_semantic_phase?.should be_true, snapshot.diagnostics.first?.try(&.message)
-    AdamasV2::NativeSliceCompiler.new(profile, scheduler_replay: replay)
+    AdamasV2::NativeSliceCompiler.new(profile, scheduler_replay: replay, scheduler_explain: explain)
       .compile(snapshot, File.join(directory, "out"), target, mode)
   end
 
@@ -167,7 +195,36 @@ private module LinuxSchedulerSpec
 end
 
 describe "Linux scheduler no alloc publication" do
+  it "rejects a hidden allocation in the imported generic value path before optimization" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-generic-effect") do |dir|
+      profile, _ = LinuxSchedulerSpec.observe_ir(dir, "ad_step")
+      result = LinuxSchedulerSpec.compile_project(dir, LinuxSchedulerSpec.generic_module_project,
+        "aarch64", "release", profile: profile)
+      diagnostic = result.diagnostic.not_nil!
+      diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+      diagnostic.message.should contain("unverified call malloc in ad_step")
+      File.exists?(File.join(dir, "out")).should be_false
+    end
+  end
+
   {"aarch64", "x86_64"}.each do |arch|
+    it "proves an imported generic value across a no alloc scheduled entry on #{arch}" do
+      files = LinuxSchedulerSpec.generic_module_project
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-generic-module") do |dir|
+        explained = LinuxSchedulerSpec.compile_project(dir, files, arch, "release", explain: true)
+        explained.success?.should be_true, explained.diagnostic.try(&.message)
+        explained.export_paths.should be_nil
+        report = explained.explanation.not_nil!
+        report.no_alloc?.should be_true
+        report.heap.not_nil!.peak_bytes.should eq(0)
+        report.buffer_operations.should be_empty
+
+        published = LinuxSchedulerSpec.compile_project(dir, files, arch, "release")
+        published.success?.should be_true, published.diagnostic.try(&.message)
+        LinuxSchedulerSpec.check_elf(published.export_paths.not_nil![:object_path], arch, 1)
+      end
+    end
+
     {
       {"static array specializations", {"static_tile"}},
       {"streaming records", {"record_stream", "record_resume", "record_position"}},

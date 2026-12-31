@@ -25,7 +25,7 @@ The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md) separates the target langua
 
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
-| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. G6a checks static array keys and scheduled value layouts. | Check moves, drops and cross-module template identity before widening the element domain. |
+| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. G6a checks static array keys and scheduled value layouts. G6b exports generic value structs across Adamas modules. | Check unique moves, borrows and drops before admitting noncopyable elements. |
 | English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in` and `not in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
@@ -1059,6 +1059,48 @@ architectures and the zero-byte heap report separately from host execution.
 Rollback removes constant substitution, the HIR key and its binding
 admission, the scheduler layout and its projection and ABI consumers
 together. Preserve literal array and task-local read-buffer behavior.
+
+### G6b. Export generic value structs
+
+At `1f899459` the scheduler rejected every exported generic struct.
+Removing that guard alone would skip the export check on specializations.
+The shared nominal index also merged disjoint Adamas declarations and
+reported a generic header conflict as incomplete macro admission.
+[G6b](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6b-exported-generic-value-structs)
+separates file registration, open interface checks and concrete layout
+checks. Keep the macro admission gate and Crystal reopening checks intact.
+
+#### G6b verification
+
+Run with the pinned compiler and matching target manifests.
+
+```sh
+crystal spec spec/native/adamas_scheduler_generic_module_spec.cr \
+  spec/semantic/{nominal_index,project_nominal_index}_spec.cr \
+  spec/native/project_native_macro_admission_spec.cr \
+  spec/native/adamas_scheduler_module_types_spec.cr
+crystal spec spec/native/adamas_scheduler_linux_spec.cr \
+  -e "imported generic value"
+```
+
+Exercise a diamond, three unrelated identical headers, a disjoint header
+change and a genuine reopening conflict. Reverse imports around a
+same-named enum with an explicit base. Only the enum's registration
+should have uncertain compatibility. Reverse type and extent roles
+through a dependency edit. Check both the original capture and a fresh
+one with the same consumer. Refuse invalid fixed extents, hidden types,
+borrowed storage, scoped handles and an executable initializer at the
+owning source span without publishing output. Exchange copies through a
+task and a queue. Run the imported record client with the heap observer
+in debug and release. Match native and replay outcomes and check FIFO
+and cancellation in the replay trace. Check the
+explanation and published ELF independently on each Linux target. Inject an unused
+allocation in the generated AArch64 step before optimization and require
+`NoAllocUnproven` without an output directory.
+
+Rollback restores the export guard and the previous registration and
+visibility rules together. Keep private G6a layouts and whole-program
+allocation checks intact.
 
 ## Iteration and additional language candidates
 

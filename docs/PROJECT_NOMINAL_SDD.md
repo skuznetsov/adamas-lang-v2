@@ -17,6 +17,26 @@ dynamic registration. `TypeContext` remains `Unknown`. A negative path result
 is named `AbsentWithinCapturedProjectInventory`; it never claims global
 absence.
 
+## Adamas module registration
+
+[G6b](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6b-exported-generic-value-structs)
+adds a separate registration rule for validated multi-file `.adm` imports.
+The reducer selects the declaring unit's slots and uncertainty records for
+each event and assigns project-wide slot IDs. A base type that the index
+cannot interpret for an enum in one file leaves a same-spelled struct
+in another file unaffected, in either import order. The index combines
+uncertainty records in event order after registration. Two files can each own `Box(T)`, or use
+different binder names. Same-file conflicts still report both source
+owners. The Crystal `require` path keeps one shared registration table.
+
+Declaration and namespace handles retain each owner. When different
+roots share a spelling, the unqualified project view omits that key and
+a path query reports `Unknown`. A third owner cannot restore the key.
+A unique inventory entry alone grants no access. The Adamas module
+resolver checks direct imports, exports and caller visibility. Re-run
+the [joint checks](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6b-verification)
+after changing the profile gate, event reducer or lookup projection.
+
 ## Existing seams and ordering evidence
 
 The preserved `NominalIndexBuilder.build(ParseResult)` still indexes one tree

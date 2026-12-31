@@ -204,9 +204,6 @@ module AdamasV2
             reject(node, "scheduled messages require a concrete value struct")
           end
           if parts.size == 2 && parts.first.kind.type_parameter_list?
-            if @tree.module_export?(node)
-              reject(node, "exported structs require a concrete value layout")
-            end
             children(parts.shift).each do |param|
               parameter = param.name
               reject(param, "expected a distinct type parameter") unless param.kind.type_parameter? && param.child_count == 0 && parameter && !params.includes?(parameter)
@@ -228,9 +225,10 @@ module AdamasV2
         name = error.name
         @types[name] = error unless @declarations.has_key?(name) || @aliases.has_key?(name)
       end
+      validate_export_structs unless @type_bindings.empty?
       @aliases.each { |key, type| check_export_layout(key, resolve_alias(type, key)) }
       @declarations.each do |key, decl|
-        check_export_layout(key, nominal(decl.node, key, [] of TypeArgument)) if decl.parameters.empty?
+        nominal(decl.node, key, [] of TypeArgument) if decl.parameters.empty?
       end
     end
 
@@ -327,7 +325,13 @@ module AdamasV2
             actuals << array_length(part, vars)
           else
             reject(part, "expected a type argument, received a length") if part.kind.number_literal?
-            actuals << resolve_type(part, vars, depth + 1)
+            actual = resolve_type(part, vars, depth + 1)
+            # A phantom parameter has no field from which to recover its
+            # ownership. Check actuals in the caller before substitution.
+            if @type_bindings[key]?.try(&.exported?)
+              check_export_value(part, actual)
+            end
+            actuals << actual
           end
         end
         return nominal(node, key, actuals)
@@ -461,6 +465,9 @@ module AdamasV2
       end
       reject(node, "recursive or excessively deep scheduled layout '#{name}'") if @building.size >= 32 || !@building.add?(key)
       kind = in_type_tree(name) { build_nominal(decl, key, args) }
+      # Export authority belongs to the declaration, not its application
+      # spelling. Never intern an unchecked layout, even through an alias.
+      check_export_layout(name, kind)
       @building.delete(key)
       @types[key] = kind
     end
@@ -485,6 +492,9 @@ module AdamasV2
           field, type = info
           index = decl.fields.keys.index(field)
           reject(type, "getter does not match its stored field") unless index && resolve_type(type, vars) == fields[index]
+          if bindings = @signature_types[type.ref]?
+            @reader_types[{kind, reader}] = bindings
+          end
           kind.readers[reader] = index
         end
       end
