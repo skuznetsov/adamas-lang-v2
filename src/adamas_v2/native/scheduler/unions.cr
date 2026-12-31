@@ -13,6 +13,7 @@ module AdamasV2
     # Alternative order is independent of spelling, including aliases and T?.
     # Only a proven member can be injected. Padding is canonical for equality.
     private def union_type(node : SyntaxNode, args : Array(Kind)) : Kind
+      reject(node, "a union cannot store an owned buffer") if args.any?(&.owns_buffer?)
       members = args.flat_map { |arg| arg.alternatives.empty? ? [arg] : arg.alternatives }.uniq.sort_by(&.name)
       reject(node, "empty scheduled union") if members.empty?
       return members.first if members.size == 1

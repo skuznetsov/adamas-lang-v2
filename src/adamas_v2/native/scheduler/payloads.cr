@@ -14,6 +14,7 @@ module AdamasV2
     getter? indexed : ::Bool
     getter? handles : ::Bool
     getter? local_only : ::Bool
+    getter? owns_buffer : ::Bool
     getter static_array : SchedulerStaticArrayLayout?
     getter failure : SchedulerValueType?
     getter success : SchedulerValueType?
@@ -24,7 +25,7 @@ module AdamasV2
     def initialize(@name : String, @width = 1, *, @element = nil, @fields = [] of SchedulerValueType,
                    @variants = {} of String => Array(SchedulerValueType), @indexed = false,
                    @alternatives = [] of SchedulerValueType, @failure = nil, @success = nil, @outcome = nil, @settled = false,
-                   @completion_row = nil, @local_only = false, @static_array = nil)
+                   @completion_row = nil, @local_only = false, @static_array = nil, @owns_buffer = false)
       if layout = @static_array
         @width = layout.words
         @fields = Array.new(layout.length, layout.element)
@@ -77,7 +78,7 @@ module AdamasV2
     })
     # Only a count travels in the outcome. The task retains the pointer.
     # This capability has no general message or aggregate layout.
-    OwnedBytes      = SchedulerValueType.new("<owned bytes>", local_only: true)
+    OwnedBytes      = SchedulerValueType.new("<owned bytes>", local_only: true, owns_buffer: true)
     AllocationError = SchedulerValueType.new("AllocationError", 2, variants: {
       "InvalidSize" => [Int],
       "OutOfMemory" => [Int],
@@ -106,7 +107,7 @@ module AdamasV2
     # A by-value record has named fields and no nested task or channel
     # handles. Among declared worker results only structs have this shape.
     def plain_record? : ::Bool
-      !@indexed && !@fields.empty? && !@handles
+      !@indexed && !@fields.empty? && !@handles && !@local_only
     end
 
     def descriptor? : ::Bool
@@ -275,7 +276,7 @@ module AdamasV2
       children(node).first.name.not_nil!
     end
 
-    private def resolve_type(node : SyntaxNode, vars = Bindings.new, depth = 0) : Kind
+    private def resolve_type(node : SyntaxNode, vars = Bindings.new, depth = 0, *, allow_owner = false) : Kind
       reject(node, "scheduled type exceeds 32 levels") if depth >= 32
       reject(node, "too many distinct scheduled types") if @types.size >= 4096
       if node.kind.path?
@@ -325,7 +326,15 @@ module AdamasV2
             actuals << array_length(part, vars)
           else
             reject(part, "expected a type argument, received a length") if part.kind.number_literal?
-            actual = resolve_type(part, vars, depth + 1)
+            # Only a fresh local constructor or an owned worker formal
+            # can introduce a resource. Never register ByteBuffer in the
+            # general type table or let an alias change copy semantics.
+            actual = if allow_owner && decl && path?(part, "ByteBuffer") && builtin_byte_type?("ByteBuffer")
+                       unproven(part, "an owned buffer requires an allocating invocation") if no_alloc?
+                       Kind::OwnedBytes
+                     else
+                       resolve_type(part, vars, depth + 1, allow_owner: allow_owner)
+                     end
             # A phantom parameter has no field from which to recover its
             # ownership. Check actuals in the caller before substitution.
             if @type_bindings[key]?.try(&.exported?)
@@ -337,6 +346,7 @@ module AdamasV2
         return nominal(node, key, actuals)
       end
       args = parts.map { |part| resolve_type(part, vars, depth + 1) }
+      reject(node, "a task, channel or tuple cannot store an owned buffer") if args.any?(&.owns_buffer?)
       case name
       when "Tuple"
         tuple_type(node, args)
@@ -366,7 +376,7 @@ module AdamasV2
     end
 
     private def tuple_type(node : SyntaxNode, args : Array(Kind)) : Kind
-      if args.empty? || args.any? { |kind| kind.descriptor? || kind.unit? }
+      if args.empty? || args.any?(&.local_only?)
         reject(node, "a tuple needs copyable scheduled values")
       end
       key = application(node, "Tuple", args)
@@ -487,7 +497,17 @@ module AdamasV2
         kind = Kind.new(key, width, variants: variants)
       else
         fields = decl.fields.values.map { |type| resolve_type(type, vars) }
-        kind = Kind.new(key, words(node, fields), fields: fields)
+        owning = args.count { |arg| arg.is_a?(Kind) && arg.owns_buffer? }
+        if owning > 0
+          unless owning == 1 && fields.count(&.owns_buffer?) == 1
+            reject(node, "an owning specialization must store exactly one owned buffer")
+          end
+          reject(node, "an owning struct cannot also store task or channel handles") if fields.any?(&.handles?)
+          if decl.readers.any? { |reader, _| reader.in?("move", "borrow", "release") }
+            reject(node, "an owning struct reserves move, borrow and release")
+          end
+        end
+        kind = Kind.new(key, words(node, fields), fields: fields, owns_buffer: owning == 1)
         decl.readers.each do |reader, info|
           field, type = info
           index = decl.fields.keys.index(field)

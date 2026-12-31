@@ -1,0 +1,85 @@
+struct Packet(T)
+  getter payload : T
+  getter bias : Int32
+  def initialize(@payload : T, @bias : Int32)
+  end
+end
+
+async def take(p : Packet(ByteBuffer), gate : Channel(Int32), mode : Int32) : Int32
+  if mode == 1
+    gate.send(p.payload.size)
+    sleep_ms(5000)
+  end
+  if mode == 3
+    return p.payload.capacity + p.bias
+  end
+  if mode == 4
+    # The child must still be able to use its bytes after the parent hits OOM.
+    token = gate.receive
+    return p.payload[0] * 256 + p.payload[1] + token
+  end
+  p.payload[0] * 256 + p.payload[1] + p.bias
+end
+
+fun owned_transfer(feed : BorrowedInt32, mode : Int32) : Int32
+  if mode == 3
+    total = 0
+    while total < 70
+      scope do
+        gate = Channel(Int32).new
+        match ByteBuffer.new(9)
+        when ok(buffer)
+          packet = Packet(ByteBuffer).new(buffer.move, -8)
+          task = take(packet.move, gate, mode)
+          total += await task
+        else
+          return -10
+        end
+      end
+    end
+    return total
+  end
+  scope do
+    gate = Channel(Int32).new
+    if mode == 2
+      # Fill the remaining 63 slots. Only the subsequent launch must fail.
+      i = 0
+      while i < 63
+        parked = spawn do
+          gate.receive
+        end
+        i += 1
+      end
+    end
+    match await feed.read_exactly(2)
+    when ok(bytes)
+      bias = bytes.size + 5
+      packet = Packet(ByteBuffer).new(bytes.move, bias)
+      task = take(packet.move, gate, mode)
+      # A new allocation is legal immediately after transferring this one.
+      match ByteBuffer.new(5)
+      when ok(replacement)
+        if mode == 1
+          n = gate.receive
+          task.cancel
+          rows = Task.all_settled(task)
+          match rows[0]
+          when ok then -2
+          when cancelled then n + replacement.capacity
+          end
+        else
+          replacement.capacity + await task
+        end
+      when AllocationError::OutOfMemory(requested)
+        if mode == 4
+          gate.send(requested)
+          await task
+        else
+          -3
+        end
+      else -3
+      end
+    else -4
+    end
+  end
+end

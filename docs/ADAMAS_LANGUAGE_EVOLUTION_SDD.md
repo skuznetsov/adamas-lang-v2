@@ -23,6 +23,9 @@ infers the signature of a private parameter forwarder from its body.
 checks concrete static array keys and specializes scheduled value structs.
 [G6b](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6b-exported-generic-value-structs)
 exports generic value structs in the scheduled module profile.
+[G6c](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6c-move-only-generic-structs)
+checks moves, lexical loans and cleanup for a generic struct owning
+one buffer in an allocating, single-file hosted program.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.

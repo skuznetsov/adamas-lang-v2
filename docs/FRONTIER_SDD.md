@@ -20,6 +20,20 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Move-only generic structs
+
+**Step 103 · 2026-12-31.** A hosted task can wrap one owned
+`ByteBuffer` in a [generic struct](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6c-move-only-generic-structs),
+read it through a lexical loan and move the complete wrapper into a
+fresh binding or a named worker. The source dies at the move. The
+task retains the cleanup obligation while later arguments run and
+until worker admission succeeds. The [verification probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6c-verification)
+check partial initialization, failed launches, cancellation, loop
+exits, slot reuse, heap peaks and rejection under `no alloc`.
+This first owning profile is single-file and allocating. Module
+exports and channel messages keep their existing copy requirements.
+Recheck on changes to layout, evaluation order, cleanup or task admission.
+
 ## Exported generic value structs
 
 **Step 102 · 2026-12-31.** [G6b](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6b-exported-generic-value-structs)
@@ -34,8 +48,8 @@ handles, borrowed views and buffer owners. The
 [verification probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6b-verification)
 cover changed dependencies, copy boundaries, typed failures, native
 and replay execution and Linux object proofs. Recheck when changing
-imports, layout or ownership rules. Noncopyable generic storage still
-needs move and drop semantics on every exit.
+imports, layout or ownership rules. [G6c](#move-only-generic-structs)
+covers a single-file owning specialization.
 
 ## Static array specializations
 
@@ -9257,10 +9271,10 @@ result annotation guard, G3 invariant HIR matching,
 [G4c contextual callbacks](#contextual-generic-callbacks),
 [G4d named constraints](#named-generic-constraints),
 [G5 private inference](#private-generic-signatures),
-[G6a static arrays](#static-array-specializations) and
-[G6b generic value exports](#exported-generic-value-structs) are implemented
-within their stated profiles. Noncopyable data still needs ownership
-and layout evidence.
+[G6a static arrays](#static-array-specializations),
+[G6b generic value exports](#exported-generic-value-structs) and
+[G6c move-only structs](#move-only-generic-structs) are implemented
+within their stated profiles. Multiple owners per task remain open.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).
 

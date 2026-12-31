@@ -23,7 +23,7 @@ module AdamasV2
       return false unless node.kind.call? && node.name == "slice" && node.child_count > 0 &&
                           node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)
       source = children(node).first
-      read_buffer?(source) || slice_operand?(source)
+      readable_buffer?(source) || slice_operand?(source)
     end
 
     # An unnamed view can be live while lowering sibling arguments, a
@@ -48,7 +48,7 @@ module AdamasV2
       parts = children(node)
       source = parts.shift
       reject(node, "slice expects an optional offset and length") if parts.size > 2
-      parent = read_buffer?(source) ? ["0", "t->read_count"] : byte_slice(source).words
+      parent = readable_buffer?(source) ? ["0", "t->read_count"] : byte_slice(source).words
       borrowing_bytes do
         offset = parts.empty? ? "0" : integer(parts.first)
         count = parts.size == 2 ? integer(parts.last) : "0"

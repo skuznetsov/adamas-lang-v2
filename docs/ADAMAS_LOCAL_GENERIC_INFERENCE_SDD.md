@@ -13,9 +13,10 @@ declaration-bound calls in that same HIR profile. G5 derives the signature
 of a private parameter forwarder and executes its scalar instances.
 G6a checks concrete static array keys in HIR and specializes scheduled
 value structs with stored array extents. G6b exports these value
-templates across explicit Adamas module imports.
+templates across explicit Adamas module imports. G6c checks a move-only
+generic struct with one owned buffer in the hosted scheduler.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6b-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6c-verification).
 
 ## Goal and starting point
 
@@ -588,13 +589,86 @@ Refresh the [G6b probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6b-ve
 after changes to source ownership, substitution, carriers, target or
 effect analysis. This scope covers scheduled `.adm` values, including
 worker inputs and results. Generic function exports, separate compilation,
-a public C aggregate ABI and noncopyable elements remain open.
+a public C aggregate ABI and noncopyable module exports remain open.
 
-### Order after G6b
+## G6c. Move-only generic structs
 
-| Step | New evidence required before admission |
+A specialization can own one built-in `ByteBuffer` in an allocating,
+single-file hosted program. The following fragment runs in the successful
+arm of `match ByteBuffer.new(n)` with `ok(bytes)`. The same template
+also admits ordinary copies of `Packet(Int32)`.
+
+```text
+struct Packet(T)
+  getter payload : T
+  getter bias : Int32
+  def initialize(@payload : T, @bias : Int32)
+  end
+end
+
+# In the ok(bytes) arm
+p = Packet(ByteBuffer).new(bytes.move, 10)
+outer = Packet(Packet(ByteBuffer)).new(p.move, 3)
+tally = 0
+if n > 0
+  loan = outer.borrow
+  view = loan.payload.payload.slice
+  tally = loan.bias + loan.payload.bias + loan.payload.payload.capacity + view.size
+end
+last = outer.move
+last.release
+tally
+```
+
+**Specialization.** The [layout builder](../src/adamas_v2/native/scheduler/payloads.cr)
+recognizes the built-in type only in an owning constructor or worker
+parameter. Check the ordered actuals and the substituted fields before
+interning the instance. Exactly one actual and one stored field must
+carry ownership at each level. Reject a phantom owner, a duplicated
+owner, stored handles and getters named `move`, `borrow` or `release`.
+The existing empty field initializer and typed field readers still apply.
+A wrapper occupies the ordinary frame words for its metadata and one
+zero marker for the buffer. Only the task's cleanup slot holds a pointer.
+No wrapper allocation or user-defined drop runs.
+
+**Lifetime.** A binding is usable in its own task while its name is
+live. A [loan](../src/adamas_v2/native/scheduler/owned_buffer.cr)
+is a read-only alias to the same frame slots. The owner remains readable.
+A getter may copy ordinary data or project through another owning field
+to read bytes, capacity, size or a slice. Extracting the owned field,
+mutating through it, returning or capturing the wrapper or loan, and
+hiding either in a copyable value are errors. Keep slice arguments
+borrowed while their bounds and sibling arguments execute. Block moves
+and releases until the last enclosing loan ends, including across an
+`await`. A move or release must occur in the block that owns the binding.
+Conditional consumption followed by a control-flow merge is outside G6c.
+
+| Transition | Owner and cleanup obligation |
 | --- | --- |
-| Noncopyable generic data | Prove a unique move or borrow and exactly one required drop per owner on success, failure, cancellation and partial initialization. |
+| Successful allocation or owned read | Bind the result in the successful arm or after `try`. A failed allocation creates no object to free. |
+| Local move | Require a fresh binding and retire the old name. The same task keeps the resource. |
+| [Construction or worker arguments](../src/adamas_v2/native/scheduler/owned_struct.cr) | Evaluate left to right. A move retires its source immediately and leaves the cleanup slot reserved without a name. A later suspension, failure, trap or cancellation cannot expose or overwrite the owner. |
+| Completed construction | Bind the checked specialization only after the last argument succeeds. A local move or wrapper does not increment the heap transfer count. |
+| [Worker handoff](../src/adamas_v2/native/scheduler/expressions.cr) | Require the exact specialization and pass every metadata word. Only successful task admission can move the backing store. Failed admission leaves the parent responsible. |
+| Explicit release, normal block exit, `next`, `break` or `scope.cancel` | Release the resource if the exit leaves its region. An inner exit preserves an outer owner. |
+| Task success, typed failure, trap or cancellation | [Task cleanup](../src/adamas_v2/native/scheduler/runtime.c) clears the slot before freeing the remaining allocation. An empty or transferred slot has no drop. |
+
+**Proof boundary.** The heap report retains the original capacity while
+a move is pending, including any overlap with a child launched by a later
+argument. An owning specialization requires the allocating profile.
+An invocation-wide `no alloc` contract rejects it. G6b module exports
+remain self-contained. Channels, worker results, aliases, static arrays,
+tuples, unions and synchronous helpers cannot transport an owner. A
+synchronous helper can receive a checked byte slice. General destructors,
+independent field moves, multiple owners per task and owning module
+exports remain open. Multiple owners would require distinct storage,
+a live set per exit, cleanup order for partially initialized fields and
+heap accounting for overlapping lifetimes.
+
+Recompute the specialization and its loan checks on every capture.
+Rerun the [G6c probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6c-verification)
+after edits to type substitution, argument order, frame layout, lifetime
+regions, task admission, heap analysis or runtime cleanup.
 
 ### Decisions for the next gates
 
@@ -971,6 +1045,7 @@ Claims about execution additionally require the normal product compilation path.
 |---|---|
 | [Explicit scalar identity](../spec/native/adamas_generic_scalar_spec.cr) at `Int32`, `Bool`, and `Int32` again | Fresh substitutions at all calls. Two distinct completed monomorphic bodies. The repeated `Int32` call reuses its instance in the same sealed graph. |
 | [Static array type keys](../spec/semantic/adamas_static_array_type_spec.cr) across bracket and constructor forms | The G5 binding retains the exact element and length. Shadowing or an element from another source capture prevents admission. |
+| [Move-only wrappers](../spec/native/adamas_scheduler_generic_owner_spec.cr) and [native lifetime checks](../spec/native/adamas_scheduler_generic_owner_lifetime_spec.cr) | Reverse copyable and owning instantiation order. Suspend after a move, cancel before and after handoff, force admission failure and compare live objects, allocations and releases across slot reuse. |
 | [Imported generic structs](../spec/native/adamas_scheduler_generic_module_spec.cr) with disjoint same-named templates, changed dependencies and phantom parameters | Preserve original owners and ordered arguments. Reject hidden getter types and handle-bearing actuals. Revalidate the new capture and execute the original one. |
 | [Scheduled array specialization](../spec/native/adamas_static_array_specialization_spec.cr) with reordered wrapper parameters, equal-width shapes and changed imports | Only a stored extent seeds a constant. Scope escape and local-only elements fail. A changed element or length invalidates the transfer. The target rejects a mismatched carrier. |
 | [G5 private forwarder](../spec/semantic/adamas_private_generic_signature_spec.cr) with consumers before and after the declaration, all six orders of three distinct arguments, no uses and an invalid use | The normalized signature is byte-identical. A changed body that returns a constant requires explicit annotations even with zero callers. |

@@ -1,0 +1,69 @@
+struct Packet(T)
+  getter bias : Int32
+  getter payload : T
+  getter check : Int32
+  def initialize(@bias : Int32, @payload : T, @check : Int32)
+  end
+end
+
+async def finish_field(mode : Int32, started : Channel(Int32)) : Int32 fails Int32
+  if mode == 1
+    fail => 17
+  end
+  if mode == 2
+    started.send(20)
+    sleep_ms(5000)
+  end
+  if mode == 3
+    return 2147483647 + mode
+  end
+  yield_now()
+  7
+end
+
+async def consume(packet : Packet(ByteBuffer), check : Int32) : Int32
+  loan = packet.borrow
+  loan.bias + loan.payload.capacity + loan.check + check - 7
+end
+
+async def assemble(mode : Int32, started : Channel(Int32)) : Int32 fails Int32
+  scope do
+    match ByteBuffer.new(23)
+    when ok(bytes)
+      # Fail either the last field or the last worker argument after the move.
+      field_mode = mode
+      argument_mode = 0
+      if mode > 4
+        field_mode = 0
+        argument_mode = mode - 4
+      end
+      p = Packet(ByteBuffer).new(bytes.capacity, bytes.move, try await finish_field(field_mode, started))
+      await consume(p.move, try await finish_field(argument_mode, started))
+    else
+      -1
+    end
+  end
+end
+
+fun partial(mode : Int32) : Int32
+  scope do
+    started = Channel(Int32).new
+    task = assemble(mode, started)
+    if mode == 2 || mode == 6
+      marker = started.receive
+      task.cancel
+      rows = Task.all_settled(task)
+      match rows[0]
+      when ok(n) then n
+      when error(e) then e
+      when cancelled then marker
+      end
+    else
+      match await task
+      when ok(n) then n
+      when 17 then -17
+      else -3
+      end
+    end
+  end
+end

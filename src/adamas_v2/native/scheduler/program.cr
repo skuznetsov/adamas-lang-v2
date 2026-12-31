@@ -5,7 +5,7 @@ module AdamasV2
   # Neither task entry points nor C expressions are supplied by callers.
   private class SchedulerProgram
     record Local, slot : Int32, kind : Kind, owner : Frame? = nil,
-      capacity : HeapCapacity? = nil, launch : HeapLaunch? = nil
+      capacity : HeapCapacity? = nil, launch : HeapLaunch? = nil, loan : Bool = false
     record Value, words : Array(String), kind : Kind, descriptor_slot : Int32? = nil, launch : HeapLaunch? = nil do
       def initialize(code : String, @kind : Kind, @descriptor_slot : Int32? = nil)
         @words = [code]
@@ -395,11 +395,11 @@ module AdamasV2
                  reject(type, "scheduled exports accept Int32 or BorrowedInt32") unless path?(type, "Int32")
                  Kind::Int
                else
-                 resolve_type(type)
+                 resolve_type(type, allow_owner: true)
                end
         {name, kind}
       end
-      if params.count { |_, kind| kind == Kind::OwnedBytes } > 1
+      if params.count { |_, kind| kind.owns_buffer? } > 1
         reject(node, "a worker may take only one owned buffer")
       end
       {params, task}
@@ -413,7 +413,8 @@ module AdamasV2
       end
       params.each_with_index do |(name, kind), index|
         slot = allocate(declaration || @tree.resolve(@tree.root), kind)
-        if kind == Kind::OwnedBytes
+        if kind.owns_buffer?
+          @has_read_buffer = @has_owned_buffer = true
           @frame.uses_owned_buffer = true
           bind_owned(name)
           @frame.heap.try { |heap| heap.owner = HeapCapacity.new(incoming: true) }
@@ -421,7 +422,7 @@ module AdamasV2
         capacity = if kind == Kind::Int && @heap_analysis.try(&.writes[{@worker_ref, name}]) == 0
                      HeapCapacity.new(parameter: index)
                    end
-        @frame.locals[name] = Local.new(slot, kind, kind.in?(Kind::ByteSlice, Kind::OwnedBytes) ? @frame : nil, capacity)
+        @frame.locals[name] = Local.new(slot, kind, kind == Kind::ByteSlice || kind.owns_buffer? ? @frame : nil, capacity)
       end
       @frame
     end
@@ -775,6 +776,15 @@ module AdamasV2
           bind_owned(name)
           return
         end
+        if node.kind.assign? && owned_operation?(rhs, "borrow")
+          reject(target, "a borrow requires a fresh local") if previous
+          reject(node, "a borrow cannot escape as a result") if tail
+          binding = @frame.locals[children(rhs).first.name.not_nil!]
+          reject(rhs, "use slice to borrow bytes") if binding.kind == Kind::OwnedBytes
+          @frame.locals[name] = binding.copy_with(loan: true)
+          @frame.borrowed = true
+          return
+        end
         if node.kind.assign? && slice_operand?(rhs)
           reject(target, "a byte slice requires a fresh local") if previous
           reject(node, "a byte slice cannot escape as a result") if tail
@@ -812,6 +822,16 @@ module AdamasV2
             @frame.locals[name] = Local.new(base, Kind::OwnedBytes, @frame)
             bind_owned(name)
             @frame.heap.try { |heap| heap.owner = heap.pending }
+            return
+          end
+          if value.kind.owns_buffer?
+            reject(target, "an owning struct requires a fresh local") if previous
+            reject(node, "an owning struct cannot escape as a result") if tail
+            @frame.slots = base
+            slot = allocate(target, value.kind)
+            @frame.locals[name] = Local.new(slot, value.kind, @frame)
+            bind_owned(name)
+            emit(assign_value(slot, value))
             return
           end
           value = coerce(rhs, value, previous.kind) if previous && !previous.kind.alternatives.empty?

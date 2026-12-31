@@ -25,7 +25,7 @@ The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md) separates the target langua
 
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
-| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. G6a checks static array keys and scheduled value layouts. G6b exports generic value structs across Adamas modules. | Check unique moves, borrows and drops before admitting noncopyable elements. |
+| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. G6a checks static array keys and scheduled value layouts. G6b exports generic value structs across Adamas modules. G6c checks one owned buffer per hosted task. | Prove independent field lifetimes, partial drop order and heap bounds before widening storage. |
 | English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in` and `not in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
@@ -1101,6 +1101,50 @@ allocation in the generated AArch64 step before optimization and require
 Rollback restores the export guard and the previous registration and
 visibility rules together. Keep private G6a layouts and whole-program
 allocation checks intact.
+
+### G6c. Move-only generic structs
+
+At `ecb6f1ea` an owned buffer could move directly to a worker but
+`Packet(ByteBuffer)` failed the copyable type check. Making the pointer
+a regular frame value would let implicit copies outlive its owner.
+[G6c](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6c-move-only-generic-structs)
+keeps one task cleanup slot. A pending move disarms the name while the
+slot stays armed through later operands. The receiving task takes over
+only after successful admission.
+
+#### G6c verification
+
+Use the pinned compiler and matching native manifests on the hosted
+macOS target. The last command checks the unchanged Linux value profile.
+
+```sh
+crystal spec spec/native/adamas_scheduler_generic_owner{,_lifetime}_spec.cr
+crystal spec spec/native/adamas_scheduler_{owned_*,slice_*,write_*,heap_*,buffer_*}_spec.cr \
+  spec/native/adamas_scheduler_{generic_module,module_types,async,async_composition,payload,value_contract,results,pattern}_spec.cr \
+  spec/native/adamas_static_array_specialization_spec.cr
+crystal spec spec/native/adamas_scheduler_linux_spec.cr -e "imported generic value"
+```
+
+* Reverse the order of copyable and owning applications of one template.
+  Check nested metadata and byte projections before and after suspension.
+  Move a multiword owner before, between and after other worker arguments.
+  Read from a real descriptor to catch a shifted formal. Reject implicit
+  copies, stale names, projected moves, conflicting views, wrong concrete
+  types and `no alloc` ownership without publishing an artifact.
+* Suspend first in the last constructor field, then in the last worker
+  argument after moving the wrapper. For each, check success, typed
+  failure, cancellation and overflow. Inject allocation
+  failure and exhaust task slots. Cancel during I/O, propagate an
+  unobserved error and reuse worker slots. Check native statuses and
+  cleanup in debug and release with the heap interposer.
+* In the loop test require 203 allocations, 203 releases, a peak of
+  one additional live object and the initial live count at return.
+  Separately check that `explain` charges 19 held bytes plus 17 child
+  bytes during pending construction and records one worker transfer.
+
+Rollback removes the owning specialization path, projections and loan
+bindings together. Preserve raw buffer cleanup, G6b copyable imports
+and the invocation-wide allocation guard.
 
 ## Iteration and additional language candidates
 

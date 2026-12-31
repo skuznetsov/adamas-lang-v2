@@ -2,24 +2,29 @@ module AdamasV2
   private class SchedulerProgram
     # One backing store per task keeps every slice relative to a single
     # owner. No pointer is ever placed in the copyable frame words.
-    private record OwnedRegion, name : String, depth : Int32, loop_head : Int32?, scopes : Int32
+    private record OwnedRegion, name : String?, depth : Int32, loop_head : Int32?, scopes : Int32
 
     private def bind_owned(name : String) : Nil
       @frame.owned = OwnedRegion.new(name, @frame.depth, @frame.loop_head, @frame.scopes.size)
     end
 
-    private def owned_buffer?(node : SyntaxNode) : Bool
-      return false unless node.kind.var?
+    private def owner_binding(node : SyntaxNode) : Local?
+      return unless node.kind.var?
       binding = @frame.locals[node.name]?
-      return false unless binding && binding.kind == Kind::OwnedBytes
+      return unless binding && binding.kind.owns_buffer?
       reject(node, "an owned buffer cannot be captured by another task") unless binding.owner.same?(@frame)
-      reject(node, "a moved or released buffer cannot be used again") unless @frame.owned.try(&.name) == node.name
-      true
+      live = binding.loan ? @frame.borrowed? && !!@frame.owned : @frame.owned.try(&.name) == node.name
+      reject(node, "a moved or released buffer cannot be used again") unless live
+      binding
+    end
+
+    private def owned_buffer?(node : SyntaxNode) : Bool
+      owner_binding(node).try(&.kind) == Kind::OwnedBytes
     end
 
     private def owned_operation?(node : SyntaxNode, operation : String) : Bool
       node.kind.call? && node.name == operation && node.child_count == 1 &&
-        node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized) && owned_buffer?(children(node).first)
+        node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized) && !!owner_binding(children(node).first)
     end
 
     # Depth includes short-circuit operands and loop tests. A nested
@@ -29,12 +34,15 @@ module AdamasV2
       !!region && region.depth == @frame.depth && region.scopes == @frame.scopes.size
     end
 
-    private def consume_owned(node : SyntaxNode) : Nil
-      reject(node, "cannot move or release a buffer while a byte slice is borrowed") if @frame.borrowed?
+    private def consume_owned(node : SyntaxNode, *, pending = false) : Nil
+      reject(node, "cannot move or release a buffer while a byte slice is borrowed or a struct loan is live") if @frame.borrowed?
       unless owning_block?
         reject(node, "a buffer can only move or release in its owning block")
       end
-      @frame.owned = nil
+      # The name dies at the move. Keep the lexical cleanup region and
+      # exclusive reservation until all remaining operands have completed.
+      region = @frame.owned.not_nil!
+      @frame.owned = pending ? region.copy_with(name: nil) : nil
     end
 
     private def prepare_owned(node : SyntaxNode, allow_outcome : Bool) : Nil

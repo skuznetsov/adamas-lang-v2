@@ -1,0 +1,91 @@
+struct Packet(T)
+  getter payload : T
+  getter bias : Int32
+  def initialize(@payload : T, @bias : Int32)
+  end
+end
+
+def decode(view : Bytes) : Int32
+  view[0] * 256 + view[1]
+end
+
+async def transfer(feed : BorrowedInt32, sink : BorrowedInt32, mode : Int32,
+                   started : Channel(Int32)) : Int32 fails (AllocationError | ExactReadError | WriteError)
+  if mode == 1
+    started.send(1)
+  end
+  if mode == 4
+    empty = try ByteBuffer.new(8193)
+    if empty.size != 0 || empty.capacity != 8193
+      return -10
+    end
+    n = await feed.read_into(empty)
+    packet = Packet(ByteBuffer).new(empty.move, 0)
+    return decode(packet.payload.slice(0, n))
+  end
+  if mode == 5
+    partial = try ByteBuffer.new(4)
+    got = -1
+    result = -12
+    match await feed.read_exactly_into(partial, 4)
+    when ok(n)
+      result = -11
+    when ExactReadError::Truncated(n)
+      got = n
+      result = 0
+    else
+      result = -12
+    end
+    packet = Packet(ByteBuffer).new(partial.move, 0)
+    if result == 0
+      return packet.payload.size * 100 + packet.payload[got - 1]
+    end
+    return result
+  end
+  payload = try await feed.read_exactly(3)
+  packet = Packet(ByteBuffer).new(payload.move, 5)
+  moved = packet.move
+  if mode == 2
+    started.send(2)
+    return try await sink.write_all(moved.payload.slice)
+  end
+  if mode == 3
+    return moved.payload[moved.payload.size] + moved.bias
+  end
+  if mode == 6 || mode == 7
+    fail => ExactReadError::Truncated(moved.payload.size)
+  end
+  decode(moved.payload.slice(1)) + moved.bias
+end
+
+fun owned_lifetime(feed : BorrowedInt32, sink : BorrowedInt32, mode : Int32) : Int32
+  scope do
+    started = Channel(Int32).new
+    job = transfer(feed, sink, mode, started)
+    if mode == 1 || mode == 2
+      marker = started.receive
+      sleep_ms(2)
+      job.cancel
+      rows = Task.all_settled(job)
+      match rows[0]
+      when ok then -2
+      when cancelled then 500 + marker
+      else -1
+      end
+    elsif mode == 7
+      # Let the worker fail without observing its error.
+      sleep_ms(2)
+      77
+    else
+      match await job
+      when ok(result) then result
+      when AllocationError::InvalidSize(size) then -100 + size
+      when AllocationError::OutOfMemory(size) then -200 + size
+      when ExactReadError::End then -300
+      when ExactReadError::Truncated(got) then -400 + got
+      when ExactReadError::Failed(code, got) then -500 + code + got
+      when WriteError::Failed(code, sent) then -600 + code + sent
+      end
+    end
+  end
+end

@@ -3,8 +3,8 @@ module AdamasV2
     private def local(node : SyntaxNode) : Value
       binding = @frame.locals[node.name]?
       reject(node, "unknown or uninitialized scheduled local '#{node.name}'") unless binding
-      if binding.kind == Kind::OwnedBytes
-        owned_buffer?(node)
+      if binding.kind.owns_buffer?
+        owner_binding(node)
         reject(node, "an owned buffer cannot be copied or escape, use move or slice")
       end
       reject(node, "a task-local read buffer cannot be copied or captured") if binding.kind == Kind::ReadBuffer
@@ -165,10 +165,10 @@ module AdamasV2
             if slice_operand?(args.first)
               return slice_index(node, args.first, args.last)
             end
-            if read_buffer?(args.first)
+            if readable_buffer?(args.first)
               index = integer(args.last)
               # The index can launch a worker that takes this owner.
-              owned_buffer?(args.first)
+              readable_buffer?(args.first)
               return local_output(node, prefix_slot(args.last)) do |dst, private_step|
                 # The allocated word is in range. Expose its literal operand
                 # to the private loop so a promoted destination stays local.
@@ -188,7 +188,7 @@ module AdamasV2
             return project_field(node, value, index)
           end
         when CallForm::Receiver, CallForm::ReceiverParenthesized
-          return receiver_call(node, args.shift, args, allow_outcome)
+          return receiver_call(node, args.shift, args, allow_outcome, bind_owner)
         end
       end
       unproven(node, "unverified expression '#{node.name || node.kind}'") if @no_alloc
@@ -241,11 +241,11 @@ module AdamasV2
       output(node, success) { |dst| "ad_join(r, t, #{task.code}, #{dst}, #{success.width}, -1);" }
     end
 
-    private def receiver_call(node : SyntaxNode, receiver : SyntaxNode, args : Array(SyntaxNode), allow_outcome : Bool) : Value
+    private def receiver_call(node : SyntaxNode, receiver : SyntaxNode, args : Array(SyntaxNode), allow_outcome : Bool, bind_owner : Bool) : Value
       if node.name == "new" && path?(receiver, "ByteBuffer") && builtin_byte_type?("ByteBuffer")
         return owned_new(node, args, allow_outcome)
       end
-      if args.empty? && node.name.in?("size", "capacity") && read_buffer?(receiver)
+      if args.empty? && node.name.in?("size", "capacity") && readable_buffer?(receiver)
         field = node.name == "size" ? "read_count" : "read_capacity"
         return output(node) { |dst| "t->v[#{dst}] = t->#{field};" }
       end
@@ -256,7 +256,8 @@ module AdamasV2
         return Value.new(byte_slice(receiver).words[1], Kind::Int)
       end
       if (receiver.kind.generic_application? || receiver.kind.path?) && node.name == "new"
-        kind = resolve_type(receiver)
+        kind = resolve_type(receiver, allow_owner: bind_owner)
+        return construct_owner(node, kind, args) if kind.owns_buffer?
         if element = kind.element
           reject(node, "expected Channel(T).new with optional capacity") unless args.size <= 1
           capacity = args.empty? ? "0" : integer(args.first)
@@ -296,6 +297,10 @@ module AdamasV2
           return receive(node, element, channels.map(&.code), ms, fallback, false)
         end
         reject(node, "unknown scheduled Channel operation")
+      end
+      if args.empty? && (field = owner_field(node))
+        reject(node, "an owned field cannot be copied or moved out, borrow it through the struct") if field.kind.owns_buffer?
+        return field
       end
       object = expression(receiver)
       if row = object.kind.completion_row
@@ -460,12 +465,10 @@ module AdamasV2
       formal = 0
       args = children(call).map_with_index do |arg, index|
         kind = worker.params[index][1]
-        if kind == Kind::OwnedBytes
-          reject(arg, "a ByteBuffer parameter requires an explicit move") unless owned_operation?(arg, "move")
-          consume_owned(children(arg).first)
+        if kind.owns_buffer?
           moves_buffer = true
           formal += kind.width
-          next ["0"] # Reserve the formal slot without copying a pointer.
+          next move_words(arg, kind)
         end
         value = typed_value(arg, kind)
         if kind.descriptor?
@@ -486,6 +489,7 @@ module AdamasV2
         setup += " ad_owned_move(r, t, t->v[#{dst}]);" if moves_buffer
         "ad_spawn(r, t, #{worker.entry}, #{dst}, #{mask}); if (!r->error) { #{setup} }"
       end
+      @frame.owned = nil if moves_buffer
       result.copy_with(launch: launch)
     end
   end
