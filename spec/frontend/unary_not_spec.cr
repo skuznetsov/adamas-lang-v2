@@ -448,6 +448,40 @@ describe "prefix not" do
     operand.tree.not_nil!.nodes.count { |node| node.kind.to_s == "Not" }.should eq(1)
   end
 
+  it "finds a prefix Not in macro expressions and command interpolations" do
+    {
+      "{% if !a %}\n1\n{% end %}\n!b",
+      "{% unless !a %}\n1\n{% end %}\n!b",
+      "{% if a %}\n1\n{% elsif !b && !(c || !d) %}\n2\n{% end %}\n",
+      "{% if a %}\n{% unless !b %}\n{{ !c }}\n{% end %}\n{% else %}\n{% d = !e %}\n{% end %}\n",
+      "{% for x in [!a, b] %}\n{{ !x }}\n{% end %}\n",
+      "{% begin %}\n{{ !a }}\n{% end %}\n",
+      "{% if \"\#{!a}\" == !b %}\n1\n{% end %}\n",
+      "macro m(a)\n  {% if !a %}\n    {{ !a }}\n  {% end %}\nend\n!b\n",
+      "`x \#{!a}`\n!b\n",
+      "`x \#{\"y \#{!a}\"}`\n",
+    }.each do |source|
+      result = unary_not_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source}: #{result.issue.try(&.message)}"
+      nots = result.tree.not_nil!.nodes.select { |node| node.kind.to_s == "Not" }
+      nots.map(&.span.start_byte).sort!.should eq((0...source.bytesize).select { |offset| source.byte_at(offset) == '!'.ord }.map(&.to_i64)), source
+    end
+  end
+
+  it "keeps the text of macros and commands out of prefix positions" do
+    {
+      "{% if a %}\n!b\n{% end %}\n!c"           => 1,
+      "macro m(a)\n  !a\n  x = !{{a}}\nend\n!c" => 1,
+      "`!a \#{b}`\n!c"                          => 1,
+      "{% if a.b! %}\n1\n{% end %}\n"           => 0,
+    }.each do |source, count|
+      result = unary_not_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source}: #{result.issue.try(&.message)}"
+      nots = result.tree.not_nil!.nodes.select { |node| node.kind.to_s == "Not" }
+      nots.map(&.span.start_byte).should eq(count == 0 ? [] of Int64 : [source.rindex!('!').to_i64]), source
+    end
+  end
+
   it "does not borrow bang bytes from suffixes, comments, strings, or member access" do
     rows = [
       {"foo! # comment\ntrue", 3_i64},

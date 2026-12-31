@@ -264,7 +264,7 @@ module AdamasV2
           unless scope.root
             parent_id = scope.parent_scope_id
             parent_literal_start = scope.parent_literal_start_byte
-            next unless parent_id && parent_literal_start && scope.parent_literal_kind.in?("string", "regex")
+            next unless parent_id && parent_literal_start && scope.parent_literal_kind.in?("string", "regex", "command", "macro")
             next unless admitted_scopes.includes?(parent_id)
             next unless admitted_literal_atoms[parent_id]?.try(&.includes?(parent_literal_start)) == true
           end
@@ -281,7 +281,7 @@ module AdamasV2
           )
           admitted_scopes << scope.scope_id
           admitted_literal_atoms[scope.scope_id] = atoms.each_with_object(Set(Int64).new) do |atom, starts|
-            starts << atom.start_byte if atom.kind.in?("string", "regex")
+            starts << atom.start_byte if atom.kind.in?("string", "regex", "command", "macro")
           end
         end
       end

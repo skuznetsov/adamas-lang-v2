@@ -53,7 +53,7 @@ module AdamasV2
 
       facts.prefix_code_scopes.each do |scope|
         unless scope.root
-          next unless scope.parent_literal_kind.in?("string", "regex")
+          next unless scope.parent_literal_kind.in?("string", "regex", "command", "macro")
           parent_scope_id = scope.parent_scope_id
           parent_literal_start = scope.parent_literal_start_byte
           next unless parent_scope_id && parent_literal_start
@@ -135,7 +135,7 @@ module AdamasV2
         admitted_scopes << scope.scope_id
         literal_atoms = Set(Int64).new
         scope.atoms.each do |atom|
-          if atom.kind.in?("string", "regex") && atom.finish_byte <= scope_context_end
+          if atom.kind.in?("string", "regex", "command", "macro") && atom.finish_byte <= scope_context_end
             literal_atoms << atom.start_byte
           end
         end
