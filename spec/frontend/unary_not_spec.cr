@@ -421,6 +421,19 @@ describe "prefix not" do
     end
   end
 
+  it "accepts every ordinary expression as the operand" do
+    [
+      "!a[0]", "!a[0]?", "!{1, 2}", "!{1 => 2}", "![1]", "!(1..2)", "!->{ 1 }", "!`ls`", "!\"\#{a}\"",
+      "!typeof(1)", "!yield", "!begin\n1\nend", "!a.b { 1 }", "!a.as?(B)", "!@@a", "!::A", "!A(B)", "!{{ a }}",
+    ].each do |operand|
+      source = "def f\n#{operand}\nend"
+      result = unary_not_result(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{operand}: #{result.issue.try(&.message)}"
+      nots = result.tree.not_nil!.nodes.select(&.kind.not?)
+      nots.map { |node| unary_not_text(result, node) }.should eq([operand])
+    end
+  end
+
   it "keeps method names that match a keyword out of prefix positions" do
     {"a.until !b", "a.break !b", "a.next !b", "a.else !b", "a.case !b", "a.then !b", "a.do !b"}.each do |source|
       AdamasV2::PrefixNotSourceIndexProbe.query(source, [source.index!('!').to_i64]).should eq([false]), source

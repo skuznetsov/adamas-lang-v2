@@ -238,4 +238,11 @@ describe "ordinary postfix Cast syntax" do
     limited.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::NodeLimit)
     limited.tree.should be_nil
   end
+
+  it "accepts every type form as the target" do
+    ["B", "::B", "B?", "B | C", "(B | C)", "B(C)", "{B, C}", "B*", "B[4]", "typeof(1)", "self", "Proc(B)"].each do |target|
+      ordinary_cast_complete("a.as(#{target})", "target")
+      ordinary_cast_complete("a.as(#{target}).b(k: 1)", "target-receiver")
+    end
+  end
 end

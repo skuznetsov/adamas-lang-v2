@@ -1,413 +1,60 @@
-require "set"
-
 module AdamasV2
-  private class EmptyTypedArrayLexicalFrame
-    property closer : LexTokenKind?, call_arguments : Bool, argument_slot : Bool
-    property named_key_pending : Bool
-
-    def initialize(@closer : LexTokenKind? = nil, @call_arguments : Bool = false)
-      @argument_slot = @call_arguments
-      @named_key_pending = false
-    end
-  end
-
-  private class EmptyTypedArrayLexicalRoles
-    @frames = [EmptyTypedArrayLexicalFrame.new]
-    @last_kind : LexTokenKind?
-    @last_value : String?
-    @gap_horizontal = false
-    @method_paren_pending = false
-    @trusted = true
-
-    def source_colon_allowed? : Bool
-      return false unless @trusted
-      frame = @frames.last
-      frame.call_arguments && frame.named_key_pending && !@gap_horizontal &&
-        @last_kind.try(&.identifier?) == true
-    end
-
-    def consume(candidate : LexScanCandidate) : Nil
-      if candidate.event_kind.trivia?
-        if candidate.trivia_kind.try(&.newline?)
-          @frames.last.named_key_pending = false
-          @last_kind = @last_value = nil
-          @gap_horizontal = @method_paren_pending = false
-        elsif candidate.trivia_kind.try(&.horizontal_space?)
-          @gap_horizontal = true
-        end
-        return
-      end
-      return unless candidate.event_kind.token?
-      kind = candidate.token_kind
-      return unless kind
-      value = candidate.token_value || ""
-      frame = @frames.last
-      label_colon = kind.colon? && frame.call_arguments && frame.named_key_pending &&
-                    !@gap_horizontal && @last_kind.try(&.identifier?) == true
-
-      if kind.keyword? && value == "def"
-        frame.named_key_pending = false
-        @method_paren_pending = true
-      elsif (kind.keyword? && value == "end") || kind.semicolon?
-        frame.named_key_pending = false
-        @method_paren_pending = false
-      end
-
-      if frame.call_arguments
-        if kind.comma?
-          frame.named_key_pending = false
-          frame.argument_slot = true
-        elsif !label_colon
-          frame.named_key_pending = false if frame.named_key_pending
-          if frame.argument_slot
-            frame.argument_slot = false
-            frame.named_key_pending = kind.identifier?
-          end
-        end
-      end
-
-      if label_colon
-        frame.named_key_pending = false
-      elsif kind.left_paren? || kind.left_bracket? || kind.left_brace?
-        call_arguments = kind.left_paren? && !@method_paren_pending &&
-                         call_parenthesis_target?(@last_kind, @last_value)
-        closer = kind.left_paren? ? LexTokenKind::RightParen : kind.left_bracket? ? LexTokenKind::RightBracket : LexTokenKind::RightBrace
-        @frames << EmptyTypedArrayLexicalFrame.new(closer, call_arguments)
-        @method_paren_pending = false if kind.left_paren?
-      elsif kind.right_paren? || kind.right_bracket? || kind.right_brace?
-        if @frames.size <= 1 || @frames.last.closer != kind
-          @trusted = false
-        else
-          @frames.pop
-        end
-      end
-
-      @last_kind = kind
-      @last_value = value
-      @gap_horizontal = false
-    end
-
-    def balanced_scope? : Bool
-      @trusted && @frames.size == 1
-    end
-
-    private def call_parenthesis_target?(kind : LexTokenKind?, value : String?) : Bool
-      return false unless kind
-      return true if kind.identifier? || kind.constant? || kind.integer_literal? || kind.float_literal? || kind.instance_variable? || kind.class_variable? ||
-                     kind.string_literal? || kind.char_literal? || kind.right_paren? || kind.right_bracket? || kind.right_brace?
-      kind.keyword? && value.try(&.in?("false", "nil", "self", "super", "true")) == true
-    end
-  end
-
-  # Delimiters found inside an interpolated literal remain provisional until
-  # every enclosing interpolation and literal frame has closed. A nested
-  # literal contributes to its parent scope, never directly to the root index.
-  private class TypedLiteralStringScope
-    getter parent_roles : EmptyTypedArrayLexicalRoles
-    getter open_brackets : Set(Int64)
-    getter open_braces : Set(Int64)
-    property interpolation_active : Bool
-
-    def initialize(@parent_roles : EmptyTypedArrayLexicalRoles)
-      @open_brackets = Set(Int64).new
-      @open_braces = Set(Int64).new
-      @interpolation_active = false
-    end
-
-    def add_open_bracket(offset : Int64) : Nil
-      @open_brackets << offset
-    end
-
-    def add_open_brace(offset : Int64) : Nil
-      @open_braces << offset
-    end
-
-    def merge_into(target : TypedLiteralStringScope) : Nil
-      @open_brackets.each { |offset| target.add_open_bracket(offset) }
-      @open_braces.each { |offset| target.add_open_brace(offset) }
-    end
-  end
-
-  # This index uses the shared scanner to authenticate opening brackets in
-  # already admitted source. Opaque constructs and scanner events outside
-  # this lexical slice stop the walk instead of exposing their contents.
+  # This index authenticates opening brackets and braces against the shared
+  # code tokens. Text inside literals, comments and macro bodies has no such
+  # token. In a source that does not scan to its end, only tokens before the
+  # first incomplete literal count. A macro marker without its node in the tree
+  # ends the scope that contains it, and so does a `<<` that starts a line: it
+  # has no left operand, and what follows may be meant as heredoc text.
   private class TypedLiteralSourceIndex
-    @bytes : Bytes
-    @open_brackets : Set(Int64)
-    @open_braces : Set(Int64)
-    @cursor : LexScanCursor?
-    @ordinary_context : LexScanContext
-    @type_syntax_context : LexScanContext
-    @lexical_roles : EmptyTypedArrayLexicalRoles
-    @string_scopes : Array(TypedLiteralStringScope)
-    @multiplicative_operator_starts : Set(Int64)
-    @regex_literal_starts : Set(Int64)
-    @pointer_type_suffix_offsets : Set(Int64)
-    @stopped : Bool
+    @openings : Hash(Int64, String)?
 
-    def initialize(@revision : SourceRevision, nodes : Array(SyntaxNode) = [] of SyntaxNode)
-      @bytes = @revision.bytes
-      @open_brackets = Set(Int64).new
-      @open_braces = Set(Int64).new
-      @lexical_roles = EmptyTypedArrayLexicalRoles.new
-      @string_scopes = [] of TypedLiteralStringScope
-      @multiplicative_operator_starts = nodes.each_with_object(Set(Int64).new) do |node, starts|
-        name = node.name
-        next unless node.kind.call? && node.call_form.try(&.operator?) == true && name && name.in?("/", "%")
-        next unless span = node.name_span
-        next unless span.end_byte - span.start_byte == name.bytesize.to_i64
-        starts << span.start_byte
-      end
-      # Candidate starts select scanner framing only. Regex source and layout
-      # validators authenticate the literal before the tree is published.
-      @regex_literal_starts = nodes.each_with_object(Set(Int64).new) do |node, starts|
-        next unless node.kind.regex_literal?
-        span = node.span
-        next unless span.start_byte >= 0 && span.end_byte > span.start_byte && span.end_byte <= @revision.byte_size
-        next unless @bytes[span.start_byte.to_i32].in?(0x2f_u8, 0x25_u8)
-        starts << span.start_byte
-      end
-      @pointer_type_suffix_offsets = nodes.each_with_object(Set(Int64).new) do |node, offsets|
-        next unless node.kind.pointer_type?
-        span = node.span
-        next unless span.end_byte > span.start_byte
-        suffix = span.end_byte - 1
-        next unless suffix < @revision.byte_size && @bytes[suffix.to_i32] == 0x2a_u8
-        offsets << suffix
-      end
-      @stopped = !@revision.valid_utf8?
-      @cursor = LexScanCursor.new(@revision, LexScanUse::ParserDemand) unless @stopped
-
-      # These contexts recognize lexical provenance only; parser grammar and
-      # the array shape/owner checks still control admission.
-      ordinary_context = LexScanContext.new(LexScanDecision::EmptyTypedHash)
-      ordinary_context = ordinary_context.with_ternary_delimiters
-      ordinary_context = ordinary_context.with_brace_call_block_tokens
-      ordinary_context = ordinary_context.with_floor_division_tokens
-      ordinary_context = ordinary_context.with_symbol_literals
-      @ordinary_context = ordinary_context
-      @type_syntax_context = ordinary_context.with_base_decision(LexScanDecision::TypeSyntax)
+    def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode) = [] of SyntaxNode)
     end
 
     def authored_open_bracket?(offset : Int64) : Bool
-      return false if offset < 0 || offset >= @revision.byte_size
-      index_through(offset) unless @stopped
-      @open_brackets.includes?(offset)
+      openings[offset]? == "["
     end
 
     def authored_open_brace?(offset : Int64) : Bool
-      return false if offset < 0 || offset >= @revision.byte_size
-      index_through(offset) unless @stopped
-      @open_braces.includes?(offset)
+      openings[offset]? == "{"
     end
 
-    private def index_through(offset : Int64) : Nil
-      return if @stopped
-
-      cursor = @cursor
-      return unless cursor
-
-      loop do
-        checkpoint = cursor.checkpoint
-        position = checkpoint.position
-        return if @string_scopes.empty? && position.to_i64 > offset
-        if position.to_i64 >= @revision.byte_size
-          stop_and_discard_provisional
-          return
+    private def openings : Hash(Int64, String)
+      @openings ||= begin
+        facts = RevisionLexicalFacts.new(@revision, include_prefix_code_tokens: true, macro_nodes: @nodes)
+        owned_markers = @nodes.compact_map do |node|
+          node.span.start_byte if node.kind.macro_expression? || node.kind.macro_output_expression?
+        end.to_set
+        facts.prefix_code_scopes.each_with_object({} of Int64 => String) do |scope, starts|
+          tokens = scope.tokens
+          tokens.each_with_index do |token, index|
+            break if macro_marker?(token, tokens[index + 1]?) && !owned_markers.includes?(token.start_byte)
+            break if token.text == "<<" && (index == 0 || token.line_before)
+            next if index_symbol?(tokens, index)
+            starts[token.start_byte] = token.text if token.text.in?("[", "{")
+          end
         end
-
-        if code_scope?(checkpoint.string_frames) && opaque_prefix_boundary_at?(position)
-          stop_and_discard_provisional
-          return
-        end
-
-        context = scan_context_at(position)
-        candidate = cursor.peek(context)
-        unless candidate
-          stop_and_discard_provisional
-          return
-        end
-
-        unless candidate.event_kind.in?(LexScanCandidateKind::Token, LexScanCandidateKind::Trivia,
-                 LexScanCandidateKind::StringOpen, LexScanCandidateKind::StringText,
-                 LexScanCandidateKind::InterpolationOpen, LexScanCandidateKind::InterpolationClose,
-                 LexScanCandidateKind::StringClose, LexScanCandidateKind::RegexOpen,
-                 LexScanCandidateKind::RegexText, LexScanCandidateKind::RegexClose)
-          stop_and_discard_provisional
-          return
-        end
-
-        committed = cursor.consume(context)
-        unless committed && committed.start_byte == position && committed.finish_byte > position
-          stop_and_discard_provisional
-          return
-        end
-        unless observe_committed_candidate(committed, checkpoint.string_frames)
-          stop_and_discard_provisional
-          return
-        end
-
-        return if @string_scopes.empty? && committed.finish_byte.to_i64 > offset
       end
     end
 
-    private def observe_committed_candidate(candidate : LexScanCandidate, frames : LexStringFrameStack) : Bool
-      case candidate.event_kind
-      when .token?
-        kind = candidate.token_kind
-        return false unless kind
-        if kind.left_bracket?
-          record_open_bracket(candidate.start_byte.to_i64)
-        elsif kind.left_brace?
-          record_open_brace(candidate.start_byte.to_i64)
-        end
-        @lexical_roles.consume(candidate)
-      when .trivia?
-        @lexical_roles.consume(candidate)
-      when .string_open?
-        return false unless code_scope?(frames)
-        if parent = @string_scopes.last?
-          return false unless parent.interpolation_active
-        end
-        @string_scopes << TypedLiteralStringScope.new(@lexical_roles)
-      when .regex_open?
-        return false unless code_scope?(frames) && @regex_literal_starts.includes?(candidate.start_byte.to_i64)
-        if parent = @string_scopes.last?
-          return false unless parent.interpolation_active
-        end
-        @string_scopes << TypedLiteralStringScope.new(@lexical_roles)
-      when .string_text?
-        return false unless string_text_scope?(frames)
-      when .regex_text?
-        return false unless regex_text_scope?(frames)
-      when .interpolation_open?
-        return false unless string_text_scope?(frames) || regex_text_scope?(frames)
-        scope = @string_scopes.last?
-        return false unless scope && !scope.interpolation_active
-        scope.interpolation_active = true
-        @lexical_roles = EmptyTypedArrayLexicalRoles.new
-      when .interpolation_close?
-        return false unless interpolation_code_scope?(frames)
-        scope = @string_scopes.last?
-        return false unless scope && scope.interpolation_active && @lexical_roles.balanced_scope?
-        scope.interpolation_active = false
-        @lexical_roles = scope.parent_roles
-      when .string_close?
-        return false unless string_text_scope?(frames)
-        return close_literal_scope(candidate)
-      when .regex_close?
-        return false unless regex_text_scope?(frames)
-        return close_literal_scope(candidate)
-      else
-        return false
-      end
-      true
+    # In `call :[]` the brackets name a symbol. A label keeps its colon next to
+    # the name, as in `call(items:[] of T)`.
+    private def index_symbol?(tokens : Array(NamedCallArgumentsInterpolationToken), index : Int32) : Bool
+      token = tokens[index]
+      return false unless index > 0 && token.text == "[" && tokens[index - 1].text == ":" &&
+                          tokens[index - 1].end_byte == token.start_byte
+      closing = tokens[index + 1]?
+      return false unless closing && closing.text == "]" && closing.start_byte == token.end_byte
+
+      index == 1 || tokens[index - 2].end_byte != tokens[index - 1].start_byte
     end
 
-    private def close_literal_scope(candidate : LexScanCandidate) : Bool
-      scope = @string_scopes.last?
-      return false unless scope && !scope.interpolation_active
-      @string_scopes.pop
-      if parent = @string_scopes.last?
-        return false unless parent.interpolation_active
-        scope.merge_into(parent)
-      else
-        scope.open_brackets.each { |offset| @open_brackets << offset }
-        scope.open_braces.each { |offset| @open_braces << offset }
-      end
-      @lexical_roles = scope.parent_roles
-      @lexical_roles.consume(LexScanCandidate.token(LexTokenKind::StringLiteral, "", candidate.start_byte, candidate.finish_byte))
-      true
-    end
-
-    private def record_open_bracket(offset : Int64) : Nil
-      if scope = @string_scopes.last?
-        scope.add_open_bracket(offset)
-      else
-        @open_brackets << offset
-      end
-    end
-
-    private def record_open_brace(offset : Int64) : Nil
-      if scope = @string_scopes.last?
-        scope.add_open_brace(offset)
-      else
-        @open_braces << offset
-      end
-    end
-
-    private def stop_and_discard_provisional : Nil
-      @string_scopes.clear
-      @stopped = true
-    end
-
-    private def code_scope?(frames : LexStringFrameStack) : Bool
-      frame = frames.top?
-      frame.nil? || frame.not_nil!.mode.interpolation_code?
-    end
-
-    private def string_text_scope?(frames : LexStringFrameStack) : Bool
-      frame = frames.top?
-      !frame.nil? && frame.not_nil!.mode.string_text?
-    end
-
-    private def regex_text_scope?(frames : LexStringFrameStack) : Bool
-      frame = frames.top?
-      !frame.nil? && frame.not_nil!.mode.regex_text?
-    end
-
-    private def interpolation_code_scope?(frames : LexStringFrameStack) : Bool
-      frame = frames.top?
-      !frame.nil? && frame.not_nil!.mode.interpolation_code?
-    end
-
-    private def scan_context_at(position : Int32) : LexScanContext
-      byte = @bytes[position]
-      context = if (byte == 0x7c_u8 && !pipe_is_compound_at?(position)) ||
-                   @pointer_type_suffix_offsets.includes?(position.to_i64)
-                  @type_syntax_context
-                else
-                  @ordinary_context
-                end
-      context = context.with_multiplicative_tokens if @multiplicative_operator_starts.includes?(position.to_i64)
-      context = context.with_regex_operand if @regex_literal_starts.includes?(position.to_i64)
-      context
-    end
-
-    private def pipe_is_compound_at?(position : Int32) : Bool
-      next_position = position + 1
-      next_position < @bytes.size && @bytes[next_position].in?(0x7c_u8, 0x3d_u8)
-    end
-
-    private def opaque_prefix_boundary_at?(position : Int32) : Bool
-      return false if position < 0 || position >= @bytes.size
-
-      byte = @bytes[position]
-      return true if byte == 0x00_u8
-      return true if location_directive_at?(position)
-
-      if byte == 0x7b_u8 && position + 1 < @bytes.size && @bytes[position + 1].in?(0x7b_u8, 0x25_u8)
-        return true
-      end
-
-      # The scanner's bounded symbol alphabet does not include :[] or :{};
-      # admit their delimiters only when the preceding colon is a named key.
-      if byte == 0x3a_u8 && position + 1 < @bytes.size && @bytes[position + 1].in?(0x5b_u8, 0x7b_u8)
-        return !@lexical_roles.source_colon_allowed?
-      end
-
-      return true if (byte == 0x25_u8 && !@multiplicative_operator_starts.includes?(position.to_i64) &&
-                     !@regex_literal_starts.includes?(position.to_i64)) || byte.in?(0x5c_u8, 0x60_u8)
-      return false unless byte == 0x3c_u8 && position + 1 < @bytes.size && @bytes[position + 1] == 0x3c_u8
-      shift_operand = position + 2
-      shift_operand >= @bytes.size || !@bytes[shift_operand].in?(0x20_u8, 0x09_u8)
-    end
-
-    private def location_directive_at?(position : Int32) : Bool
-      return false unless @bytes[position] == 0x23_u8 && position + 5 < @bytes.size
-      @bytes[position + 1] == 0x3c_u8 && @bytes[position + 2] == 0x6c_u8 &&
-        @bytes[position + 3] == 0x6f_u8 && @bytes[position + 4] == 0x63_u8 &&
-        @bytes[position + 5] == 0x3a_u8
+    private def macro_marker?(
+      token : NamedCallArgumentsInterpolationToken,
+      following : NamedCallArgumentsInterpolationToken?,
+    ) : Bool
+      token.text == "{%" ||
+        token.text == "{" && !!(following && following.text == "{" && following.start_byte == token.end_byte)
     end
   end
 end

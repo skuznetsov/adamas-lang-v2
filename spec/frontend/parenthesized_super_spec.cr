@@ -729,4 +729,20 @@ describe "parenthesized super direct statements" do
     argument.span.end_byte.should eq(splat.span.end_byte)
     parenthesized_super_text(result.revision, argument.span).should eq("args")
   end
+
+  it "accepts super as the operand of splats, prefixes and receivers" do
+    [
+      "def f\n  g(*super)\nend",
+      "def f\n  g(super, 1)\nend",
+      "def f\n  !super\nend",
+      "def f\n  super.g(k: 1)\nend",
+      "def f\n  a[super]\nend",
+      "def f\n  ->{ super }\nend",
+    ].each do |source|
+      result = parenthesized_super_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source}: #{result.issue.try(&.message)}"
+      calls = result.tree.not_nil!.nodes.select { |node| node.kind.call? && node.name == "super" }
+      calls.size.should eq(1), source
+    end
+  end
 end

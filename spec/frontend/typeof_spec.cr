@@ -219,4 +219,13 @@ describe "typeof expression and type syntax" do
       typeof_spec_rejected!(source, "malformed-#{label}")
     end
   end
+
+  it "reads names inside macros without a local binding" do
+    [
+      "{{ typeof(a) }}",
+      "{% if typeof(a) %}\n{% end %}",
+      "{% x = typeof(a, b) %}",
+      "def f\n  {{ [typeof(a)] }}\nend",
+    ].each_with_index { |source, index| typeof_spec_complete!(source, "macro-names-#{index}") }
+  end
 end

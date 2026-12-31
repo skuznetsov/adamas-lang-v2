@@ -215,4 +215,19 @@ describe "typed literal source ownership across interpolation" do
     end
     error.message.should eq("ArrayLiteral requires one scanner-authenticated source bracket pair")
   end
+
+  it "finds typed literals behind every literal, macro and command" do
+    [
+      "{{ x }}\nb = [] of Item", "{% if x %}\n{% end %}\nb = [] of Item",
+      "a = `ls`\nb = [] of Item", "a = /[{]/\nb = [] of Item", "a = '['\nb = [] of Item",
+      "a <<c\nb = [] of Item", "# [\nb = [] of Item", "a ? c : [] of Item",
+      "f(k:[] of Item)", "f([] of Item) { [1] }",
+    ].each_with_index do |source, index|
+      result = typed_literal_interpolation_parse(source, "literal-prefix-#{index}")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source}: #{result.issue.try(&.message)}"
+      offset = source.index("[] of").not_nil!
+      arrays = result.tree.not_nil!.nodes.select { |node| node.kind.array_literal? && node.span.start_byte == offset }
+      arrays.size.should eq(1), source
+    end
+  end
 end

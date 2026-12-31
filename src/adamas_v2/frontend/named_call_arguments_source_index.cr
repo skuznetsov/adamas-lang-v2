@@ -281,15 +281,17 @@ module AdamasV2
            declaration_method_name?(tokens, name_index + 2)
           name_index += 2
         end
+        # `fun name = RealName(...)` keeps its parameters behind the real name.
+        name_index += 2 if token.text == "fun" && tokens[name_index + 1]?.try(&.text) == "="
         name = tokens[name_index]?
-        next unless name && declaration_method_name?(tokens, name_index)
+        next unless name && (declaration_method_name?(tokens, name_index) || token.text == "fun" && name.text == "<literal>")
         opening_index = name_index + 1
         opening = tokens[opening_index]?
         next unless opening && opening.text == "(" && horizontal_source_gap?(revision, name.end_byte, opening.start_byte)
 
         closing = matching[opening_index.to_i32]?
         return false unless closing
-        index_parameter_names(tokens, opening_index.to_i32, closing, matching)
+        index_parameter_names(tokens, opening_index.to_i32, closing, matching, token.text == "fun")
       end
       true
     end
@@ -313,6 +315,7 @@ module AdamasV2
       opening : Int32,
       closing : Int32,
       matching : Hash(Int32, Int32),
+      external : Bool,
     ) : Nil
       cursor = opening + 1
       while cursor < closing
@@ -320,7 +323,10 @@ module AdamasV2
           cursor += 1
         end
         token = tokens[cursor]?
-        if token && token.identifier && ContextualNameGrammar.internal_parameter_spelling?(token.text)
+        # `fun` also accepts every keyword as a parameter name. The colon
+        # separates `if : T` from an unnamed type.
+        if token && token.identifier && (ContextualNameGrammar.internal_parameter_spelling?(token.text) ||
+           external && tokens[cursor + 1]?.try(&.text) == ":")
           @spans << {token.start_byte, token.end_byte}
         end
 
@@ -402,6 +408,7 @@ module AdamasV2
     @declaration_parameter_names : ContextualDeclarationParameterNameSourceIndex
     @macro_marker_source_index : MacroMarkerSourceIndex?
     @candidate_nodes : Array(SyntaxNode)?
+    @candidate_receivers : Hash(Tuple(Int64, Int64), Tuple(Int64, Int64))?
     @layout : SyntaxSourceLayout
     @keyword_inventory_complete : Bool
     @complete : Bool
@@ -799,7 +806,7 @@ module AdamasV2
           if pair = pair_token(bytes, cursor, scope.end_byte)
             text = pair
             cursor += pair.bytesize
-          elsif can_end_expression?(@tokens.last?)
+          elsif command_token_can_end_expression?(@tokens.last?) || (@tokens.size > 0 && member_token?(@tokens.size - 1))
             # The shared inventory already consumed a percent/regex literal
             # as one opaque atom. An unpaired operator here is modulo or
             # division after an expression-ending token.
@@ -1074,6 +1081,8 @@ module AdamasV2
 
       previous_token = @tokens[index - 1]
       previous = previous_token.text
+      # `a[0]? if b` is a complete read with a postfix condition.
+      return false if nilable_index_mark?(index - 1) && !@tokens[index].line_before
       return true if @tokens[index].line_before || previous_token.logical_operator? ||
                      previous.in?(";", "then", "else", "elsif", "begin", "do", "(", "[", "{", ",", "=", "=>", "?") ||
                      propagation_prefix_token?(index - 1)
@@ -1094,8 +1103,9 @@ module AdamasV2
            @tokens[name_index + 2]?.try(&.identifier)
           name_index += 2
         end
+        name_index += 2 if token.text == "fun" && @tokens[name_index + 1]?.try(&.text) == "="
         name = @tokens[name_index]?
-        next unless name && name.identifier
+        next unless name && (name.identifier || token.text == "fun" && name.text == "<literal>")
         opening_index = name_index + 1
         opening = @tokens[opening_index]?
         next unless opening && opening.text == "(" &&
@@ -1131,21 +1141,9 @@ module AdamasV2
         call_start = @tokens[name_index].start_byte
         name_span = token_span(name_index.to_i32)
         if receiver_dot_index >= 0 && @tokens[receiver_dot_index].text.in?(".", "&.")
-          if @tokens[receiver_dot_index].text == "&." && !can_be_receiver_expression_end?(@tokens[receiver_dot_index - 1]?)
-            dot_start = @tokens[receiver_dot_index].start_byte + 1
-            receiver = SourceSpan.new(@revision, dot_start, dot_start)
-            call_start = dot_start
-          else
-            receiver_start_index = expression_start_at(receiver_dot_index - 1)
-            next unless receiver_start_index
-            receiver_start_token = @tokens[receiver_start_index.not_nil!]
-            receiver_start = receiver_start_token.start_byte
-            receiver_start += 1 if receiver_start_token.text == "&."
-            receiver_end = @tokens[receiver_dot_index - 1].end_byte
-            next unless receiver_start <= receiver_end
-            receiver = SourceSpan.new(@revision, receiver_start, receiver_end)
-            call_start = receiver_start
-          end
+          receiver = receiver_span_before(receiver_dot_index.to_i32, name_span)
+          next unless receiver
+          call_start = receiver.start_byte
           call_form = CallForm::ReceiverParenthesized
         end
 
@@ -1312,21 +1310,9 @@ module AdamasV2
       call_start_byte = token.start_byte
       receiver_dot_index = index - 1
       if receiver_dot_index >= 0 && @tokens[receiver_dot_index].text.in?(".", "&.")
-        if @tokens[receiver_dot_index].text == "&." && !can_be_receiver_expression_end?(@tokens[receiver_dot_index - 1]?)
-          dot_start = @tokens[receiver_dot_index].start_byte + 1
-          receiver = SourceSpan.new(@revision, dot_start, dot_start)
-          call_start_byte = dot_start
-        else
-          receiver_start_index = expression_start_at(receiver_dot_index - 1)
-          return nil unless receiver_start_index
-          receiver_start_token = @tokens[receiver_start_index.not_nil!]
-          receiver_start = receiver_start_token.start_byte
-          receiver_start += 1 if receiver_start_token.text == "&."
-          receiver_end = @tokens[receiver_dot_index - 1].end_byte
-          return nil if receiver_start > receiver_end
-          receiver = SourceSpan.new(@revision, receiver_start, receiver_end)
-          call_start_byte = receiver_start
-        end
+        receiver = receiver_span_before(receiver_dot_index.to_i32, token_span(index))
+        return nil unless receiver
+        call_start_byte = receiver.start_byte
         call_form = CallForm::ReceiverCommandArguments
       elsif index > 0 && @tokens[index - 1].text.in?(".", "&.", "::")
         return nil
@@ -1839,6 +1825,70 @@ module AdamasV2
       index > 0 && @tokens[index - 1].text == "def"
     end
 
+    # The receiver of the member call whose dot is `dot_index`. `&.` opens a
+    # short block, so its receiver is the empty point behind the ampersand.
+    # Tokens alone cannot find the start of a receiver that ends with a block,
+    # a collection suffix or `end`. There the tree names the start and the
+    # tokens only confirm it.
+    private def receiver_span_before(dot_index : Int32, name_span : SourceSpan) : SourceSpan?
+      if @tokens[dot_index].text == "&."
+        point = @tokens[dot_index].start_byte + 1
+        return SourceSpan.new(@revision, point, point)
+      end
+      return nil if dot_index == 0
+
+      receiver_end = @tokens[dot_index - 1].end_byte
+      receiver_start = if start_index = expression_start_at(dot_index - 1)
+                         start_token = @tokens[start_index]
+                         start_token.text == "&." ? start_token.start_byte + 1 : start_token.start_byte
+                       else
+                         candidate_receiver_start(dot_index, name_span, receiver_end)
+                       end
+      return nil unless receiver_start && receiver_start <= receiver_end
+      SourceSpan.new(@revision, receiver_start, receiver_end)
+    end
+
+    private def candidate_receiver_start(dot_index : Int32, name_span : SourceSpan, receiver_end : Int64) : Int64?
+      receiver = candidate_receivers[{name_span.start_byte, name_span.end_byte}]?
+      return nil unless receiver && receiver[1] == receiver_end
+
+      # A short block's own receiver starts between the bytes of `&.`.
+      start_index = @tokens.bsearch_index do |token|
+        (token.text == "&." ? token.start_byte + 1 : token.start_byte) >= receiver[0]
+      end
+      return nil unless start_index && start_index < dot_index
+      start_token = @tokens[start_index]
+      return nil unless receiver[0] == (start_token.text == "&." ? start_token.start_byte + 1 : start_token.start_byte)
+
+      cursor = start_index.to_i32
+      while cursor < dot_index
+        if @tokens[cursor].text.in?("(", "[", "{", "@[")
+          closing_index = @matching_delimiter[cursor]?
+          return nil unless closing_index && closing_index < dot_index
+          cursor = closing_index
+        elsif @tokens[cursor].text.in?(")", "]", "}")
+          return nil
+        end
+        cursor += 1
+      end
+      receiver[0]
+    end
+
+    private def candidate_receivers : Hash(Tuple(Int64, Int64), Tuple(Int64, Int64))
+      @candidate_receivers ||= begin
+        receivers = {} of Tuple(Int64, Int64) => Tuple(Int64, Int64)
+        if nodes = @candidate_nodes
+          nodes.each do |node|
+            next unless node.kind.call? && (name_span = node.name_span) && (receiver_ref = node.children.first?)
+            next unless receiver = nodes[receiver_ref.index]?
+            next unless receiver.span.start_byte == node.span.start_byte && receiver.span.end_byte <= name_span.start_byte
+            receivers[{name_span.start_byte, name_span.end_byte}] = {receiver.span.start_byte, receiver.span.end_byte}
+          end
+        end
+        receivers
+      end
+    end
+
     private def expression_start_at(index : Int32) : Int32?
       return nil if index < 0 || index >= @tokens.size
       cursor = index
@@ -1851,29 +1901,40 @@ module AdamasV2
 
         token = @tokens[cursor]
         if token.text.in?(")", "]", "}")
-          opening = @matching_delimiter[cursor]?
-          return remember_expression_start(path, nil) unless opening
-          opening_index = opening.not_nil!
-          if token.text == ")" && opening_index > 0 && @tokens[opening_index - 1].identifier &&
-             !propagation_prefix_token?(opening_index - 1)
-            cursor = opening_index - 1
+          opening_index = @matching_delimiter[cursor]?
+          return remember_expression_start(path, nil) unless opening_index
+          head_index = opening_index - 1
+          head = head_index >= 0 ? @tokens[head_index] : nil
+          if token.text == "}"
+            return remember_expression_start(path, brace_suffix_head?(head_index, opening_index) ? nil : opening_index)
+          elsif head && token.text == ")" && call_head_before_parentheses?(head_index, opening_index)
+            cursor = head_index
             next
-          elsif token.text == "]" && opening_index > 0 && expression_atom_or_close?(@tokens[opening_index - 1])
-            cursor = opening_index - 1
+          elsif head && token.text == "]" && !separating_keyword?(head_index) &&
+                (expression_atom_or_close?(head) || nilable_index_mark?(head_index))
+            cursor = head_index
             next
           end
           return remember_expression_start(path, opening_index)
         end
 
         return remember_expression_start(path, nil) if token.logical_operator? || token.text.in?(",", ";", "=", "=>", "+", "-", "*", "/", "//", "&+", "&-", "&*")
-        if cursor >= 1 && @tokens[cursor - 1].text == "&." &&
-           !can_be_receiver_expression_end?(@tokens[cursor - 2]?)
+        if nilable_index_mark?(cursor)
+          cursor -= 1
+          next
+        end
+        previous = cursor >= 1 ? @tokens[cursor - 1] : nil
+        return remember_expression_start(path, cursor - 1) if previous && previous.text == "&."
+        if previous && previous.text == "::" && global_path_prefix?(cursor - 1)
           return remember_expression_start(path, cursor - 1)
         end
-        if cursor >= 2 && @tokens[cursor - 1].text.in?(".", "&.", "::")
+        if cursor >= 2 && previous && previous.text.in?(".", "::")
           cursor -= 2
-          return remember_expression_start(path, nil) if cursor < 0
           next
+        end
+        # A block's `end` and a symbol's name are not where an operand starts.
+        if token.identifier && (keyword_token?(@tokens, cursor, "end") || symbol_name_token?(cursor))
+          return remember_expression_start(path, nil)
         end
         return remember_expression_start(path, cursor) if token.identifier || token.text == "<literal>"
         return remember_expression_start(path, cursor) if token.text == "!" || token.text == "?"
@@ -1881,10 +1942,47 @@ module AdamasV2
       end
     end
 
-    private def can_be_receiver_expression_end?(token : NamedCallArgumentsToken?) : Bool
-      return false unless token
-      token.text == "<literal>" || token.text.in?(")", "]", "}", "self", "true", "false", "nil") ||
-        (token.identifier && !CONTROL_WORDS.includes?(token.text))
+    # `b(1)` and `x.if(1)` are calls. `b (1)` passes a grouped argument, and
+    # `if (1)` or `return(1)` only precede a group.
+    private def call_head_before_parentheses?(head_index : Int32, opening_index : Int32) : Bool
+      head = @tokens[head_index]
+      head.identifier && head.end_byte == @tokens[opening_index].start_byte &&
+        !propagation_prefix_token?(head_index) && !separating_keyword?(head_index)
+    end
+
+    # Whether a brace belongs to what is in front of it (`b { 1 }`, `T{1}`,
+    # `->{ 1 }`) instead of opening a collection of its own.
+    private def brace_suffix_head?(head_index : Int32, opening_index : Int32) : Bool
+      return false if head_index < 0 || @tokens[opening_index].line_before
+      head = @tokens[head_index]
+      return false if separating_keyword?(head_index)
+      return true if expression_atom_or_close?(head)
+      nilable_index_mark?(head_index) ||
+        head.text == ">" && head_index > 0 && @tokens[head_index - 1].text == "-" &&
+          @tokens[head_index - 1].end_byte == head.start_byte
+    end
+
+    # `a[0]?` ends with a question mark that belongs to the index read.
+    private def nilable_index_mark?(index : Int32) : Bool
+      index > 0 && @tokens[index].text == "?" && @tokens[index - 1].text == "]" &&
+        @tokens[index - 1].end_byte == @tokens[index].start_byte
+    end
+
+    # A control word separates operands, except `yield`, which takes them, and
+    # `end`, which closes one.
+    private def separating_keyword?(index : Int32) : Bool
+      token = @tokens[index]
+      token.identifier && CONTROL_WORDS.includes?(token.text) && !token.text.in?("yield", "end") && !member_token?(index)
+    end
+
+    private def symbol_name_token?(index : Int32) : Bool
+      index > 0 && @tokens[index - 1].text == ":" && @tokens[index - 1].end_byte == @tokens[index].start_byte
+    end
+
+    private def global_path_prefix?(index : Int32) : Bool
+      return true if index == 0
+      before = @tokens[index - 1]
+      before.end_byte != @tokens[index].start_byte || !expression_atom_or_close?(before)
     end
 
     private def remember_expression_start(path : Array(Int32), result : Int32?) : Int32?
@@ -2030,6 +2128,7 @@ module AdamasV2
     private def skip_variable(bytes : Bytes, start : Int64, limit : Int64) : Int64
       cursor = start + 1
       cursor += 1 if bytes[start.to_i32] == 0x40_u8 && cursor < limit && bytes[cursor.to_i32] == 0x40_u8
+      return cursor + 1 if bytes[start.to_i32] == 0x24_u8 && cursor < limit && bytes[cursor.to_i32].in?(0x7e_u8, 0x3f_u8)
       return cursor unless cursor < limit && identifier_start_byte?(bytes[cursor.to_i32])
       skip_identifier(bytes, cursor, limit)
     end

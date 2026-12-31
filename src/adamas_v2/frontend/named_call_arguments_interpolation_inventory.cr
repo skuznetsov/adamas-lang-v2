@@ -139,7 +139,7 @@ module AdamasV2
       "rescue", "return", "select", "self", "struct", "then", "true", "type",
       "typeof", "unless", "until", "when", "while", "with", "yield",
     }
-    EXPRESSION_VALUE_KEYWORDS = {"false", "nil", "self", "true"}
+    EXPRESSION_VALUE_KEYWORDS = {"end", "false", "nil", "self", "true", "yield"}
     PAIRS                     = {"&&=", "||=", "//=", "<<=", ">>=", "...", "::", "&.", "&-=", "&*=", "&-", "&+", "&*", "=>", "->", "===", "==", "!=", ">=", "<=", "&&", "||", "//", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", ".."}
 
     @revision : SourceRevision
@@ -538,7 +538,7 @@ module AdamasV2
             token = NamedCallArgumentsInterpolationToken.new(
               String.new(bytes[token_start.to_i32...cursor.to_i32]), token_start, cursor, true, false
             )
-            frame.last_can_end = token_can_end_expression?(token)
+            frame.last_can_end = can_end_expression?(token)
           elsif byte.in?(0x30_u8..0x39_u8)
             cursor = skip_number(bytes, cursor, scope_end)
             frame.last_can_end = true
@@ -748,8 +748,16 @@ module AdamasV2
         (previous.text == ":" && previous.end_byte == tokens[index].start_byte)
     end
 
+    # A slash or a percent sign behind such a token is an operator, not the
+    # start of a literal. `self` and `end` are values there, and a name behind
+    # a dot is a method even when it is spelled like a keyword.
     private def can_end_expression?(token : NamedCallArgumentsInterpolationToken?) : Bool
-      !!(token && token_can_end_expression?(token))
+      return false unless token
+      return true if token_can_end_expression?(token)
+      return false unless token.identifier
+
+      token.text.in?("end", "false", "nil", "self", "true") ||
+        (token.start_byte > 0 && @revision.byte_at(token.start_byte - 1) == '.'.ord.to_u8)
     end
 
     private def dot_adjacent_floor_division_selector?(

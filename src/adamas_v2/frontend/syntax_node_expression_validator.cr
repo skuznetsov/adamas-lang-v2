@@ -249,9 +249,7 @@ module AdamasV2
         receiver_is_point = receiver.try(&.kind.implicit_block_receiver?) == true && valid_implicit_block_receiver?(receiver.not_nil!)
         receiver_is_expression = receiver.try { |candidate| (postfix_receiver_operand?(candidate) || candidate.kind.is_a_predicate?) && candidate.span.start_byte < candidate.span.end_byte } == true
         unless children.size == 2 && receiver && target && (receiver_is_expression || receiver_is_point) &&
-               target.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericType, SyntaxNodeKind::NilableType,
-                 SyntaxNodeKind::GroupedType, SyntaxNodeKind::UnionType, SyntaxNodeKind::TupleType,
-                 SyntaxNodeKind::PointerType, SyntaxNodeKind::StaticArrayType) &&
+               target.kind.common_type_root? && !target.kind.wildcard_type? &&
                target.span.start_byte < target.span.end_byte && no_payload && no_call_metadata &&
                node.span.start_byte == receiver.span.start_byte &&
                @layout.valid_type_cast_layout?(receiver.span, target.span, node.span, "as")
@@ -942,7 +940,7 @@ module AdamasV2
                            receiver = children[0]
                            arguments = children[1..]
                            valid_index_arguments = arguments.all? do |argument|
-                             argument.kind.call_argument_splat? || and_expression_operand?(argument) || argument.kind.range_literal?
+                             argument.kind.call_argument_splat? || assignment_value_operand?(argument)
                            end
                            marker_receiver = receiver.kind.implicit_block_receiver? && valid_implicit_block_receiver?(receiver)
                            name == (safe_index_read ? "[]?" : "[]") &&
@@ -959,7 +957,7 @@ module AdamasV2
                             value = children[2]
                             name == "[]=" && name_span && name_span.start_byte == name_span.end_byte &&
                               node.integer_literal.nil? && postfix_receiver_operand?(receiver) &&
-                              (index.kind.call_argument_splat? || and_expression_operand?(index) || index.kind.range_literal?) && assignment_value_operand?(value) &&
+                              (index.kind.call_argument_splat? || assignment_value_operand?(index)) && assignment_value_operand?(value) &&
                               @layout.valid_index_write_layout?(receiver.span, index.span, name_span, node.span, value.span, index, @nodes)
                           else
                             false
@@ -1385,7 +1383,7 @@ module AdamasV2
     private def postfix_receiver_operand?(node : SyntaxNode) : Bool
       return true if node.kind.try_propagation? && @layout.experimental_adamas? &&
                      @revision.byte_at(node.span.end_byte - 1) == '?'.ord.to_u8
-      and_expression_operand?(node) && !node.kind.array_literal?
+      assignment_value_operand?(node) && !node.kind.array_literal?
     end
 
     # Range grammar wraps parse_or, so a left-associated chain may use the

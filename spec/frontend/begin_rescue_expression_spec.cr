@@ -526,4 +526,18 @@ describe "bounded Begin/rescue expressions" do
     result.root.should be_nil
     result.issue.should_not be_nil
   end
+
+  it "accepts begin blocks with handlers as operands outside a proc literal" do
+    [
+      "f(*begin\n1\nrescue\n2\nend)",
+      "f(begin\n1\nrescue x : A\nx\nend)",
+      "!begin\n1\nensure\n2\nend",
+      "a[begin\n1\nrescue\n2\nend]",
+      "begin\n1\nrescue\n2\nend.b(k: 1)",
+    ].each do |source|
+      result = begin_rescue_expression_parse(source, "handler-operand")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source}: #{result.issue.try(&.message)}"
+      result.tree.not_nil!.nodes.count(&.kind.exception_handler?).should eq(1), source
+    end
+  end
 end

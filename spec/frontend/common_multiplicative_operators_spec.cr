@@ -432,6 +432,35 @@ describe "common multiplicative operators" do
     grouped.tree.not_nil!.resolve(grouped_division.children.first).kind.should eq(AdamasV2::SyntaxNodeKind::ExpressionsParen)
   end
 
+  it "takes a slash or a percent sign after a value keyword or a member name as an operator" do
+    left_operands = ["self", "nil", "true", "false", "begin\n1\nend", "a.end", "a.self", "a.class", "a.if", "a.yield"]
+    {"/", "//", "%"}.each do |operator|
+      left_operands.each do |left|
+        {
+          "#{left} #{operator} c",
+          "x = #{left} #{operator} c",
+          "f(#{left} #{operator} c, k: 1)",
+          "[#{left} #{operator} c, /x/]",
+          "\"\#{#{left} #{operator} c}\"",
+        }.each do |source|
+          result = common_multiplicative_parse(source)
+          result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source.inspect}: #{result.issue.try(&.message)}"
+          calls = result.tree.not_nil!.nodes.select { |node| node.kind.call? && node.name == operator }
+          calls.size.should eq(1), source
+          common_multiplicative_text(result, calls.first.span).should eq("#{left} #{operator} c"), source
+        end
+      end
+    end
+  end
+
+  it "keeps a slash after a keyword that takes an operand as the start of a regex" do
+    ["return /c/", "f(yield /c/)", "super /c/", "self\n/c/", "x = nil\n/c/"].each do |source|
+      result = common_multiplicative_parse(source)
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{source.inspect}: #{result.issue.try(&.message)}"
+      result.tree.not_nil!.nodes.count(&.kind.regex_literal?).should eq(1), source
+    end
+  end
+
   it "keeps /, //, and % from consuming compound assignments or longer slash runs" do
     {
       {"/=", "counter = 8\ncounter /= 2\n"},

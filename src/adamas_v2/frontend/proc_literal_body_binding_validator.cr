@@ -16,6 +16,7 @@ module AdamasV2
     @function_depth : Int32
     @multi_assignment_rhs_depth : Int32
     @macro_name_mode_depth : Int32
+    @proc_literal_depth : Int32
     @exception_handler_owner : ExceptionHandlerOwnershipValidator?
     @call_block_source_shape_validator : CallBlockSourceShapeValidator
     @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator
@@ -45,6 +46,7 @@ module AdamasV2
       @function_depth = 0
       @multi_assignment_rhs_depth = 0
       @macro_name_mode_depth = 0
+      @proc_literal_depth = 0
       @active_method_body_brace_parameter_names = nil
       @active_call_block_index = nil
       @argument_value_roots = ArgumentValueRootIndex.new(@nodes)
@@ -560,7 +562,7 @@ module AdamasV2
       child_slot : Int32,
       callback_owned : Bool,
     ) : Bool
-      if callback_owned
+      if callback_owned || @proc_literal_depth == 0
         owner.handler_body_expression_edge?(parent_index, child_slot)
       else
         owner.proc_body_expression_edge?(parent_index, child_slot)
@@ -638,6 +640,7 @@ module AdamasV2
       outer_call_block_index = @active_call_block_index
       @bindings = @bindings.dup
       @active_call_block_index = nil
+      @proc_literal_depth += 1
       begin
         proc_literal.children[1...-1].each do |parameter_ref|
           parameter = node_for(parameter_ref)
@@ -648,6 +651,7 @@ module AdamasV2
         end
         body.children.each { |statement_ref| walk_proc_statement(node_for(statement_ref)) }
       ensure
+        @proc_literal_depth -= 1
         @bindings = outer
         @active_call_block_index = outer_call_block_index
       end
@@ -776,7 +780,7 @@ module AdamasV2
     ) : Nil
       case node.kind
       when .var?
-        validate_local_read!(node, diagnostic_prefix)
+        validate_local_read!(node, diagnostic_prefix) unless @macro_name_mode_depth > 0
       when .call?
         validate_command_regex_argument_binding!(node, diagnostic_prefix)
         if node.call_form == CallForm::Implicit
@@ -928,7 +932,7 @@ module AdamasV2
         unless callback_block_contains_node?(begin_index, block_index)
           raise ArgumentError.new("#{diagnostic_prefix}BeginExpression is outside its authenticated callback Block")
         end
-      elsif !owner.proc_body_begin_expression?(begin_index)
+      elsif @proc_literal_depth > 0 && !owner.proc_body_begin_expression?(begin_index)
         raise ArgumentError.new("#{diagnostic_prefix}BeginExpression has no exact Proc expression owner")
       end
 
@@ -983,7 +987,9 @@ module AdamasV2
     private def validate_implicit_name!(node : SyntaxNode, diagnostic_prefix : String = "Proc body binding: ") : Nil
       name = node.name
       name_span = node.name_span
-      unless name && name_span && node.children.empty? && name != "_" && ContextualNameGrammar.local_binding_name?(name) &&
+      # `super` never names a local. ParenthesizedSuperOwnerFact checks its token.
+      unless name && name_span && node.children.empty? && name != "_" &&
+             (name == "super" || ContextualNameGrammar.local_binding_name?(name)) &&
              @layout.valid_identifier_spelling?(name) &&
              @layout.span_matches?(name_span, name) && @layout.span_matches?(node.span, name)
         raise ArgumentError.new("#{diagnostic_prefix}implicit Call name is not source-owned")
