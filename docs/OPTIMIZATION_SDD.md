@@ -441,7 +441,10 @@ does not cover, such as `@a + (x &+ 1)` or `x * x`. A one-parameter method
 that the sequence covers stays there, because its fields can leave memory. The
 method takes any number of Int32 parameters and creates no objects.
 [A method without parameters](../spec/native/native_instance_parameterless_methods_product_spec.cr)
-always takes this lane; `a.total` and `a.total()` are the same call. The body
+always takes this lane; `a.total` and `a.total()` are the same call.
+[One that returns the object in a field](../spec/native/native_instance_object_getters_product_spec.cr),
+such as `def item : ::Payload`, is a getter and follows the rules for getters
+with an ignored parameter. The body
 assigns Int32 locals and Int32 fields of the receiver, and the last expression
 is the result. The main program passes a decimal literal for each parameter. Another
 method can call it on an object that it created, and each argument is a

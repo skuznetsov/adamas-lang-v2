@@ -82,7 +82,7 @@ describe "Bool output of a native main program" do
       {"puts(cell.pick(cell.on?))", "a Bool argument of a call in the main program is true or false", true},
       {"puts(cell.on?, cell.on?)", OUTPUT_SHAPE, true},
       {"seen = 0\n::Thread.new { seen = cell.big?(1) }.join\nputs(seen)", "instance call must produce Int32 here", true},
-      {"puts(cell.on?.to_s)", "receiver", true},
+      {"puts(cell.on?.to_s)", "instance call must produce a reference here", true},
     }.each do |main, message, accepted|
       BoolOutputMatrix.with_project(bool_output_source(main + "\nputs(cell.on?)\n")) do |_, project|
         AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)[:success].should eq(accepted), main

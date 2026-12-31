@@ -82,8 +82,8 @@ describe "native instance methods without parameters" do
     supported = "an Int32 method supports only Int32 and Bool assignments"
     {
       {"def total : ::Int32\n  other = ::Item.new(1)\n  other.add(1)\nend", "puts(item.total)", supported},
-      {"def itself_again : ::Item\n  self\nend", "puts(item.itself_again.add(1))", "receiver call must use a local object binding"},
-      {"def total : ::Int32\n  @value\nend", "total = item.total\nputs(total)", "object construction requires a source class"},
+      {"def itself_again : ::Item\n  self\nend", "puts(item.itself_again.add(1))", "reference field result requires a direct read of the exact instance field"},
+      {"def total : ::Int32\n  @value\nend", "total = item.total\nputs(total)", "instance call must produce a reference here"},
     }.each { |definition, statements, message| refuse_parameterless(definition, statements, message, pinned: true) }
   end
 end

@@ -81,7 +81,7 @@ module AdamasV2
 
   record ProjectNativeInstanceIRProjection,
     target : ProjectNativeInstanceMethodIR,
-    argument : Int32,
+    argument : Int32?,
     source : ProjectHirNodeHandle
 
   # A nonempty, source-ordered receiver path. A repeated getter or holder
@@ -674,10 +674,11 @@ module AdamasV2
         !parameters.first.instance_variable && parameters.first.value_type.same_type?(owner_type)
     end
 
+    # A getter takes nothing, or one Int32 that it does not use.
     protected def self.reference_field_result_signature?(method : ProjectNativeInstanceMethod) : Bool
       parameters = method.parameters
-      method.result_type.kind.reference? && parameters.size == 1 &&
-        !parameters.first.instance_variable && parameters.first.value_type.kind.int32?
+      method.result_type.kind.reference? && parameters.size <= 1 &&
+        parameters.all? { |parameter| !parameter.instance_variable && parameter.value_type.kind.int32? }
     end
 
     protected def self.reference_int32_signature?(method : ProjectNativeInstanceMethod) : Bool
@@ -1135,7 +1136,7 @@ module AdamasV2
       unless field.owner.same_type?(@method.owner) && selected && selected.same?(field)
         raise ArgumentError.new("field read does not use the exact inventory field binding")
       end
-      unless field_read.kind.field_read? && field_read.result_id == 2 && field_read.receiver_id == 0 &&
+      unless field_read.kind.field_read? && field_read.result_id == @formals.size && field_read.receiver_id == 0 &&
              field_read.left_id.nil? && field_read.right_id.nil? && field_read.core_binding.nil? && field_read.initializer.nil? &&
              field_read.scalar_call.nil? && field_node.kind.instance_variable? &&
              field_node.name == "@#{field.name}" && field_read.source.source_ref == field_source.source_ref
@@ -1150,7 +1151,7 @@ module AdamasV2
       source = @inventory.bridge.to_hir(origin.ref(expression.ref))
       field = validate_field_read!(read, source)
       unless field.value_type.same_type?(@method.result_type) &&
-             returned.kind.return_value? && returned.left_id == 2 &&
+             returned.kind.return_value? && returned.left_id == read.result_id &&
              returned.result_id.nil? && returned.receiver_id.nil? && returned.right_id.nil? &&
              returned.field.nil? && returned.core_binding.nil? && returned.initializer.nil? && returned.scalar_call.nil? &&
              returned.source.source_ref == source.source_ref
@@ -1568,7 +1569,7 @@ module AdamasV2
         nodes = [] of SyntaxNode
         base = receiver
         while base.kind.call?
-          unless base.call_form.try(&.receiver_parenthesized?) == true && base.children.size == 2 && base.name
+          unless ProjectNativeInstanceMethodIR.receiver_call?(base) && base.children.size <= 2 && base.name
             raise ArgumentError.new("projection must use exact receiver getter calls")
           end
           nodes << base
@@ -1580,13 +1581,18 @@ module AdamasV2
         end
         path.each_with_index do |projection, index|
           node = nodes[nodes.size - 1 - index]
-          step_literal = origin.tree.resolve(node.children.last)
-          step_payload = step_literal.integer_literal
-          getter = node.name.try { |n| @inventory.resolve_method(owner, n, 1) }
-          unless step_literal.kind.number_literal? && step_payload && (step_payload.kind.decimal? || step_payload.kind.decimal_int32?) &&
-                 step_payload.int32_value != nil && projection.argument == step_payload.int32_value &&
-                 getter && ProjectNativeInstanceMethodIR.reference_field_result_signature?(getter) &&
-                 getter.parameters.first.value_type.kind.int32? && projection.target.class == ProjectNativeInstanceMethodIR &&
+          getter = node.name.try { |n| @inventory.resolve_method(owner, n, node.children.size - 1) }
+          step_argument = projection.argument
+          argument_matches = if node.children.size == 1
+                               step_argument.nil?
+                             else
+                               step_literal = origin.tree.resolve(node.children.last)
+                               step_payload = step_literal.integer_literal
+                               step_literal.kind.number_literal? && step_payload && (step_payload.kind.decimal? || step_payload.kind.decimal_int32?) &&
+                                 !step_argument.nil? && step_argument == step_payload.int32_value
+                             end
+          unless argument_matches && getter && ProjectNativeInstanceMethodIR.reference_field_result_signature?(getter) &&
+                 projection.target.class == ProjectNativeInstanceMethodIR &&
                  projection.target.inventory.same?(@inventory) && projection.target.method.same?(getter) &&
                  @inventory.bridge.hir_snapshot.resolve(projection.source).same?(node)
             raise ArgumentError.new("projection must match the exact nominal getter and source literal")
@@ -2028,8 +2034,8 @@ module AdamasV2
           raise refusal("InvalidReferenceFieldResult", "returned field type differs from the nominal result annotation", expression_handle)
         end
         operations = [
-          ProjectNativeInstanceIROperation.field_read(2, field, expression_handle),
-          ProjectNativeInstanceIROperation.return_value(2, expression_handle),
+          ProjectNativeInstanceIROperation.field_read(formals.size, field, expression_handle),
+          ProjectNativeInstanceIROperation.return_value(formals.size, expression_handle),
         ]
         return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
       end
@@ -2690,8 +2696,7 @@ module AdamasV2
       end
       base = origin.tree.resolve(expression.children.first)
       getters : Array(SyntaxNode)? = nil
-      while base.kind.call? && base.call_form.try(&.receiver_parenthesized?) == true &&
-            base.children.size == 2 && base.name
+      while ProjectNativeInstanceMethodIR.receiver_call?(base) && base.children.size <= 2 && base.name
         (getters ||= [] of SyntaxNode) << base
         base = origin.tree.resolve(base.children.first)
       end
@@ -2707,8 +2712,8 @@ module AdamasV2
         # Every constructor sets all links of its object, and a setter keeps
         # their classes. So the declared types are enough to read any chain.
         getters.reverse_each do |getter_call|
-          getter_argument = local_call_argument!(origin, getter_call)
-          getter = @inventory.resolve_method(target_owner, getter_call.name.not_nil!, 1)
+          getter_argument = local_call_argument!(origin, getter_call) if getter_call.children.size == 2
+          getter = @inventory.resolve_method(target_owner, getter_call.name.not_nil!, getter_call.children.size - 1)
           unless getter && ProjectNativeInstanceMethodIR.reference_field_result_signature?(getter)
             raise refusal("UnsupportedLocalAllocationCall", "getter must return an exact nominal reference field", expression_handle)
           end

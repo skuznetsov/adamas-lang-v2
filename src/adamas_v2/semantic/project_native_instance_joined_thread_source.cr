@@ -81,7 +81,7 @@ module AdamasV2
                        call.method_ir.class == ProjectNativeInstanceMethodIR && call.method_ir.returned_allocation
         argument = call.argument
         case argument
-        when Int32
+        when Int32, Nil
           return false unless call.direct_reference_getter?
           current = call.receiver
         when ProjectNativeInstanceReference

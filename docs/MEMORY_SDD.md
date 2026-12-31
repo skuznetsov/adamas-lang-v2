@@ -1597,7 +1597,8 @@ of a declared strong field. Reference arguments can name local aliases,
 earlier factory results or saved getter results. In main a chain rooted
 at a local can continue through a fresh factory, a direct reference field
 getter or a method returning `self` or its sole reference parameter.
-The getter takes one Int32 literal and reads its receiver's field.
+The getter reads its receiver's field and takes one Int32 literal or
+[no argument](../spec/native/native_instance_object_getters_product_spec.cr).
 The forwarding method takes and returns the exact receiver class and
 its body consists of the selected formal alone. Factories and forwarding
 methods can also take these chains as reference arguments. Each argument
@@ -1798,9 +1799,9 @@ its result is discarded.
 
 A [linked read](../spec/native/fixtures/instance-bridge-local-links/main.cr)
 can use a finite path of direct strong-field getters before a checked
-scalar leaf. Seal each getter, its source and its literal argument in
-receiver evaluation order. The path starts at a fresh local or a factory
-result. Resolve each getter in the declared class of the previous field. A
+scalar leaf. Seal each getter, its source and its literal argument, if it
+has one, in receiver evaluation order. The path starts at a fresh local or
+a factory result. Resolve each getter in the declared class of the previous field. A
 repeated allocation or declaration still consumes a step. The path can pass
 [a reference parameter or a factory result](../spec/native/native_instance_linked_reads_product_spec.cr).
 Its links are unknown to the method, so both proofs give up there and the
@@ -2472,8 +2473,10 @@ nilable second field because the first write already uses `self`.
 Main constructors still exclude invocation-result arguments.
 [Method-local objects](#first-method-local-allocation-and-shadow-escape-facts)
 also admit the final self edge. Arbitrary initializer bodies remain
-outside the profile. A method with one Int32 parameter may return an
-exact field directly, including a field of its own receiver class. A sealed
+outside the profile. A method with one Int32 parameter or
+[none](../spec/native/native_instance_object_getters_product_spec.cr) may
+return an exact field directly, including a field of its own receiver
+class. A sealed
 [reference store](#first-recursive-reference-retention-query) may replace
 the constructor value.
 

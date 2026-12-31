@@ -3209,7 +3209,8 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
       other = callers[1 - index]
       altered = [
         nil,
-        getter.copy_with(argument: getter.argument + 1),
+        getter.copy_with(argument: getter.argument.not_nil! + 1),
+        getter.copy_with(argument: nil),
         getter.copy_with(source: op.source),
         getter.copy_with(target: other.projection.not_nil!.first.target),
       ]

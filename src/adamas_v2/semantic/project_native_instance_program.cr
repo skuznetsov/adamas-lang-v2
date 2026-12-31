@@ -181,7 +181,8 @@ module AdamasV2
     def direct_reference_getter? : Bool
       ir = @method_ir
       self.class == ProjectNativeInstanceInvocation && ir.class == ProjectNativeInstanceMethodIR &&
-        @argument.is_a?(Int32) && @counter.nil? && !ir.reference_getter_read.nil?
+        (@argument.is_a?(Int32) || (@argument.nil? && ir.method.parameters.empty?)) &&
+        @counter.nil? && !ir.reference_getter_read.nil?
     end
 
     def inline_reference_producer? : Bool
@@ -726,7 +727,8 @@ module AdamasV2
                          !counter.nil? && arity == 2 && instruction.argument_count == 1
                        else
                          counter.nil? && arity == instruction.argument_count &&
-                           (arity == 1 || !instruction.method_ir.allocation.nil? || instruction.method_ir.int32_body?)
+                           (arity == 1 || !instruction.method_ir.allocation.nil? || instruction.method_ir.int32_body? ||
+                             instruction.direct_reference_getter?)
                        end
       receiver_owner = reference_owner(instruction.receiver, objects, reference_results)
       unless receiver_owner && method.owner.same_type?(receiver_owner) && instruction.method_ir.inventory.same?(@inventory) &&
@@ -1321,7 +1323,7 @@ module AdamasV2
     end
 
     private def reference_assignment_call?(tree : SyntaxTree, call : SyntaxNode) : Bool
-      return false unless call.kind.call? && call.call_form.try(&.receiver_parenthesized?) == true && call.children.size >= 2
+      return false unless ProjectNativeInstanceMethodIR.receiver_call?(call)
       receiver = unwrap_node(tree, tree.resolve(call.children.first))
       receiver.kind.var? || receiver.kind.call?
     end
@@ -1456,7 +1458,7 @@ module AdamasV2
       receiver = origin.tree.resolve(outer.children.first)
       getter_call : ProjectNativeInstanceInvocation? = nil
       if receiver.kind.call?
-        unless receiver.call_form.try(&.receiver_parenthesized?) == true && receiver.children.size == 2
+        unless ProjectNativeInstanceMethodIR.receiver_call?(receiver) && receiver.children.size <= 2
           raise refusal("UnsupportedJoinedThreadWorker", "worker admits one direct reference getter", handle(origin, receiver.ref))
         end
         getter_call = resolve_receiver_call!(origin, receiver, ProjectNativeInstanceTypeKind::Reference, 0)
@@ -1519,8 +1521,7 @@ module AdamasV2
       current = call
       loop do
         receiver = unwrap_node(origin.tree, origin.tree.resolve(current.children.first))
-        break unless receiver.kind.call? && receiver.call_form.try(&.receiver_parenthesized?) == true &&
-                     receiver.children.size >= 2
+        break unless ProjectNativeInstanceMethodIR.receiver_call?(receiver)
         (chain ||= [] of SyntaxNode) << current
         current = receiver
       end
@@ -1615,7 +1616,7 @@ module AdamasV2
       return int32_literal!(origin, operand) if type.kind.int32?
       return bool_literal!(origin, operand) if type.kind.bool?
       expected_owner = type.nominal_key.not_nil!
-      if computed && operand.kind.call? && operand.call_form.try(&.receiver_parenthesized?) == true && operand.children.size >= 2
+      if computed && ProjectNativeInstanceMethodIR.receiver_call?(operand)
         invocation = lower_receiver_call!(origin, operand, ProjectNativeInstanceTypeKind::Reference)
         unless invocation.inline_reference_producer?
           raise refusal("UnsupportedFactoryReferenceArgument", "reference arguments require a reference getter, a fresh factory, or a method returning self or its reference parameter", handle(origin, operand.ref))

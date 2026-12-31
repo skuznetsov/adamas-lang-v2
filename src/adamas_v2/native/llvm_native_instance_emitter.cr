@@ -444,7 +444,8 @@ module AdamasV2
                 if path = call.projection
                   path.each_with_index do |step, index|
                     result = index == 0 ? "%projected_#{result_id}" : "%projected_#{result_id}_#{index}"
-                    @lines << "  #{result} = call ptr @#{@plan.method_symbol(step.target)}(ptr #{receiver}, i32 #{step.argument})"
+                    step_argument = step.argument.try { |value| ", i32 #{value}" }
+                    @lines << "  #{result} = call ptr @#{@plan.method_symbol(step.target)}(ptr #{receiver}#{step_argument})"
                     receiver = result
                   end
                 end
@@ -1105,7 +1106,8 @@ module AdamasV2
       receiver = "%worker_receiver"
       if getter_call = instruction.getter_call
         getter_symbol = @plan.method_symbol(getter_call.method_ir)
-        @lines << "  %worker_getter_result = call ptr @#{getter_symbol}(ptr %worker_receiver, i32 #{getter_call.argument.as(Int32)})"
+        getter_argument = getter_call.argument.as(Int32?).try { |value| ", i32 #{value}" }
+        @lines << "  %worker_getter_result = call ptr @#{getter_symbol}(ptr %worker_receiver#{getter_argument})"
         receiver = "%worker_getter_result"
       end
       @lines << "  %worker_call_result = call i32 @#{method_symbol}(ptr #{receiver}, i32 #{invocation.argument.as(Int32)})"

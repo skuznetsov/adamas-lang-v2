@@ -504,8 +504,8 @@ module AdamasV2
     ) : Bool
       return false if ir.allocation_count != 0 || ir.reference_tail
       method = ir.method
-      return false unless method.result_type.kind.reference? && method.parameters.size == 1 &&
-                          !method.parameters.first.instance_variable && method.parameters.first.value_type.kind.int32?
+      return false unless method.result_type.kind.reference? && method.parameters.size <= 1 &&
+                          method.parameters.all? { |parameter| !parameter.instance_variable && parameter.value_type.kind.int32? }
       read = ir.reference_getter_read
       return false unless read && (field = read.field) && field.value_type.kind.reference? &&
                           field.owner.same_type?(klass.type_key) && fields[field.index]?.try(&.same?(field))
@@ -528,7 +528,7 @@ module AdamasV2
       methods : MethodCatalog,
     ) : ProjectNativeInstanceField?
       ir = call.method_ir
-      return unless call.direct_reference_getter? && call.argument_count == 1 &&
+      return unless call.direct_reference_getter? && call.argument_count == ir.method.parameters.size &&
                     (target = catalog_target(ir, methods)) && ir.method.owner.same_type?(klass.type_key) &&
                     (field = target.reference_getter_read.try(&.field))
       field if field.same?(ir.reference_getter_read.try(&.field))

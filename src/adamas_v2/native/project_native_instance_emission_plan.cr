@@ -284,7 +284,7 @@ module AdamasV2
                       end
                     end
         types = ir.method.physical_parameter_types
-        valid_arity = formals.size == 2 ||
+        valid_arity = formals.size == 2 || !ir.reference_getter_read.nil? ||
                       ((ir.allocation || ir.int32_body?) &&
                        types.all? { |type| type.kind.reference? || type.kind.int32? || (type.kind.bool? && ir.int32_body?) })
         unless valid_arity && formals.size == types.size && supported && operations.last.kind.return_value? &&
