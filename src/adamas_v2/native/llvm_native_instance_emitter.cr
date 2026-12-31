@@ -60,6 +60,7 @@ module AdamasV2
     private alias SlotValues = Hash(SlotExpression, SlotDefinition)
     @choice_values = SlotValues.new
     @next_check : Int32
+    @next_bool_store : Int32
     @next_field_branch : Int32
     private record LinkCondition, name : String, line : Int32, definition : String
     @link_conditions = {} of Tuple(Int32, Int32) => LinkCondition
@@ -126,6 +127,7 @@ module AdamasV2
       @main_values = {} of Int32 => String
       @selected_roots = {} of Int32 => String
       @next_check = 0
+      @next_bool_store = 0
       @next_field_branch = 0
       @current_block = "entry"
     end
@@ -138,8 +140,8 @@ module AdamasV2
       @lines << ""
       @plan.planned_classes.each do |planned|
         fields = planned.klass.fields
-        unless !fields.empty? && fields.all? { |field| field.value_type.kind.int32? || field.value_type.kind.reference? || field.value_type.kind.int32_array? }
-          raise NativeInstanceEmissionError.new("UnsupportedRecordShape", "instance emitter requires Int32 fields, strong-reference fields, or Int32 array fields")
+        unless !fields.empty? && fields.all? { |field| field.value_type.scalar? || field.value_type.kind.reference? || field.value_type.kind.int32_array? }
+          raise NativeInstanceEmissionError.new("UnsupportedRecordShape", "instance emitter requires Int32, Bool, strong-reference or Int32 array fields")
         end
         carriers = fields.join(", ") { |field| field_carrier(field.value_type) }
         @lines << "%#{type_name(planned)} = type { i32, #{carriers} }"
@@ -325,7 +327,9 @@ module AdamasV2
             field_layout = planned.layout.field_alignment_bytes[field.index]? ||
                            raise NativeInstanceEmissionError.new("InvalidFieldLayout", "field layout has no alignment entry")
             result = value_name(operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "field read has no SSA result"))
-            @lines << "  #{result} = load #{llvm_type(field.value_type)}, ptr #{field_pointer}, align #{field_layout}"
+            loaded = field.value_type.kind.bool? ? "#{result}_field" : result
+            @lines << "  #{loaded} = load #{field_carrier(field.value_type)}, ptr #{field_pointer}, align #{field_layout}"
+            @lines << "  #{result} = zext i1 #{loaded} to i32" if field.value_type.kind.bool?
             values[operation.result_id.not_nil!] = result
           when .array_read?, .array_write?
             earlier = facts.try(&.positions[operation]?)
@@ -1493,12 +1497,14 @@ module AdamasV2
       name
     end
 
-    # An array lives inside the object. It has no value carrier.
+    # An array lives inside the object. It has no value carrier. A Bool field
+    # takes one byte there, as in Crystal.
     private def field_carrier(type : ProjectNativeInstanceValueType) : String
+      return "i1" if type.kind.bool?
       type.kind.int32_array? ? "[#{type.array_length} x i32]" : llvm_type(type)
     end
 
-    # A Bool parameter or result of a method is 1 or 0.
+    # Outside a field, a Bool is the Int32 1 or 0.
     private def method_type(type : ProjectNativeInstanceValueType) : String
       type.kind.bool? ? "i32" : llvm_type(type)
     end
@@ -1825,7 +1831,13 @@ module AdamasV2
     private def emit_field_store(planned : ProjectNativeInstancePlannedClass, field : ProjectNativeInstanceField, pointer : String, stored : String) : Nil
       alignment = planned.layout.field_alignment_bytes[field.index]? ||
                   raise NativeInstanceEmissionError.new("InvalidFieldLayout", "field store has no target alignment")
-      @lines << "  store #{llvm_type(field.value_type)} #{stored}, ptr #{pointer}, align #{alignment}"
+      if field.value_type.kind.bool?
+        narrow = "%field_bool_#{@next_bool_store}"
+        @next_bool_store += 1
+        @lines << "  #{narrow} = trunc i32 #{stored} to i1"
+        stored = narrow
+      end
+      @lines << "  store #{field_carrier(field.value_type)} #{stored}, ptr #{pointer}, align #{alignment}"
     end
 
     private def emit_checked_arithmetic(intrinsic : String, left : String, right : String, result : String, scope : String) : Nil

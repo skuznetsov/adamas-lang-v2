@@ -335,7 +335,7 @@ module AdamasV2
             @results[instruction.result_id] = reference_result(instruction, receiver, argument_value, fields)
           end
           # Calls and allocations may enter code outside this field corridor.
-          if operations.any? { |op| op.scalar_call || op.kind.allocate? || (op.kind.field_write? && !op.field.try(&.value_type.kind.int32?)) }
+          if operations.any? { |op| op.scalar_call || op.kind.allocate? || (op.kind.field_write? && !op.field.try(&.value_type.scalar?)) }
             fields.clear
           end
         when ProjectNativeInstanceForeignRetentionInstruction

@@ -202,7 +202,7 @@ module AdamasV2
         elsif name = variable(node)
           return true if bools.includes?(name)
         elsif node.kind.bool_literal? || node.kind.not? || node.kind.and? || node.kind.or? ||
-              operands(origin, node, COMPARISONS) || predicate(origin, inventory, method, node)
+              operands(origin, node, COMPARISONS) || bool_field(inventory, method, node) || predicate(origin, inventory, method, node)
           return true
         end
       end
@@ -235,6 +235,10 @@ module AdamasV2
       return unless node.kind.instance_variable? && node.children.empty? && name && name.starts_with?('@')
       field = inventory.resolve_field(method.owner, name[1..])
       field if field && field.value_type.kind == kind
+    end
+
+    def self.bool_field(inventory : ProjectNativeInstanceInventory, method : ProjectNativeInstanceMethod, node : SyntaxNode) : ProjectNativeInstanceField?
+      field(inventory, method, node, ProjectNativeInstanceTypeKind::Bool)
     end
   end
 
@@ -464,13 +468,16 @@ module AdamasV2
         return stored
       end
       name = ProjectNativeInt32BodySource.variable(target)
-      field = int32_field(target) unless name
+      field = bool_field(target) || int32_field(target) unless name
       if operator
         old = value(target, depth)
         stored = combine(node, operator, old, value(right, depth))
       else
         raise refusal("UselessAssignment", "an assignment of a variable to itself has no effect", node) if ProjectNativeInt32BodySource.no_effect?(@origin, target, right)
-        bool = name ? bool?(right) : false
+        bool = bool?(right)
+        if field && field.value_type.kind.bool? != bool
+          raise refusal("MixedFieldType", "a field of an Int32 method gets a value of its own type, Int32 or Bool", node)
+        end
         stored = bool ? truth(right, depth) : value(right, depth)
       end
       if name
@@ -488,6 +495,14 @@ module AdamasV2
 
     private def bool?(node : SyntaxNode) : Bool
       ProjectNativeInt32BodySource.bool?(@origin, @inventory, @method, node, @bools)
+    end
+
+    private def bool_field(node : SyntaxNode) : ProjectNativeInstanceField?
+      ProjectNativeInt32BodySource.bool_field(@inventory, @method, node)
+    end
+
+    private def read_field(node : SyntaxNode, field : ProjectNativeInstanceField) : Int32
+      issue { |id| ProjectNativeInstanceIROperation.field_read(id, field, handle(node)) }
     end
 
     # A parameter that the body does not assign has no slot.
@@ -550,6 +565,8 @@ module AdamasV2
       name = ProjectNativeInt32BodySource.variable(node)
       if name && @bools.includes?(name)
         left_id = read_local(node, name)
+      elsif field = bool_field(node)
+        left_id = read_field(node, field)
       elsif call = ProjectNativeInt32BodySource.predicate(@origin, @inventory, @method, node)
         left_id = inner_call(node, call, depth, ProjectNativeInstanceTypeKind::Bool)
       end
@@ -558,7 +575,7 @@ module AdamasV2
         test = binding(node, "!=")
       else
         operands = ProjectNativeInt32BodySource.operands(@origin, node, ProjectNativeInt32BodySource::COMPARISONS) ||
-                   raise refusal("UnsupportedMethodCondition", "a condition in an Int32 method joins comparisons of two Int32 values, Bool parameters, Bool locals and calls that return a Bool with '&&', '||' and '!'", node)
+                   raise refusal("UnsupportedMethodCondition", "a condition in an Int32 method joins comparisons of two Int32 values, Bool parameters, locals and fields, and calls that return a Bool with '&&', '||' and '!'", node)
         left_id = value(operands[0], depth + 1)
         right_id = value(operands[1], depth + 1)
         test = binding(node)
@@ -587,8 +604,8 @@ module AdamasV2
     end
 
     # A Bool is the Int32 1 or 0. It leaves the method or an arm or goes to a
-    # local or a parameter, and a condition compares it with 0. No field holds
-    # one.
+    # local, a parameter or a field, and a condition compares it with 0. Only
+    # the emitter knows that a field holds it in one byte.
     private def truth(node : SyntaxNode, depth : Int32) : Int32
       check_depth(node, depth)
       inner = ProjectNativeInt32BodySource.unwrap(@origin, node)
@@ -604,6 +621,9 @@ module AdamasV2
       end
       if (name = ProjectNativeInt32BodySource.variable(node)) && @bools.includes?(name)
         return read_local(node, name)
+      end
+      if field = bool_field(node)
+        return read_field(node, field)
       end
       if call = ProjectNativeInt32BodySource.predicate(@origin, @inventory, @method, node)
         return inner_call(node, call, depth, ProjectNativeInstanceTypeKind::Bool)
@@ -627,7 +647,7 @@ module AdamasV2
     end
 
     private def bool_operand(node : SyntaxNode) : ProjectNativeInstanceIRRefusal
-      refusal("BoolOperand", "a Bool parameter or local of an Int32 method stands only in a condition, in an assignment, as a Bool argument or as a Bool result", node)
+      refusal("BoolOperand", "a Bool parameter, local or field of an Int32 method stands only in a condition, in an assignment, as a Bool argument or as a Bool result", node)
     end
 
     private def missing_branch_value(node : SyntaxNode) : ProjectNativeInstanceIRRefusal
@@ -663,8 +683,8 @@ module AdamasV2
         return read_local(node, name)
       end
       if node.kind.instance_variable?
-        field = int32_field(node)
-        return issue { |id| ProjectNativeInstanceIROperation.field_read(id, field, handle(node)) }
+        raise bool_operand(node) if bool_field(node)
+        return read_field(node, int32_field(node))
       end
       if access = ProjectNativeInt32BodySource.array_access(@origin, node)
         return array_access(node, access, depth)
@@ -759,7 +779,7 @@ module AdamasV2
 
     private def int32_field(node : SyntaxNode) : ProjectNativeInstanceField
       ProjectNativeInt32BodySource.field(@inventory, @method, node) ||
-        raise refusal("InvalidMethodField", "an Int32 method uses only its locals and Int32 fields of its receiver", node)
+        raise refusal("InvalidMethodField", "an Int32 method uses only its locals and the Int32 and Bool fields of its receiver", node)
     end
 
     private def check_depth(node : SyntaxNode, depth : Int32) : Nil
@@ -1019,18 +1039,22 @@ module AdamasV2
       if operator
         old = value(target, depth)
         stored = combine(node, operator, old, value(right, depth))
-      elsif name && bool?(right)
+      elsif name.nil?
+        field = ProjectNativeInt32BodySource.bool_field(@inventory, @method, target)
+        raise ArgumentError.new("field in an Int32 body gets a value of another type") unless bool?(right) == !field.nil?
+        stored = field ? truth(right, depth) : value(right, depth)
+      elsif bool?(right)
         stored = truth(right, depth)
         raise ArgumentError.new("Int32 local in an Int32 body gets a Bool") if @slots.includes?(name) && !@bools.includes?(name)
         @bools << name
       else
         stored = value(right, depth)
-        raise ArgumentError.new("Bool local in an Int32 body gets an Int32") if name && @bools.includes?(name)
+        raise ArgumentError.new("Bool local in an Int32 body gets an Int32") if @bools.includes?(name)
       end
       if name
         source!(write_local(name, stored), node)
       else
-        source!(take(:field_write, receiver: 0, left: stored, field: field!(target)), node)
+        source!(take(:field_write, receiver: 0, left: stored, field: field || field!(target)), node)
       end
       stored
     end
@@ -1040,6 +1064,9 @@ module AdamasV2
     end
 
     private def read_bool(node : SyntaxNode) : Int32?
+      if field = ProjectNativeInt32BodySource.bool_field(@inventory, @method, node)
+        return result!(take(:field_read, result: @next_id, receiver: 0, field: field), node)
+      end
       name = ProjectNativeInt32BodySource.variable(node)
       return unless name && @bools.includes?(name)
       if !@slots.includes?(name) && (id = ProjectNativeInt32BodySource.parameter_id(@method, name))

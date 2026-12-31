@@ -96,7 +96,7 @@ module AdamasV2
       parameters = ir.method.parameters
       return false if fields.empty? || writes.size != fields.size || parameters.size > writes.size
       return false unless ir.klass.type_key.same_type?(klass.type_key)
-      return false unless fields.all? { |field| field.value_type.kind.int32? || field.value_type.kind.reference? || field.value_type.kind.int32_array? }
+      return false unless fields.all? { |field| field.value_type.scalar? || field.value_type.kind.reference? || field.value_type.kind.int32_array? }
       return false unless writes.map(&.field.index).uniq.size == fields.size
       writes.each_with_index.all? do |write, index|
         field = write.field
@@ -578,8 +578,12 @@ module AdamasV2
             matches = case value
                       when Int32
                         payload = argument.integer_literal
-                        field.value_type.kind.int32? && argument.kind.number_literal? && payload && payload.kind.decimal? &&
-                          !payload.raw_spelling.ends_with?("_i64") && argument.value.try(&.to_i32?) == value
+                        if field.value_type.kind.bool?
+                          ProjectNativeInt32BodySource.bool_literal(argument) == value
+                        else
+                          field.value_type.kind.int32? && argument.kind.number_literal? && payload && payload.kind.decimal? &&
+                            !payload.raw_spelling.ends_with?("_i64") && argument.value.try(&.to_i32?) == value
+                        end
                       when ProjectNativeInstanceRootRef
                         target = field.value_type.nominal_key
                         argument.kind.var? && argument.name && locals[argument.name]? == value && target &&
@@ -1372,6 +1376,8 @@ module AdamasV2
             raise refusal("InvalidConstructorReferenceArgument", "reference initializer argument must name a previously constructed ::#{expected_owner.qualified_name} local", handle(origin, argument_node.ref))
           end
           initial_values << reference
+        elsif parameter.value_type.kind.bool?
+          initial_values << bool_literal!(origin, argument_node)
         else
           initial_values << int32_literal!(origin, argument_node)
         end
@@ -1587,10 +1593,7 @@ module AdamasV2
         return ProjectNativeInstanceScalarRef.new(lower_expression!(origin, node))
       end
       return int32_literal!(origin, operand) if type.kind.int32?
-      if type.kind.bool?
-        return operand.value == "true" ? 1 : 0 if operand.kind.bool_literal?
-        raise refusal("NonBoolLiteral", "a Bool argument of a call in the main program is true or false", handle(origin, operand.ref))
-      end
+      return bool_literal!(origin, operand) if type.kind.bool?
       expected_owner = type.nominal_key.not_nil!
       if computed && operand.kind.call? && operand.call_form.try(&.receiver_parenthesized?) == true && operand.children.size >= 2
         invocation = lower_receiver_call!(origin, operand, ProjectNativeInstanceTypeKind::Reference)
@@ -1632,7 +1635,7 @@ module AdamasV2
              raise refusal("InitializerRejected", "initializer lowering returned an unsupported result")
            end
       unless ProjectNativeInstanceConstructInstruction.supported_initializer?(klass, ir)
-        raise refusal("UnsupportedInstanceClassProfile", "class must initialize every field once using Int32 parameters, strong references from parameters and self, or zero-filled Int32 arrays")
+        raise refusal("UnsupportedInstanceClassProfile", "class must initialize every field once using Int32 or Bool parameters, strong references from parameters and self, or zero-filled Int32 arrays")
       end
       if ir.field_writes.any?(&.zero_fill?) && !@core_bindings.int32_array_source_for?(@inventory)
         raise refusal("UnsupportedArraySource", "array fields need the pinned Crystal StaticArray source")
@@ -1684,6 +1687,11 @@ module AdamasV2
         end
         segment.name.not_nil!
       end
+    end
+
+    private def bool_literal!(origin : ProjectSourceOrigin, node : SyntaxNode) : Int32
+      ProjectNativeInt32BodySource.bool_literal(node) ||
+        raise refusal("NonBoolLiteral", "a Bool argument of a call in the main program is true or false", handle(origin, node.ref))
     end
 
     private def int32_literal!(origin : ProjectSourceOrigin, node : SyntaxNode) : Int32

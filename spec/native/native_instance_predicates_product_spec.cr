@@ -5,7 +5,7 @@ private PREDICATES_SOURCE = File.read(File.join(__DIR__, "fixtures", "instance-p
 private PREDICATES_OUTPUT = "12\n10011\n11110\n10010\n111\n24\n10011\n-1\n10100\n11100\n10100\n0\n25\n808\n5\n3\n8\n3\n808\n"
 
 private PREDICATE_TARGET    = "an Int32 method calls only methods of its own class that take Int32 or Bool values and return an Int32"
-private PREDICATE_CONDITION = "a condition in an Int32 method joins comparisons of two Int32 values, Bool parameters, Bool locals and calls that return a Bool with '&&', '||' and '!'"
+private PREDICATE_CONDITION = "a condition in an Int32 method joins comparisons of two Int32 values, Bool parameters, locals and fields, and calls that return a Bool with '&&', '||' and '!'"
 
 # `pick` returns an Int32 and `test?` a Bool. Both can reach the other methods.
 private def predicate_source(pick : String, test : String) : String
@@ -119,7 +119,7 @@ describe "native instance methods that return a Bool" do
       {"return big?(x)", "true", PREDICATE_TARGET, false},
       {"x + big?(x)", "true", PREDICATE_TARGET, false},
       {"add(big?(x))", "true", PREDICATE_TARGET, false},
-      {"@b = any?\n    y", "true", PREDICATE_TARGET, false},
+      {"@b = any?\n    y", "true", "a field of an Int32 method gets a value of its own type, Int32 or Bool", false},
       {"big?(x) == true ? 1 : 2", "true", PREDICATE_TARGET, true},
       {"add(1) ? 1 : 2", "true", PREDICATE_CONDITION, true},
       {"any? & big?(x) ? 1 : 2", "true", PREDICATE_CONDITION, true},
@@ -149,18 +149,6 @@ describe "native instance methods that return a Bool" do
         rescue error
           error.message.to_s.should contain(message), label
         end
-      end
-    end
-  end
-
-  # A constructor and a field have no Bool.
-  it "refuses a Bool field" do
-    source = predicate_source("y", "true").sub("inner = Inner", "class Flag\n  def initialize(@on : ::Bool)\n  end\nend\n\nflag = Flag.new(true)\ninner = Inner")
-    source.should contain("Flag.new(true)")
-    PredicateMatrix.with_project(source) do |_, project|
-      AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)[:success].should be_true
-      expect_raises(Exception, "class must initialize every field once using Int32 parameters") do
-        AdamasV2::SpecSupport::NativeInstanceProgram.build(project, "predicate-types")
       end
     end
   end

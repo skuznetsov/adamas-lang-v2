@@ -94,7 +94,7 @@ module AdamasV2
         fields = entry.klass.fields
         layout = entry.layout
         alignment = layout.alignment_bytes
-        return if fields.empty? || !fields.all? { |field| field.value_type.kind.int32? || field.value_type.kind.reference? || field.value_type.kind.int32_array? } ||
+        return if fields.empty? || !fields.all? { |field| field.value_type.scalar? || field.value_type.kind.reference? || field.value_type.kind.int32_array? } ||
                   alignment == 0 || 8_u32 % alignment != 0 || layout.size_bytes == 0 || layout.size_bytes > UInt64::MAX - 8_u64
         classes[entry.klass.type_key] = entry
         fields_by_class[entry.klass.type_key] = fields
@@ -201,7 +201,7 @@ module AdamasV2
               next
             end
             argument = arguments[write.value_id - 1]?
-            if field.value_type.kind.int32?
+            if field.value_type.scalar?
               return unless argument.is_a?(Int32)
             elsif field.value_type.kind.reference?
               return unless argument.is_a?(ProjectNativeInstanceRootRef) && (child = roots[argument.slot]?) &&
@@ -657,7 +657,7 @@ module AdamasV2
           if field.value_type.kind.int32_array?
             return unless source.nil? && op.initializer_scalar.nil?
           elsif op.initializer_scalar
-            return unless field.value_type.kind.int32? && source.nil?
+            return unless field.value_type.scalar? && source.nil?
           elsif source == receiver
             return unless field.value_type.same_type?(ProjectNativeInstanceValueType.reference(owner))
           elsif source && (object = fresh[source]?)
@@ -773,7 +773,7 @@ module AdamasV2
           return false unless value && values.includes?(value)
         when .field_read?, .field_write?
           field = op.field
-          return false unless op.receiver_id == 0 && field && field.value_type.kind.int32? &&
+          return false unless op.receiver_id == 0 && field && field.value_type.scalar? &&
                               field.owner.same_type?(klass.type_key) && fields[field.index]?.try(&.same?(field))
           if op.kind.field_write?
             value = op.left_id

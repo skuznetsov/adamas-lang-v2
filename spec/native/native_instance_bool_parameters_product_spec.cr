@@ -4,9 +4,10 @@ private alias BoolParameterMatrix = AdamasV2::SpecSupport::NativeInstanceBuildMa
 private BOOL_PARAMETERS_SOURCE = File.read(File.join(__DIR__, "fixtures", "instance-bool-parameters", "main.cr"))
 private BOOL_PARAMETERS_OUTPUT = "4\n0\n9\n1011\n111\n1101\n110\n1000\n2100\n101\n202\n5\n-21\n-21\n21\n10\n9\n5625\n5550\n6680\n3966\n-4857\n34\n17\n"
 
-private PARAMETER_OPERAND   = "a Bool parameter or local of an Int32 method stands only in a condition, in an assignment, as a Bool argument or as a Bool result"
+private PARAMETER_OPERAND   = "a Bool parameter, local or field of an Int32 method stands only in a condition, in an assignment, as a Bool argument or as a Bool result"
 private PARAMETER_MIXED     = "a local or a parameter of an Int32 method holds either Int32 values or Bool values"
-private PARAMETER_CONDITION = "a condition in an Int32 method joins comparisons of two Int32 values, Bool parameters, Bool locals and calls that return a Bool with '&&', '||' and '!'"
+private PARAMETER_FIELD     = "a field of an Int32 method gets a value of its own type, Int32 or Bool"
+private PARAMETER_CONDITION = "a condition in an Int32 method joins comparisons of two Int32 values, Bool parameters, locals and fields, and calls that return a Bool with '&&', '||' and '!'"
 private PARAMETER_STATEMENT = "an Int32 method supports only Int32 and Bool assignments"
 private PARAMETER_CALL      = "an Int32 method calls only methods of its own class that take Int32 or Bool values and return an Int32"
 private PARAMETER_MAIN      = "a Bool argument of a call in the main program is true or false"
@@ -123,7 +124,7 @@ describe "native Bool parameters of instance methods" do
       {"choose(f, x > 2, 2)", PARAMETER_STATEMENT, false},
       {"choose(f)", PARAMETER_CALL, false},
       {"f = f\n    1", "an assignment of a variable to itself has no effect", false},
-      {"@b = f\n    1", PARAMETER_OPERAND, true},
+      {"@b = f\n    1", PARAMETER_FIELD, true},
       {"f\n    1", PARAMETER_OPERAND, true},
       {"f == g ? 1 : 2", PARAMETER_OPERAND, true},
       {"f & g ? 1 : 2", PARAMETER_CONDITION, true},

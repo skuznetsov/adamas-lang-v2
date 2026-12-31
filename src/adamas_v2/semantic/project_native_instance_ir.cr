@@ -1374,6 +1374,8 @@ module AdamasV2
           elsif write.field.value_type.kind.int32? && argument.kind.number_literal? &&
                 (payload = argument.integer_literal) && (payload.kind.decimal? || payload.kind.decimal_int32?)
             scalar = payload.int32_value || raise ArgumentError.new("constructor literal must fit Int32")
+          elsif write.field.value_type.kind.bool? && (literal = ProjectNativeInt32BodySource.bool_literal(argument))
+            scalar = literal
           elsif write.field.value_type.kind.int32? &&
                 (computed = op.initializer_scalar).is_a?(ProjectNativeInstanceIRComputedArgument) &&
                 exact_scalar_argument?(origin, argument, computed)
@@ -2490,7 +2492,7 @@ module AdamasV2
         # Main has already checked the owner, but not a class that only
         # methods create.
         unless ProjectNativeInstanceConstructInstruction.supported_initializer?(klass, initializer.ir)
-          raise refusal("UnsupportedInstanceClassProfile", "class must initialize every field once using Int32 parameters, strong references from parameters and self, or zero-filled Int32 arrays", call_handle)
+          raise refusal("UnsupportedInstanceClassProfile", "class must initialize every field once using Int32 or Bool parameters, strong references from parameters and self, or zero-filled Int32 arrays", call_handle)
         end
         if writes.any?(&.zero_fill?) && @core_bindings.try(&.int32_array_source_for?(@inventory)) != true
           raise refusal("UnsupportedArraySource", "array fields need the pinned Crystal StaticArray source", call_handle)
@@ -2523,6 +2525,8 @@ module AdamasV2
             elsif write.field.value_type.kind.int32? && argument.kind.number_literal? &&
                   (payload = argument.integer_literal) && (payload.kind.decimal? || payload.kind.decimal_int32?)
               scalar = payload.int32_value || raise refusal("NonInt32Literal", "constructor literal must fit Int32", @inventory.bridge.to_hir(origin.ref(argument.ref)))
+            elsif write.field.value_type.kind.bool? && (literal = ProjectNativeInt32BodySource.bool_literal(argument))
+              scalar = literal
             elsif write.field.value_type.kind.int32? &&
                   (computed = lower_scalar_argument(origin, argument, parameters.values)).is_a?(ProjectNativeInstanceIRComputedArgument)
               scalar = computed

@@ -1828,7 +1828,7 @@ class AdamasV2::ProjectNativeInstanceProgram
         instruction
       end
     end
-    self.class.issue(@inventory, @core_bindings, instructions, @require_order, @method_irs)
+    self.class.issue(@inventory, @core_bindings, instructions, @require_order, @method_irs.select(&.reference_tail))
   end
 end
 
@@ -10733,6 +10733,56 @@ describe "arguments computed for constructors" do
         expect_raises(ArgumentError, "receiver call differs from exact source argument") do
           program.with_factory_operand_for_spec(call, value_index: index, source_index: index, target_index: index, replacement: wrong)
         end
+      end
+    end
+  end
+
+  # A Bool field gets the value of its own assignment, and a constructor call
+  # gives it 1 or 0 for the literal that stands there.
+  it "seals the values of Bool fields" do
+    program = build_foreign_graph_variant(<<-CRYSTAL)
+      class Cell
+        def initialize(@on : ::Bool, @a : ::Int32, @off : ::Bool)
+        end
+
+        def pick(x : ::Int32, f : ::Bool) : ::Int32
+          @on = f
+          @a = x
+          @off = @on
+          @off ? 1 : 2
+        end
+      end
+
+      cell = Cell.new(true, 3, false)
+      puts(cell.pick(4, false))
+      CRYSTAL
+    ir = program.method_irs.find! { |entry| entry.method.name == "pick" }
+    on, a, off = ir.operations.select(&.kind.field_write?)
+    read = ir.operations.find!(&.kind.field_read?)
+    issue = ->(replaced : AdamasV2::ProjectNativeInstanceIROperation, left : Int32?, field : AdamasV2::ProjectNativeInstanceField) do
+      ops = ir.operations.map do |op|
+        next op unless op.same?(replaced)
+        AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(op.kind, op.result_id, op.receiver_id, left, nil, field, nil, op.source)
+      end
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+    {on, a, off, read}.each { |op| issue.call(op, op.left_id, op.field.not_nil!) }
+    expect_raises(ArgumentError) { issue.call(on, a.left_id, on.field.not_nil!) }
+    expect_raises(ArgumentError) { issue.call(a, on.left_id, a.field.not_nil!) }
+    expect_raises(ArgumentError) { issue.call(off, on.left_id, off.field.not_nil!) }
+    expect_raises(ArgumentError) { issue.call(on, on.left_id, a.field.not_nil!) }
+    expect_raises(ArgumentError) { issue.call(on, on.left_id, off.field.not_nil!) }
+    expect_raises(ArgumentError) { issue.call(read, nil, a.field.not_nil!) }
+    expect_raises(ArgumentError) { issue.call(read, nil, off.field.not_nil!) }
+
+    cell = program.constructions.first
+    cell.initial_values.should eq([1, 3, 0])
+    sources = cell.argument_sources
+    program.with_construction_for_spec(cell.logical_object_id, cell.initial_values, sources)
+    forged = [[0, 3, 0], [1, 3, 1], [2, 3, 0], [-1, 3, 0], [1, 1, 0], [3, 1, 0]]
+    forged.each do |values|
+      expect_raises(ArgumentError) do
+        program.with_construction_for_spec(cell.logical_object_id, values.map(&.as(Int32 | AdamasV2::ProjectNativeInstanceRootRef)), sources)
       end
     end
   end

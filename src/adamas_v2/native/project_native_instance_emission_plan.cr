@@ -351,7 +351,7 @@ module AdamasV2
               # Initializer self is the fresh allocation, never the method receiver.
               return false unless type.kind.reference? && init.initializer_scalar.nil? && source_id == id
             elsif scalar = init.initializer_scalar
-              return false unless type.kind.int32? && source_id.nil? && valid_scalar_argument?(scalar, formals)
+              return false unless source_id.nil? && (type.kind.int32? ? valid_scalar_argument?(scalar, formals) : type.kind.bool? && {0, 1}.includes?(scalar))
             else
               return false unless source_id && source_id > 0 && source_id != id
               if formal = formals[source_id]?

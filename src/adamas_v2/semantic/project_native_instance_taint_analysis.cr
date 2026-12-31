@@ -177,7 +177,7 @@ module AdamasV2
         when .field_read?, .field_write?
           field = operation.field
           unless operation.receiver_id == 0 && field &&
-                 (operation.kind.field_read? || (operation.left_id && operation.left_id != 0 && field.value_type.kind.int32?))
+                 (operation.kind.field_read? || (operation.left_id && operation.left_id != 0 && field.value_type.scalar?))
             return ProjectNativeInstanceTaintGap::UncoveredOperation
           end
           witness = ProjectNativeInstanceFieldWitness.new(receiver_origin, field.declaration, operation.source)

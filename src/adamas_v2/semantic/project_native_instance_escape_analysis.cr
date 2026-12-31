@@ -265,7 +265,7 @@ module AdamasV2
           # Constructors bind self, a formal or an earlier fresh local.
           # Subsequent setters write only into fresh locals of this body, so
           # no edge can publish a fresh object into caller-owned storage.
-          scalar = field.try(&.value_type.kind.int32?) && (!value || !by_id.has_key?(value))
+          scalar = field.try(&.value_type.scalar?) && (!value || !by_id.has_key?(value))
           zero_fill = field.try(&.value_type.kind.int32_array?) && !value && operation.initializer_scalar.nil?
           reference = if field && field.value_type.kind.reference? && value && initializer
                         if value == receiver
@@ -419,10 +419,10 @@ module AdamasV2
         return ProjectNativeInstanceEscapeUnknown::BudgetExhausted unless cover(operation)
         safe = case operation.kind
                when .field_read?
-                 operation.receiver_id == 0 && operation.field.try(&.value_type.kind.int32?) == true
+                 operation.receiver_id == 0 && operation.field.try(&.value_type.scalar?) == true
                when .field_write?
                  operation.receiver_id == 0 && operation.left_id != nil && operation.left_id != 0 &&
-                   operation.field.try(&.value_type.kind.int32?) == true
+                   operation.field.try(&.value_type.scalar?) == true
                when .field_if?, .field_else?, .field_end?, .int32_arithmetic?,
                     .loop_start?, .loop_condition?, .loop_forever?, .loop_end?, .condition_test?, .jump?, .jump_label?, .constant_int32?, .local_read?
                  true

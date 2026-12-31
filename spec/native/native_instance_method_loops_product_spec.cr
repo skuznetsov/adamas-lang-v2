@@ -111,7 +111,7 @@ describe "ProductCompiler Int32 methods with loops" do
       {"while left > 0", "while (left > 0) == true", unsupported},
       {step + "    end\n", step + "    end\n    sum\n", unassigned},
       {step + "    end\n", step + "    end\n    if count > 5\n      last = 1\n    end\n    last\n", unassigned},
-      {"      @n = @n &- 3\n", "      @n = @n &- 3\n      @pair\n", "an Int32 method uses only its locals and Int32 fields of its receiver"},
+      {"      @n = @n &- 3\n", "      @n = @n &- 3\n      @pair\n", "an Int32 method uses only its locals and the Int32 and Bool fields of its receiver"},
     }.each do |before, after, message|
       source.scan(before).size.should eq(1), before
       LoopMatrix.with_project(source.sub(before, after)) do |scratch, project|

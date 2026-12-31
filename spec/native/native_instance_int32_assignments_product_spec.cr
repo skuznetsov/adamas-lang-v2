@@ -193,7 +193,7 @@ describe "ProductCompiler assignments and conditional values in Int32 methods" d
       {"x = x\n    x", useless, false},
       {"@n = ((@n))\n    x", useless, false},
       {"x ? 1 : 2", "a condition in an Int32 method joins comparisons of two Int32 values", true},
-      {"@m += 1", "an Int32 method uses only its locals and Int32 fields of its receiver", false},
+      {"@m += 1", "an Int32 method uses only its locals and the Int32 and Bool fields of its receiver", false},
     }.each do |body, message, accepted|
       AssignMatrix.with_project(pick_class(body)) do |_, project|
         AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)[:success].should eq(accepted), body
