@@ -1,6 +1,7 @@
 require "../support/native_instance_build_matrix"
 
 private alias ValueMatrix = AdamasV2::SpecSupport::NativeInstanceBuildMatrix
+private alias ValueArcProduct = AdamasV2::SpecSupport::ArcProduct
 private VALUE_SOURCE = File.read(File.join(__DIR__, "fixtures", "instance-linked-values", "main.cr"))
 private VALUE_OUTPUT = "68\n100\n6\n2\n-16\n8\n20\n"
 
@@ -43,6 +44,27 @@ describe "native calls without writes at the end of a chain" do
   it "accept empty parentheses" do
     source = value_source("def half : ::Int32\n  @value // 2\nend", "own.link().item().half()\n    own.item.half()")
     ValueMatrix.check(source, "4\n")
+  end
+
+  it "leave no object in memory once the optimizer knows the field" do
+    counts = [] of Tuple(Int32, Int32)
+    {"own.item.value", "own.item.negated", "own.item.from(x)", "own.item.scaled(x)\n    own.item.wrap(2)"}.each do |call|
+      ValueMatrix.with_project(value_source("", call)) do |scratch, project|
+        {"scanned-instance-v1"     => AdamasV2::NativeInstanceOptimizationMode::Direct,
+         "virtual-graph-locals-v1" => AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields}.each do |profile, optimization|
+          methods = ""
+          read = ->(ir : String) do
+            methods = ir.split("\ndefine internal ").skip(1).select(&.includes?("@instance_method_")).join
+            ir
+          end
+          manifest = ValueArcProduct.arc_manifest(scratch, "bdwgc-8.2.12-#{profile}")
+          ValueArcProduct.arc_compile(project, File.join(scratch, profile), manifest, "debug", optimization, transform: read, collector: true)
+          counts << {methods.scan("@GC_malloc(").size, methods.scan(/ call (?:i32|ptr) @instance_method_/).size}
+        end
+      end
+    end
+    # The main program creates two objects itself and calls `use`.
+    counts.should eq([{4, 3}, {2, 1}, {4, 3}, {2, 1}, {4, 3}, {2, 1}, {4, 5}, {2, 1}])
   end
 
   it "refuse a method that does anything else" do

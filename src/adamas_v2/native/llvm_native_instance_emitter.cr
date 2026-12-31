@@ -429,7 +429,7 @@ module AdamasV2
               pointers = unless virtual_allocation?(ir, forwarded.receiver_id)
                 allocated_pointers[forwarded.receiver_id]? || raise NativeInstanceEmissionError.new("MissingReceiver", "forwarded call receiver is not allocated")
               end
-              argument = scalar_argument(ir, values, call.argument_at(0), "%argument_#{result_id}", method_index)
+              argument = scalar_argument(ir, values, call.argument_at(0), "%argument_#{result_id}", method_index) if call.argument_count > 0
               values[result_id] = emit_forwarded_leaf(forwarded, sites[forwarded.receiver_id], pointers, values, argument, method_index, operation, forwarded_writes, forwarded_merges)
             else
               if virtual_allocation?(ir, operation.receiver_id.not_nil!)
@@ -663,7 +663,7 @@ module AdamasV2
       planned : ProjectNativeInstancePlannedClass,
       field_pointers : Hash(ProjectNativeInstanceField, String)?,
       caller_values : Hash(Int32, String),
-      argument : String,
+      argument : String?,
       method_index : Int32,
       call_operation : ProjectNativeInstanceIROperation,
       writes : Hash(Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation), String),
@@ -671,7 +671,8 @@ module AdamasV2
     ) : String
       # The constructor input and the scalar leaf's argument belong to
       # different SSA scopes, even though both formals have ID 1.
-      values = {1 => argument} of Int32 => String
+      values = {} of Int32 => String
+      values[1] = argument if argument
       branches = [] of NativeFieldBranch
       call_id = call_operation.result_id.not_nil!
       forward_prefix = call_id == 3 ? "forward" : "forward_call_#{call_id}"
@@ -716,7 +717,9 @@ module AdamasV2
             emit_field_store(planned, field, field_pointers[field], stored)
           end
           writes[{call_operation, op}] = stored
-        when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
+        when .constant_int32?
+          values[op.result_id.not_nil!] = op.literal.not_nil!.to_s
+        when .int32_arithmetic?
           id = op.result_id.not_nil!
           result = "%#{forward_prefix}_#{id}"
           emit_arithmetic(forwarded.leaf, op.kind, op.core_binding, value(values, op.left_id), value(values, op.right_id), result, method_index)

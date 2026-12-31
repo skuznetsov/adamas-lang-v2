@@ -1362,8 +1362,9 @@ module AdamasV2
         return if target.reference_tail || leaf.reference_tail || target.allocation || leaf.allocation
         return unless target.method.same?(leaf.method) && target.inventory.same?(leaf.inventory)
         # One pass cannot follow the fields through a loop, and it knows no
-        # array elements.
-        return if target.int32_body? || leaf.int32_body?
+        # array elements. A straight computation from one field read has
+        # neither.
+        return if (target.int32_body? || leaf.int32_body?) && !(target.projected_scalar_read && leaf.projected_scalar_read)
         operations = leaf.operations
         nested = target.operations
         return unless operations.size == nested.size
@@ -1418,7 +1419,7 @@ module AdamasV2
             else
               sources[op] = @current[field]
             end
-          when .checked_add_int32?, .wrapping_add_int32?, .wrapping_subtract_int32?
+          when .int32_arithmetic?, .constant_int32?
             # The emitter replays arithmetic, including unused checked results.
           when .return_value?
             return unless index == operations.size - 1

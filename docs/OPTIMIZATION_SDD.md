@@ -404,8 +404,8 @@ right-hand side. A read of a different field keeps its own definition.
 For example, given `fresh = ::Counter.new(value)` followed by
 `fresh.bump(3)`, the leaf `@value &- delta` can use `value &- 3` in
 the caller. The [emitter](../src/adamas_v2/native/llvm_native_instance_emitter.cr)
-uses the same authenticated checked addition or wrapping addition or
-subtraction as the leaf. With `ForwardLocalFields` it retains the heap
+uses the same authenticated Int32 operations as the leaf. With
+`ForwardLocalFields` it retains the heap
 request, null trap, volatile root, class header and every field store
 in their original order. A call to `bump` on a returned object still
 loads its field. There is no general inliner, shared IR edit or change
@@ -1219,6 +1219,13 @@ result to the next getter and the final pointer to the scalar leaf.
 Source validation checks path length and each target, literal, receiver
 and source handle. Every getter must read a strong field directly,
 and the leaf must perform a checked scalar read.
+
+The leaf can compute its result from that read with
+[any Int32 operator and constants](../spec/native/native_instance_linked_values_product_spec.cr),
+and it can lack the parameter. Forwarding repeats the whole computation in
+the caller on the stored value, including a division that traps. Other
+methods of the general Int32 lane stay calls, because they can loop or
+write.
 
 Under `ScalarReplaceLocalFields`, replay the [ordered effects](MEMORY_SDD.md#local-field-forwarding-proof)
 against the most recent store to that holder and field, starting at
