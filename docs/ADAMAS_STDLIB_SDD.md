@@ -12,6 +12,46 @@ Apply the
 [language rules](ADAMAS_LANGUAGE_DESIGN_SDD.md) and
 [hybrid memory model](MEMORY_SDD.md) to both borrowed and owned forms.
 
+## Resuming a stream after break
+
+**Step 93 · 2026-12-31.** Bind the result if another loop needs the
+unread part of a nonblocking stream. This worker skips a CSV header
+and counts the remaining rows, including rows already in the buffer.
+
+```crystal
+async def count_data(feed : BorrowedInt32) : Int32 fails CsvError no alloc
+  buffer = StaticArray(UInt8, 1024).uninitialized
+  rows = 0
+  pos = try await feed.each_csv_row(buffer) do |header|
+    break
+  end
+  try await feed.each_csv_row(buffer, pos) do |row|
+    rows += 1
+  end
+  rows
+end
+```
+
+The optional final argument is accepted by `each_line(buffer, pos)`,
+`each_record(buffer, separator, pos)` and `each_csv_row(buffer, pos)`.
+A position is at the next **record** boundary, even if a CSV row was
+only partially inspected. The next loop can choose different framing.
+At EOF, resuming yields nothing. Without an assignment, early exit
+still discards read-ahead.
+
+A `RecordPosition` is an opaque, single-use local. Its two frame words
+identify the next byte and the initialized extent in the existing
+buffer. No suffix copy, seek or heap allocation occurs when saving.
+`buffer.slice` stays empty between loops. A resumed loop may bind a new
+position to a fresh name. See the [mixed-framing example](../spec/native/fixtures/hosted_scheduler/record_position.adm).
+
+Keep the same task, descriptor and fixed buffer. The compiler rejects
+copying, returning or capturing a position, reusing it inside a nested
+loop, or resuming after another read on the descriptor or a write into
+the buffer. This check is conservative across branches. Suspension and
+pool relocation are allowed. A pointer or numeric file offset cannot be
+substituted for a position.
+
 ## Streaming CSV
 
 **Step 92 · 2026-12-31.** Use `each_csv_row` when delimiters or newlines
@@ -98,10 +138,11 @@ The block borrows a read-only `Slice(UInt8)` until it exits. It can
 suspend, parse fields in place or call a synchronous helper. The
 compiler rejects escaping the view, accessing the reserved buffer or
 reading from the same descriptor inside the block. `next` continues
-with the next record. The loop owns read-ahead. A `break` discards
-any prefetched suffix, so use [limited reads](ADAMAS_SCHEDULER_SDD.md#reading-a-block)
-when a subsequent reader needs an exact stream position. The buffer's
-initialized length is zero after the loop.
+with the next record. [Save a position](#resuming-a-stream-after-break)
+to keep read-ahead after a `break`. Without a binding the loop discards
+any prefetched suffix. Use [limited reads](ADAMAS_SCHEDULER_SDD.md#reading-a-block)
+if another reader needs the underlying descriptor at an exact byte.
+The visible initialized length is zero after the loop.
 
 - `RecordError::TooLong(limit)` stops the worker when a payload exceeds
   capacity. A payload exactly at the limit may still end with CRLF.

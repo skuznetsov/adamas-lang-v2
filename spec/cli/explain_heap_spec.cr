@@ -414,6 +414,15 @@ describe "adamas explain heap limits" do
         sites.each { |site| site["error_type"].as_s.should eq(error) }
       end
 
+      File.write(main, File.read(File.join(__DIR__, "../native/fixtures/hosted_scheduler/record_position.adm")))
+      proof, _ = invoke.call(scratch, %w(--check main.adm --require-no-alloc --max-heap-bytes 0 --json), 0)
+      report = JSON.parse(proof)["report"]
+      %w(source ir object).each { |key| report["no_alloc"][key].as_bool.should be_true }
+      report["memory"]["heap_peak_bytes"].as_i.should eq(0)
+      positions = report["awaits"].as_a.select { |site| site["success_type"].as_s == "RecordPosition" }
+      positions.map(&.["callee"].as_s).sort.should eq(%w(each_csv_row each_csv_row each_line each_record))
+      positions.each { |site| site["success_words"].as_i.should eq(2) }
+
       ["not-a-number", "9223372036854775808"].each do |value|
         usage_json, err = invoke.call(scratch, [
           "--check", "main.adm", "--max-heap-bytes", value, "--json",

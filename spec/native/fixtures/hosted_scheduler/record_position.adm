@@ -1,0 +1,44 @@
+# One stream can switch framing at known record boundaries.
+async def read_packet(feed : BorrowedInt32) : Int32 fails (RecordError | CsvError) no alloc
+  buffer = StaticArray(UInt8, 16).uninitialized
+  result = 0
+  header_end = try await feed.each_line(buffer) do |line|
+    result = line.size + 1
+    break
+  end
+  sleep_ms(1)
+  result += buffer.slice.size * 1000000
+  meta_end = try await feed.each_record(buffer, 0_u8, header_end) do |metadata|
+    result = result * 10 + metadata.size + 1
+    break
+  end
+  first_end = try await feed.each_csv_row(buffer, meta_end) do |row|
+    row.each do |field|
+      result = result * 10 + field.size + 1
+    end
+    break
+  end
+  finished = try await feed.each_csv_row(buffer, first_end) do |row|
+    row.each do |field|
+      result = result * 10 + field.size + 1
+    end
+  end
+  try await feed.each_line(buffer, finished) do |extra|
+    return 999
+  end
+  result
+end
+
+fun record_position(feed : BorrowedInt32) : Int32 no alloc
+  scope do
+    match await read_packet(feed)
+    when ok(n) then n
+    when RecordError::Failed(code, got) then 0 - 1000 - code * 10 - got
+    when CsvError::Failed(code, got) then 0 - 2000 - code * 10 - got
+    when CsvError::Unclosed(i) then 0 - 3000 - i
+    when CsvError::Invalid(i) then 0 - 4000 - i
+    when CsvError::TooLong(limit) then 0 - limit
+    else -1
+    end
+  end
+end

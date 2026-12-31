@@ -295,6 +295,19 @@ project=spec/native/fixtures/hosted_scheduler
 ./adamas explain --check record_stream.adm --project-root "$project" --mode release --require-no-alloc --max-heap-bytes 0
 ```
 
+To skip a header without losing prefetched lines, save the
+[position](docs/ADAMAS_STDLIB_SDD.md#resuming-a-stream-after-break).
+Pass it once to the next loop on the same descriptor and buffer.
+
+```crystal
+pos = try await feed.each_line(buffer) do |header|
+  break
+end
+try await feed.each_line(buffer, pos) do |line|
+  count += 1
+end
+```
+
 ### Read quoted CSV fields
 
 A worker with `fails CsvError` can process one validated row at a time.

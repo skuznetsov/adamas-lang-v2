@@ -35,6 +35,7 @@ module AdamasV2
       property? typed_result = false
       property result_type = Kind::Int
       property read_buffer : String?
+      property record_position : RecordPosition?
       property record_loop : NamedTuple(source: Int32, scopes: Int32)?
       property? uses_owned_buffer = false
       property owned : OwnedRegion?
@@ -660,10 +661,12 @@ module AdamasV2
         emit("ad_buffer_release(r, t);")
         return
       end
-      if node.kind.try_propagation? && parts.first.kind.call_with_block?
-        header, block = children(parts.first)
+      candidate = node.kind.assign? ? parts.last : node
+      if candidate.kind.try_propagation? && children(candidate).first.kind.call_with_block?
+        header, block = children(children(candidate).first)
         if record = awaited_record_call(header)
-          return iterate_records(header, record, block, tail)
+          target = parts.first if node.kind.assign?
+          return iterate_records(header, record, block, tail, target)
         end
       end
       if node.kind.call_with_block?

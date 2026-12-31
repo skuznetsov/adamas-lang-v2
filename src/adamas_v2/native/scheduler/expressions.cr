@@ -9,6 +9,7 @@ module AdamasV2
       end
       reject(node, "a task-local read buffer cannot be copied or captured") if binding.kind == Kind::ReadBuffer
       reject(node, "a byte slice cannot escape or be copied as a value") if binding.kind == Kind::ByteSlice
+      reject(node, "a record position cannot escape, be copied or captured") if binding.kind == Kind::RecordPosition
       reject(node, "a CSV row cursor cannot escape or be copied, use row.each") if binding.kind == Kind::CsvRow
       slot = binding.slot if binding.kind.descriptor?
       if slot && @frame.moved.includes?(slot)
@@ -370,6 +371,7 @@ module AdamasV2
     end
 
     private def descriptor_access(node : SyntaxNode, slot : Int32, write : Bool) : Nil
+      @frame.record_position = nil if !write && slot == @frame.record_position.try(&.source)
       reject(node, "cannot read the descriptor inside its record loop") if !write && slot == @frame.record_loop.try(&.[:source])
       reject(node, "a moved descriptor cannot be used again") if @frame.moved.includes?(slot)
       @frame.used << slot

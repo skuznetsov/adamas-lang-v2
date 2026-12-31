@@ -33,9 +33,10 @@ module AdamasV2
     ReadBuffer = SchedulerValueType.new("<read buffer>", 0) # Task metadata and pool storage only.
     # Only the borrow-specific lowering can construct this type. Keeping it
     # out of @types prevents general aggregate, union and message layouts.
-    ByteSlice = SchedulerValueType.new("Slice(UInt8)", 2)
-    CsvRow    = SchedulerValueType.new("<CSV row cursor>", 2)
-    Unit      = SchedulerValueType.new("Unit")
+    ByteSlice      = SchedulerValueType.new("Slice(UInt8)", 2)
+    RecordPosition = SchedulerValueType.new("RecordPosition", 2)
+    CsvRow         = SchedulerValueType.new("<CSV row cursor>", 2)
+    Unit           = SchedulerValueType.new("Unit")
 
     # Ordinals and payload positions must agree with ad_exact_result.
     ExactReadError = SchedulerValueType.new("ExactReadError", 3, variants: {

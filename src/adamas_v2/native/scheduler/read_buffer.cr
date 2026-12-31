@@ -72,6 +72,7 @@ module AdamasV2
       # The bound can suspend or transfer the receiver descriptor. Record the
       # read only after both operands have been lowered.
       descriptor_access(receiver, object.descriptor_slot.not_nil!, false)
+      @frame.record_position = nil
       @has_read = true
       if exact
         @has_exact_read = true

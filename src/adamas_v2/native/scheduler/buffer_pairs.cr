@@ -57,6 +57,7 @@ module AdamasV2
         unless @types[type_key(node, Kind::BufferError.name)]? == Kind::BufferError
           reject(node, "#{operation} requires the built-in BufferError")
         end
+        @frame.record_position = nil
         outcome = outcome_type(Kind::BufferError)
       end
       @has_buffer_pairs = true

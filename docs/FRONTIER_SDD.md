@@ -20,6 +20,26 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Resuming after a record boundary
+
+**Step 93 · 2026-12-31.** At `c57ce815`, a record loop zeroes its
+initialized length on exit. A descriptor may already have advanced
+past later records. A seek offset alone cannot resume a pipe or socket.
+Bind the result of a loop to an optional single-use position and pass
+it as the final argument of the next loop. Retain the unread offset
+and initialized extent in the frame. Keep the bytes in the same buffer.
+
+The [packet probe](../spec/native/fixtures/hosted_scheduler/record_position.c)
+covers a single prefetched packet, quoted fields across refills, an
+exhausted position and a read fault after resume. Replay forbids an
+input event after EOF. The [loan checks](../spec/native/adamas_scheduler_position_spec.cr)
+move the pool while a position is live and reject copying, capturing,
+nested replay and stale use after a competing read or buffer overwrite.
+Refresh both checks when changing buffer writers or control flow.
+The compiler invalidates across branches conservatively. No extra
+scheduler field, seek, new I/O operation or runtime ticket is required.
+See the [API](ADAMAS_STDLIB_SDD.md#resuming-a-stream-after-break).
+
 ## Streaming CSV
 
 **Step 92 · 2026-12-31.** At `5f7410c2` a newline inside quotes
