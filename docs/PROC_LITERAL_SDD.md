@@ -2,6 +2,13 @@
 
 **Status:** Zero-or-more typed formals, single-expression transport, ordered bodies, brace call blocks, do/end bodies, bounded nested-Proc/callback composition, prefix If/Unless composition, the recorded common Proc-owner routes, and the measured Proc-body `self` value-read forms are verified only within their parser and source-validation scopes. Current aggregate capture status is in [BOOTSTRAP_SDD.md](BOOTSTRAP_SDD.md#current-parser-capture-2026-10-26); nothing here establishes S1/bootstrap completion.
 
+**Experimental Adamas extension.** A single bare name in `->(v) { v }`
+owns an exact `ProcLiteralParameter` span with no type child. The parser
+and validators require the `.adm` profile for this shape. The typed Proc
+grammar below still applies to Crystal. The [G4c local matcher](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4c-contextual-callbacks)
+checks the parameter, captures and lifetime only in direct generic calls.
+Parsing a Proc elsewhere grants no type or execution authority.
+
 The historical single-expression transport is tied to HEAD `0113bf4c349ad919824adbec0938030d1280873a` and the selected records in [proc-literal-syntax.json](../.landmark/evidence/proc-literal-syntax.json). Ordered-body and brace-call-block evidence came from separate manifest-bound snapshots based on `7876c9dd8ea64097eaba70abc6de279cd3f238b7` and `597ce1ac382af8a66d09d5b5ab7a9d5f2044e016`; those snapshots do not refresh the transport claim.
 
 ## Syntax and body

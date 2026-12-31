@@ -112,7 +112,13 @@ module AdamasV2
       missing = [] of ProjectHirNodeHandle
       arguments.each_with_index do |argument, i|
         key = actual_type_keys[i]
-        if local_types && ProjectHirContextualLiteral.literal?(sources.resolve(argument))
+        if restrictions[i].callback_result || sources.resolve(argument).kind.proc_literal?
+          # Never accept a caller-supplied type in place of checking the
+          # exact body, captures and invocation of a contextual callback.
+          unless local_types && restrictions[i].callback_result && !key && sources.resolve(argument).kind.proc_literal?
+            return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm, [argument.source_ref])
+          end
+        elsif local_types && ProjectHirContextualLiteral.literal?(sources.resolve(argument))
           literal = ProjectHirContextualLiteral.capture(argument, sources, local_types)
           # A supplied fact cannot invent an anchor for [] or fix a numeric
           # default before the candidate's independent witnesses arrive.

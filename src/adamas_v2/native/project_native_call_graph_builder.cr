@@ -39,6 +39,89 @@ module AdamasV2
 
   alias ProjectNativeCallGraphDemandKey = Tuple(SourceUnitKey, NodeRef, Array(ScalarValueType))
 
+  # Refusal-only. A richer HIR explanation cannot select a graph,
+  # provide scalar bindings or authorize publication.
+  private struct ProjectNativeGenericDiagnostic
+    def initialize(
+      @origins : ProjectSourceOrigins, @bridge : ProjectHirNativeSourceBridge, @index : ProjectCallableIndex,
+      @candidate_catalog : ProjectCallableCandidateCatalog, @macro_call_admission : ProjectNativeMacroCallAdmission?,
+    )
+    end
+
+    # A callback restriction lies outside scalar graph selection. Limit
+    # this diagnostic to one definition and a single direct consuming call.
+    def self.callback(origins : ProjectSourceOrigins, budget : ProjectNominalIndexBudget, admission : ProjectNativeMacroCallAdmission) : NativeDiagnostic?
+      origin = origins.root_origin
+      tree = origin.tree
+      root = tree.resolve(tree.root)
+      return nil unless root.kind.expressions? && root.children.size == 2 && origins.origins.size == 1
+      definition = tree.resolve(root.children.first)
+      call = tree.resolve(root.children.last)
+      return nil unless definition.kind.method_def? && call.kind.call? && call.call_form.try(&.parenthesized_direct?) &&
+                        call.children.any? { |ref| tree.resolve(ref).kind.proc_literal? }
+      bridge = ProjectHirNativeSourceBridge.capture(origins, budget)
+      return nil unless bridge.is_a?(ProjectHirNativeSourceBridge)
+      index = ProjectCallableIndex.from_snapshot(bridge.hir_snapshot)
+      new(origins, bridge, index, ProjectCallableCandidateCatalog.from_index(index), admission).diagnose(origin, [call.ref])
+    end
+
+    def diagnose(origin : ProjectSourceOrigin, roots : Array(NodeRef)) : NativeDiagnostic?
+      return nil unless roots.size == 1 && origin.tree.language_profile.experimental_adamas?
+      call = origin.tree.resolve(roots.first)
+      return nil unless call.kind.call? && call.call_form.try(&.parenthesized_direct?)
+      admission = @macro_call_admission
+      return nil unless admission && admission.authenticates_project_origins?(@origins)
+      return nil if admission.project_effects_refusal || admission.refusal_for_revision_call(origin.revision, origin.tree, call)
+      site = @index.call_site_for_call(@bridge.to_hir(origin.ref(call.ref)))
+      return nil unless site && site.scope.declaration_scope?
+      query = @candidate_catalog.query(site)
+      return nil unless query.is_a?(ProjectCallableCandidateCatalogProvisional) && query.candidate_templates.size == 1
+      candidate = query.candidate_templates.first
+      return nil unless candidate.event.generic_callable? && !candidate.event.callable_forall_list
+      callback = site.call_children.any? { |child| @index.sources.resolve(child).kind.proc_literal? }
+      match = ProjectHirTypeUnifier.match_local_formals(
+        @index, site, candidate, [] of ProjectHirArgumentTypeFact, @index.sources
+      )
+      case match
+      when ProjectHirFormalNotApplicable
+        return nil unless argument = match.conflicting_argument
+        message = case match.reason
+                  when .literal_annotation_required?
+                    "cannot infer the element type of [] in '#{site.name}'. Add an annotation such as [] of Int32."
+                  when .literal_out_of_range?
+                    "integer literal outside #{match.literal_target} range in '#{site.name}'"
+                  when .literal_type_mismatch?
+                    "literal does not match #{match.literal_target} in '#{site.name}'"
+                  when .callback_parameter_mismatch?, .repeated_type_variable_mismatch?
+                    match.explanation.try(&.message) if callback
+                  when .callback_annotation_required?
+                    "cannot infer callback input in '#{site.name}'. Annotate its parameter."
+                  when .callback_operand_mismatch?
+                    "callback operation in '#{site.name}' requires Int32 operands"
+                  when .callback_use_mismatch?
+                    "'#{site.name}' must invoke each callback exactly once in a direct .call chain"
+                  when .callback_capture_unsafe?
+                    "callback in '#{site.name}' requires a live scalar capture"
+                  when .arity_mismatch?
+                    "expected a unary callback in '#{site.name}'" if callback
+                  end
+        NativeDiagnostic.new(NativeDiagnosticCode::InvalidType, message, @index.sources.resolve(argument).span) if message
+      when ProjectHirFormalApplicable
+        if proof = match.callback_evidence.first?
+          return NativeDiagnostic.new(NativeDiagnosticCode::UnsupportedSyntax,
+            "'#{site.name}' inferred callback #{proof.input_type} -> #{proof.output_type}. Native generic callbacks are unsupported.",
+            @index.sources.resolve(proof.source).span)
+        end
+        if binding = match.type_bindings.find { |entry| !ProjectHirTypeKey.supported?(entry.argument) }
+          NativeDiagnostic.new(NativeDiagnosticCode::UnsupportedSyntax,
+            "'#{site.name}' inferred #{binding.argument}. Native scalar generics support only Int32 and Bool.", site.call_span)
+        end
+      end
+    rescue ArgumentError | IndexError
+      nil
+    end
+  end
+
   # Selects only a source-shaped graph profile before lowering. Once selected,
   # every lowering, selection, reconciliation, and publication failure is
   # terminal; there is deliberately no legacy retry in this builder.
@@ -103,6 +186,9 @@ module AdamasV2
             return ProjectNativeCallGraphRefused.new(
               NativeDiagnostic.unresolved_implicit_call(name, call.span, suggest_parentheses: true)
             )
+          end
+          if detail = ProjectNativeGenericDiagnostic.callback(origins, source_budget, macro_call_admission)
+            return ProjectNativeCallGraphRefused.new(detail)
           end
         end
         return ProjectNativeCallGraphNotSelected.new
@@ -191,7 +277,8 @@ module AdamasV2
       unless main
         if diagnostic = root_result.diagnostic
           if diagnostic.code.invalid_type? || diagnostic.code.unsupported_syntax?
-            if detail = literal_diagnostic(main_origin, root_refs)
+            generic = ProjectNativeGenericDiagnostic.new(@origins, @bridge, @index, @candidate_catalog, @macro_call_admission)
+            if detail = generic.diagnose(main_origin, root_refs)
               return ProjectNativeCallGraphRefused.new(detail)
             end
           end
@@ -252,46 +339,6 @@ module AdamasV2
         "selected graph was refused: #{message}",
         @origins.root_origin.tree.resolve(@origins.root_origin.tree.root).span,
       ))
-    end
-
-    # A more specific refusal for a single direct literal call. This runs
-    # only after scalar lowering fails and cannot admit a target or artifact.
-    private def literal_diagnostic(origin : ProjectSourceOrigin, roots : Array(NodeRef)) : NativeDiagnostic?
-      return nil unless roots.size == 1 && origin.tree.language_profile.experimental_adamas?
-      call = origin.tree.resolve(roots.first)
-      return nil unless call.kind.call? && call.call_form.try(&.parenthesized_direct?)
-      admission = @macro_call_admission
-      return nil unless admission && admission.authenticates_project_origins?(@origins)
-      return nil if admission.project_effects_refusal || admission.refusal_for_revision_call(origin.revision, origin.tree, call)
-      site = @index.call_site_for_call(@bridge.to_hir(origin.ref(call.ref)))
-      return nil unless site && site.scope.declaration_scope?
-      query = @candidate_catalog.query(site)
-      return nil unless query.is_a?(ProjectCallableCandidateCatalogProvisional) && query.candidate_templates.size == 1
-      candidate = query.candidate_templates.first
-      return nil unless candidate.event.generic_callable? && !candidate.event.callable_forall_list
-      match = ProjectHirTypeUnifier.match_local_formals(
-        @index, site, candidate, [] of ProjectHirArgumentTypeFact, @index.sources
-      )
-      case match
-      when ProjectHirFormalNotApplicable
-        return nil unless argument = match.conflicting_argument
-        message = case match.reason
-                  when .literal_annotation_required?
-                    "cannot infer the element type of [] in '#{site.name}'. Add an annotation such as [] of Int32."
-                  when .literal_out_of_range?
-                    "integer literal outside #{match.literal_target} range in '#{site.name}'"
-                  when .literal_type_mismatch?
-                    "literal does not match #{match.literal_target} in '#{site.name}'"
-                  end
-        NativeDiagnostic.new(NativeDiagnosticCode::InvalidType, message, @index.sources.resolve(argument).span) if message
-      when ProjectHirFormalApplicable
-        if binding = match.type_bindings.find { |entry| !ProjectHirTypeKey.supported?(entry.argument) }
-          NativeDiagnostic.new(NativeDiagnosticCode::UnsupportedSyntax,
-            "'#{site.name}' inferred #{binding.argument}. Native scalar generics support only Int32 and Bool.", site.call_span)
-        end
-      end
-    rescue ArgumentError | IndexError
-      nil
     end
 
     private def source_resolver(origin : ProjectSourceOrigin, enclosing_bindings : Array(ProjectCallableScalarType)? = nil) : ProjectNativeCallGraphSourceResolver

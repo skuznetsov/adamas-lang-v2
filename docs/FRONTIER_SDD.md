@@ -20,6 +20,23 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Contextual generic callbacks
+
+**Step 98 · 2026-12-31.** [G4c](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4c-contextual-callbacks)
+checks direct unary callbacks in one captured `.adm` root. At `2c503685`
+a typed Proc could introduce a binder but could not supply the result
+of a generic call. The [local matcher](../spec/semantic/adamas_generic_callback_spec.cr)
+now follows `g.call(f.call(x))` even when the consumer is written first.
+It requires one synchronous invocation of each callback and permits
+captures of live scalar parameters in a direct caller. A type fact for
+a helper call cannot prove that the helper obeys `no alloc`.
+
+The [product checks](../spec/native/adamas_generic_scalar_spec.cr) locate
+an invalid argument or report the inferred signature at a direct call.
+Native execution of generic callbacks remains unsupported. Repeat the
+[G4c checks](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g4c-verification)
+after changes to source ownership, effects, binding order or native selection.
+
 ## Contextual generic literals
 
 **Step 97 · 2026-12-31.** [G4b](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4b-contextual-literals)
@@ -34,10 +51,10 @@ The [product cases](../spec/native/adamas_generic_scalar_spec.cr)
 distinguish the annotation required for `same([], [])` from the
 range error on `300` in `same(300, 1_u8)`. The scalar graph still
 requires checked `Int32` or `Bool` bindings. Composite execution,
-ownership, effects, overload ranking and callbacks require further work.
+ownership, general effects and overload ranking require further work.
 Recheck the [G4b cases](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g4b-verification)
 when changing source ownership, literal decoding, candidate matching,
-macro checks or graph admission. G4c will test callback dependencies.
+macro checks or graph admission.
 
 ## Rigid scalar generic calls
 
@@ -9174,9 +9191,10 @@ defines the language and solver proposal. The
 [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md)
 lists ordered gates and scoped rollback for the design slices. The `.adm`
 result annotation guard, G3 invariant HIR matching,
-[G4a scalar composition](#rigid-scalar-generic-calls) and
-[G4b contextual literals](#contextual-generic-literals) are implemented.
-The next generic inference gate is G4c callback typing.
+[G4a scalar composition](#rigid-scalar-generic-calls),
+[G4b contextual literals](#contextual-generic-literals) and
+[G4c contextual callbacks](#contextual-generic-callbacks) are implemented
+within their stated profiles. The next gate is G4d named constraints.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).
 

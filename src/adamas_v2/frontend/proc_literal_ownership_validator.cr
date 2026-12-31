@@ -405,11 +405,17 @@ module AdamasV2
       names = [] of String
       valid_parameters = refs[1...-1].all? do |ref|
         parameter = resolve_ref(ref)
-        next false unless parameter && parameter.kind.proc_literal_parameter? && parameter.children.size == 1
+        next false unless parameter && parameter.kind.proc_literal_parameter?
 
         name = parameter.name
         next false unless name && !names.includes?(name)
         names << name
+
+        if parameter.children.empty?
+          next @language_profile.experimental_adamas? && refs.size == 3 &&
+            parameter.name_span == parameter.span && local_name_source_owned?(parameter, allow_suffix: false)
+        end
+        next false unless parameter.children.size == 1
 
         restriction = resolve_ref(parameter.children.first)
         next false unless restriction

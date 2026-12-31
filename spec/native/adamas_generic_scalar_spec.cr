@@ -1042,3 +1042,27 @@ describe "G4b direct generic diagnostics" do
     end
   end
 end
+
+describe "G4c direct generic diagnostics" do
+  {
+    "apply(1, ->(v) { v > 0 })"         => {"->(v) { v > 0 }", "Int32 -> Bool", true},
+    "apply(true, ->(v) { v + 1 })"      => {"v", "requires Int32", false},
+    "apply(1_i32, ->(v : UInt8) { v })" => {"v : UInt8", "must equal Int32", false},
+    "apply(300, ->(v : UInt8) { v })"   => {"300", "outside UInt8", false},
+  }.each do |call, test|
+    it "refuses publication with the contextual reason in #{call}" do
+      prefix = "# café\ndef apply(x : type T, fn : T -> type R) -> R; fn.call(x); end\n"
+      with_adamas_composition(prefix + call + "\n") do |product, output, _|
+        adamas_generic_scalar_expect_no_publication(product, output)
+        error = product.native_result.not_nil!.diagnostic.not_nil!
+        fragment, message, unsupported = test
+        error.message.should contain(message)
+        error.code.should eq(unsupported ? AdamasV2::NativeDiagnosticCode::UnsupportedSyntax : AdamasV2::NativeDiagnosticCode::InvalidType)
+        start = prefix.bytesize + call.rpartition(fragment).first.bytesize
+        span = error.range.as(AdamasV2::SourceSpan)
+        span.start_byte.should eq(start)
+        span.end_byte.should eq(start + fragment.bytesize)
+      end
+    end
+  end
+end

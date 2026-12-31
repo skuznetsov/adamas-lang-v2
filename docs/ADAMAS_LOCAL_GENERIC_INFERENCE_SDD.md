@@ -7,7 +7,8 @@ inventory in bare, Array, and callback restrictions. G3 checks invariant
 Array restrictions and closed root-class ancestry in the local HIR matcher.
 G4a checks rigid scalar composition in the selected Adamas root graph.
 G4b checks contextual integer and array literals for one HIR candidate.
-G4c–G5 and generic aggregates remain proposals.
+G4c checks contextual unary callbacks, scalar captures and synchronous use
+in local HIR. G4d, G5 and generic aggregates remain proposals.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
 [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g4-add-bounded-context-and-nominal-constraints).
 
@@ -177,6 +178,11 @@ the HIR result nor this diagnostic supplies container lowering, an
 ownership rule or an allocation proof. Composite signatures remain
 unsupported by the scalar graph, even when unused.
 
+A contradictory array retains its offending element even beside an open
+`[]`. If an expected result lacks a required Array layer, the diagnostic
+records the required depth and expected type. An unsolved leaf has no
+actual type or binding witness to report.
+
 The [regressions](../spec/semantic/adamas_generic_constraints_spec.cr)
 compare 400 ordered pairs against explicit admissible type sets, replay
 late facts in both orders, and attack fabricated facts, stale captures,
@@ -185,11 +191,99 @@ verify exact byte ranges and absence of artifacts on refusal. Repeat
 after changes to source metadata, hooks, literal payloads, binding order,
 primitive authority or macro selection.
 
-### Order after G4b
+## G4c. Contextual callbacks
+
+The experimental `.adm` parser accepts one inferred parameter in
+`->(v) { v > 0 }`. Its parameter node owns the exact name and has no
+type child. The Crystal profile still requires typed parameters.
+[Local HIR](../src/adamas_v2/semantic/project_hir/project_hir_contextual_callback.cr)
+can check this direct argument of an explicit generic function in a single
+captured root. The example illustrates that check.
+
+```crystal
+def apply(x : type T, fn : T -> type R) -> R
+  fn.call(x)
+end
+
+def examine(n : Int32) : Bool no alloc
+  apply(1, ->(v) { v > n })
+end
+```
+
+The input defaults to `Int32`. The comparison reads the caller's scalar
+parameter `n` and yields `Bool`, which fixes `R`. The caller's declared
+result is unnecessary for that deduction. This is a local applicability
+and effects check. Native execution of generic callbacks remains open.
+
+### Evidence and order
+
+1. Authenticate the call, declaration and arguments together. A supplied
+   type for a Proc cannot replace checking its source. Missing ordinary
+   facts keep the candidate pending. Each callback restriction has one
+   bare input formal and one bare output formal. An explicit callback
+   parameter fixes an exact input type. Even when an ordinary `Dog`
+   can pass as an `Animal`, a callback accepting only `Dog` cannot take
+   the place of one required to accept `Animal`.
+2. Drain ready bodies before defaulting upstream literals. Each pass
+   removes a callback or resolves one missing input. A result can feed
+   another input, including when the consumer precedes the producer in
+   the argument list. A chain `A -> B -> A` can start from a numeric
+   argument or an invariant expected result. An unanchored cycle needs
+   an annotation. At most 32 callbacks enter one candidate. Budget
+   exhaustion or an unsupported expression leaves the candidate unknown.
+3. Synthesize from the actual parameter, a checked capture, a G4b literal,
+   a one-element array containing a checked read, or one supported
+   primitive operation. The latter accepts two `Int32` atoms and one of
+   `+`, `-`, `*`, `<`, `>`, `<=`, `>=`, `==`, `!=`. A deferred result literal
+   still needs G4b checking. A bare expected result cannot type its own
+   producer. An invariant result wrapper can constrain a free leaf.
+   In `apply(1, ->(v) { 1_u8 }, 300)` with an additional `other : R`,
+   the independent byte result forces a range error at `300`.
+4. Keep the actual Proc, parameter, body result, input and output types,
+   invocation, capture reads and declarations, and relevant effect sites
+   on this application. Recheck each site even when its type substitution
+   matches another call. No closure layout or runtime reuse follows.
+
+### Lifetime and effects
+
+The callee must have one expression. Walk a direct chain such as
+`g.call(f.call(x))` from the declared result to an ordinary parameter,
+checking declaration-owned formal ordinals at each edge. Every callback
+must appear exactly once as a receiver. A repeated call, a stored or
+returned callback, a bare `f(x)`, a helper or a branch fails this check.
+A declared Array result may wrap the chain in matching singleton arrays.
+This establishes synchronous use within the calling frame.
+
+A callback parameter shadows an outer name. Additional reads must resolve
+to typed primitive parameters of the immediately enclosing root callable.
+The invocation must be its only direct statement. This excludes a prior
+reassignment, an intervening block or Proc, and captures of borrowed or
+owned storage. General liveness, mutation and escaping closures need
+separate rules.
+
+Under an enclosing `no alloc` contract, an array in the callback, an
+ordinary array argument or a result wrapper fails with both the allocation
+site and contract. A type fact for `read()` alone cannot certify its effects.
+An ordinary name must match a typed scalar parameter in the same frame
+and agree with its declaration. Only primitive inputs, direct scalar
+reads and scalar literals qualify on this path. Unsupported calls, nested closures and unproved copy or drop
+effects cannot establish the contract. No allocator, escape or code
+generation fact is exported to a backend.
+
+The [HIR cases](../spec/semantic/adamas_generic_callback_spec.cr) exercise
+both pipeline orders, pending facts, exact equality, cyclic dependencies,
+shadowing, reassignments, repeated calls and effect isolation. For a
+single direct root call following its definition, the
+[native diagnostic](../spec/native/adamas_generic_scalar_spec.cr) can
+distinguish the inferred signature from an invalid argument after macro
+and single-candidate checks. Both paths refuse publication. Recheck these
+cases on changes to Proc ownership, source identity, formal binding,
+primitive operations, effects, macro disposition or native selection.
+
+### Order after G4c
 
 | Step | New evidence required before admission |
 | --- | --- |
-| G4c · callbacks | Distinguish a synthesized result from a circular assumption. Check captures, lifetime, call count and effects including an allocating callback under `no alloc`. |
 | G4d · named constraints | Freeze ordinary resolution at the declaration. Admit only a declared capability with owner-authorized conformance. Exercise a richer concrete overload and a foreign competing implementation. |
 | G5 · private inference | Derive a direct forwarder from its body alone. Adding a caller cannot change an interface. |
 | Generic data and modules | Separate type and constant arguments such as `StaticArray(T, N)`. Check layout, ABI, borrow escape, move, drop, success and error channels per instance. Change an imported field layout with unchanged consumer bytes. |
@@ -290,7 +384,7 @@ currently admitted explicit form.
    declaration inventory preserves ordered formal handles in these positions. Scalar call matching
    and native publication require bare formal parameter restrictions.
    G3 matches the Array restrictions on typed inputs. G4b adds literal
-   context. G4c will address callback typing.
+   context. G4c checks direct unary callback arguments.
 
    Nominal, labelled, defaulted, constrained, and concrete input
    restrictions require their own qualification. Import lookup and
@@ -340,8 +434,8 @@ the existing body checks.
 
 After all input facts arrive, G3 applies invariant equalities in authored
 order, then checks the bare arguments in authored order. A known expected
-type for the bare result checks the solved input binding. Callback typing,
-general type lookup, container body checking and lowering, and a
+type for the bare result checks the solved input binding. General type
+lookup, native callbacks, container body checking and lowering, and a
 command-line `explain` interface need separate admission.
 
 Use canonical nominal identities, constructors and ordered type arguments,

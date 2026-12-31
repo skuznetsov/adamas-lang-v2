@@ -110,8 +110,33 @@ module AdamasV2
           end
         end
         unless colon
-          item = @session.current_item
-          @session.unsupported(item ? item.span : token.span, "Proc parameters require explicit type restrictions")
+          unless @session.language_profile.experimental_adamas?
+            item = @session.current_item
+            @session.unsupported(item ? item.span : token.span, "Proc parameters require explicit type restrictions")
+          end
+          if !parameter_refs.empty?
+            @session.unsupported(token.span, "bare Proc parameters are limited to one unary parameter")
+          end
+          delimiter = same_line_token_after!(
+            token.span.end_byte,
+            "a bare Proc parameter must be the only parameter",
+            ParseIssueCode::ExpectedRightParen
+          )
+          unless horizontal_only?(token.span.end_byte, delimiter.span.start_byte)
+            @session.unsupported(delimiter.span, "bare Proc parameter delimiter layout is outside the single-line slice")
+          end
+          unless delimiter.kind.right_paren?
+            @session.unsupported(delimiter.span, "bare Proc parameters are limited to one unary parameter")
+          end
+
+          parameter_refs << @session.append(
+            SyntaxNodeKind::ProcLiteralParameter,
+            token.span,
+            name: token.value,
+            name_span: token.span
+          )
+          @session.consume_item
+          return {parameter_refs, parameter_names, delimiter}
         end
 
         @session.with_scan_decision(LexScanDecision::TypeSyntax) do
@@ -238,8 +263,9 @@ module AdamasV2
       end
     end
 
-    # Proc bodies may follow omitted, empty, or typed formals after the shared
-    # header separator. The shape validator authenticates the exact gap.
+    # Proc bodies may follow omitted, empty, typed, or one inferred unary
+    # formal after the shared header separator. Shape validation authenticates
+    # the exact gap.
     private def proc_body_opening_after! : ParseToken
       @session.skip_horizontal_and_comments
       loop do

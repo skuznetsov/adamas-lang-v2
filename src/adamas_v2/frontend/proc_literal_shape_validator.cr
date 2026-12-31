@@ -5,8 +5,12 @@ module AdamasV2
     @layout : SyntaxSourceLayout
     @nodes : Array(SyntaxNode)
 
-    def initialize(@revision : SourceRevision, @nodes : Array(SyntaxNode))
-      @layout = SyntaxSourceLayout.new(@revision)
+    def initialize(
+      @revision : SourceRevision,
+      @nodes : Array(SyntaxNode),
+      source_layout : SyntaxSourceLayout? = nil,
+    )
+      @layout = source_layout || SyntaxSourceLayout.new(@revision, @nodes)
     end
 
     def validate!(input : SyntaxNodeShapeInput) : Nil
@@ -41,15 +45,20 @@ module AdamasV2
       end
 
       names = [] of String
+      inferred_parameter = false
       children[1...-1].each do |parameter|
         name = parameter.name
         unless name && parameter_name_valid?(name) && !names.includes?(name)
           raise ArgumentError.new("ProcLiteral parameter names must be unique ordinary identifiers")
         end
         names << name
+        inferred_parameter = true if parameter.children.empty?
       end
       unless names.size == children.size - 2
         raise ArgumentError.new("ProcLiteral parameter names must be unique ordinary identifiers")
+      end
+      if inferred_parameter && (!@layout.experimental_adamas? || children.size != 3)
+        raise ArgumentError.new("inferred ProcLiteralParameter requires one unary parameter in the experimental Adamas profile")
       end
     end
 
@@ -101,15 +110,28 @@ module AdamasV2
     private def validate_parameter!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil
       name = node.name
       name_span = node.name_span
+      if children.empty?
+        unless @layout.experimental_adamas? && empty_parameter_metadata?(node) && name &&
+               parameter_name_valid?(name) && name_span && @layout.span_matches?(name_span, name) &&
+               node.span.start_byte == name_span.start_byte && node.span.end_byte == name_span.end_byte
+          raise ArgumentError.new("inferred ProcLiteralParameter requires one exact ordinary name in the experimental Adamas profile")
+        end
+        return
+      end
+
       restriction = children.first?
-      unless node.value.nil? && node.integer_literal.nil? && node.call_form.nil? && !node.path_is_absolute &&
-             !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
-             node.header_span.nil? && node.block_parameters.empty? && children.size == 1 && restriction &&
+      unless empty_parameter_metadata?(node) && children.size == 1 && restriction &&
              name && parameter_name_valid?(name) && name_span && @layout.span_matches?(name_span, name) &&
              node.span.start_byte == name_span.start_byte && node.span.end_byte == restriction.span.end_byte &&
              valid_proc_parameter_type?(restriction) && valid_parameter_type_gap?(name_span, restriction.span)
         raise ArgumentError.new("ProcLiteralParameter requires one exact ordinary name and recursive type restriction")
       end
+    end
+
+    private def empty_parameter_metadata?(node : SyntaxNode) : Bool
+      node.value.nil? && node.integer_literal.nil? && node.call_form.nil? && !node.path_is_absolute &&
+        !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
+        node.header_span.nil? && node.block_parameters.empty?
     end
 
     private def validate_body!(node : SyntaxNode, children : Array(SyntaxNode)) : Nil

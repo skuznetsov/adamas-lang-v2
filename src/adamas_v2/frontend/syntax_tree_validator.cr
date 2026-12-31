@@ -376,6 +376,7 @@ module AdamasV2
         exception_handler_owner,
         call_block_owner.parameter_names_by_method,
         method_body_brace_call_block_routes,
+        language_profile: @language_profile,
         prefix_loop_source_shape_validator: @prefix_loop_source_shape_validator.not_nil!,
       ).validate!
 

@@ -9,7 +9,9 @@ explicit scalar binders through execution and nested Array and callback
 restrictions through declaration inventory. G3 checks invariant restrictions
 and closed class ancestry on typed HIR inputs. G4a checks scalar
 compositions before concrete specialization. G4b resolves contextual
-literals in the local HIR matcher. The experimental definition
+literals in the local HIR matcher. G4c infers unary callbacks and checks
+synchronous use, scalar captures and local allocation obligations.
+The experimental definition
 result guard reports a separated same-line `or` at the header boundary.
 The Boolean formatter API canonicalizes the two symbolic operator spellings
 in experimental source revisions.
@@ -22,7 +24,7 @@ The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md) separates the target langua
 
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
-| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. | G4c checks callbacks and G4d adds named constraints. G5 adds bounded declaration inference after the explicit contract is exercised. |
+| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. | G4d adds named constraints. G5 adds bounded declaration inference after the explicit contract is exercised. |
 | English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in` and `not in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
@@ -938,17 +940,28 @@ declaration checks and the scalar instance domain intact. Roll back
 literal matching, the result and empty-array syntax and the diagnostic
 consumer together if these checks diverge.
 
-#### G4c and G4d
+#### G4c verification
 
-In G4c add a callback typed from a known input and
-whose result supplies a still-unbound formal. In G4d add a nominal
-`where T is Comparable` witness. Extend the
-[G4b constraints tests](../spec/semantic/adamas_generic_constraints_spec.cr). Require an annotation
-at the unresolved literal, stable ordered bindings for the callback and
-nominal identity for the constraint. Complete the callback and input
-obligations in both orders. Compare the recorded source and type
-dependencies as well as the result. Include an untyped callback cycle and
-a type that provides the method under another contract. With the bounded
+Run the [callback matcher](../spec/semantic/adamas_generic_callback_spec.cr),
+[Proc parser](../spec/frontend/proc_literal_spec.cr),
+[ownership](../spec/frontend/proc_literal_owner_guard_spec.cr) and
+[native refusal](../spec/native/adamas_generic_scalar_spec.cr) suites
+together with the G4b cases. Compare the inferred types, source spans
+and invocation sites for reversed chains. Exercise a missing ordinary
+fact, an unanchored cycle, an explicitly narrower parameter and a repeated
+invocation with equal concrete types. Reuse the same declaration across
+an allocating caller and a `no alloc` caller. Require a fresh decision
+for each site. A successful local check still refuses native publication.
+
+Rollback removes the inferred parameter alternative, callback obligations
+and refusal detail together. Preserve G4b literal checks and G2's typed
+Proc syntax and binder inventory. See the
+[G4c scope](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4c-contextual-callbacks).
+
+#### G4d and later selection checks
+
+Add a nominal `where T is Comparable` witness. Verify nominal identity
+and reject a type that provides the method under another contract. With the bounded
 multi-candidate fixture, reverse two concrete array overloads of `decode`. Require the
 same ambiguity and authored annotation site for `decode([])`, and select
 the `Int32` overload for `decode([] of Int32)`. Test a public

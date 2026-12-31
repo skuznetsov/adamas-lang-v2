@@ -5,7 +5,10 @@ module AdamasV2
     getter formal_position : Int32
     getter array_depth : Int32
 
-    def initialize(@formal_position : Int32, @array_depth : Int32)
+    # A unary callback consumes formal_position and produces callback_result.
+    getter callback_result : Int32?
+
+    def initialize(@formal_position : Int32, @array_depth : Int32, @callback_result : Int32? = nil)
     end
   end
 
@@ -139,7 +142,17 @@ module AdamasV2
       parameter_refs.each do |ref|
         parameter = tree.resolve(ref)
         return nil unless parameter.kind.method_parameter? && parameter.children.size == 1 && parameter.external_parameter_name.nil?
-        restriction = restriction_for(tree, tree.resolve(parameter.children.first), names, local_types)
+        type = tree.resolve(parameter.children.first)
+        if type.kind.proc_type? && local_types
+          inputs = tree.resolve(type.children.first)
+          return nil unless type.children.size == 2 && inputs.kind.proc_type_inputs? && inputs.children.size == 1
+          input = restriction_for(tree, tree.resolve(inputs.children.first), names, nil)
+          output = restriction_for(tree, tree.resolve(type.children.last), names, nil)
+          return nil unless input && output
+          restrictions << ProjectHirFormalRestriction.new(input.formal_position, 0, output.formal_position)
+          next
+        end
+        restriction = restriction_for(tree, type, names, local_types)
         return nil unless restriction
         restrictions << restriction
       end

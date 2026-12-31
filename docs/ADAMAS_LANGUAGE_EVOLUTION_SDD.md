@@ -13,6 +13,8 @@ facts and explains a failed subtype obligation with both authored spans.
 checks explicit scalar generic bodies under rigid formal types.
 [G4b](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4b-contextual-literals)
 checks literal arguments and invariant result context in the local matcher.
+[G4c](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4c-contextual-callbacks)
+checks unary callback chains and their local lifetime and effect obligations.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.
@@ -600,7 +602,11 @@ of its siblings can solve a local call in either argument order. Only
 an invariant declared result can supply a missing equality. Bare result
 context checks assignability after solving the inputs. The native graph
 can distinguish unsupported bindings from a bad literal on a direct call.
-Container lowering and callback semantics require separate evidence.
+G4c allows `->(v) { v > n }` when a direct callback input fixes the type
+of `v`. A capture of `n` requires a live scalar parameter in the caller.
+The local matcher verifies the callee's unique synchronous `.call` and
+checks allocation sites against the caller's `no alloc` marker. Container
+lowering and native callback execution require separate evidence.
 
 Closed-union refinement comes before open `Object` lookup and storage.
 The typed-IR, ownership and representation contracts for containers use

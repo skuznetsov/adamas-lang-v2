@@ -45,7 +45,7 @@ module AdamasV2
       typed_literal_source_index = TypedLiteralSourceIndex.new(revision, nodes)
       @character_literal_validator = CharacterLiteralShapeValidator.new(revision)
       @method_keyword_separator_validator = MethodKeywordSeparatorShapeValidator.new(revision)
-      @proc_literal_validator = ProcLiteralShapeValidator.new(revision, nodes)
+      @proc_literal_validator = ProcLiteralShapeValidator.new(revision, nodes, layout)
       @symbol_literal_validator = SymbolLiteralShapeValidator.new(revision)
       @named_call_argument_validator = NamedCallArgumentShapeValidator.new(revision)
       @named_type_argument_validator = NamedTypeArgumentShapeValidator.new(revision)

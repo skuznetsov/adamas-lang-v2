@@ -1,12 +1,15 @@
 require "../spec_helper"
 require "./syntax_tree_mutation_helpers"
 
-private def proc_owner_guard_parse(source : String) : AdamasV2::ParseResult
+private def proc_owner_guard_parse(
+  source : String,
+  profile : AdamasV2::SourceLanguageProfile = AdamasV2::SourceLanguageProfile::Crystal,
+) : AdamasV2::ParseResult
   revision = AdamasV2::SourceRevision.capture(
     AdamasV2::SourceUnitKey.new("proc-owner-guard", "mem://proc-owner-guard/donor", "root"),
     source.to_slice
   )
-  AdamasV2::Parser.new(revision).parse
+  AdamasV2::Parser.new(revision, language_profile: profile).parse
 end
 
 private def proc_owner_guard_span(revision : AdamasV2::SourceRevision, span : AdamasV2::SourceSpan) : AdamasV2::SourceSpan
@@ -149,6 +152,17 @@ private class ProcOwnerForgedTreeBuilder
 end
 
 describe "Proc-literal source shape and ownership validators" do
+  it "rejects an inferred Proc parameter when sealing under the Crystal profile" do
+    source = "consume(1, ->(x) { x })"
+    result = proc_owner_guard_parse(source, AdamasV2::SourceLanguageProfile::ExperimentalAdamas)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+
+    expect_raises(ArgumentError) do
+      AdamasV2::SyntaxTree.new(tree.revision, tree.arena_id, tree.root, tree.nodes)
+    end
+  end
+
   it "admits a source-authentic typed parameter without whitespace after the colon" do
     parsed = proc_owner_guard_parse("->(value:Int32){value}")
     parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)

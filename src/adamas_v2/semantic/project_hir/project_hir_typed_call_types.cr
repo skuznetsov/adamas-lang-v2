@@ -419,12 +419,19 @@ module AdamasV2
     LiteralAnnotationRequired
     LiteralTypeMismatch
     LiteralOutOfRange
+    CallbackAnnotationRequired
+    CallbackParameterMismatch
+    CallbackCaptureUnsafe
+    CallbackUseMismatch
+    CallbackAllocates
+    CallbackOperandMismatch
   end
 
   enum ProjectHirFormalUnknownReason
     UnsupportedBindingForm
     UnsupportedFormalType
     CandidateVisibilityUnknown
+    UnsupportedCallbackBody
   end
 
   # A candidate/formal decision is tied back to the exact source call and
@@ -442,6 +449,7 @@ module AdamasV2
     getter explanation : ProjectHirFormalFailureExplanation?
     getter result_conflict : ProjectHirResultConflict?
     getter literal_target : ProjectHirTypeKey?
+    getter no_alloc_contract : ProjectHirNodeHandle?
 
     def initialize(
       @call_site : ProjectDeclarationCallSite,
@@ -451,6 +459,7 @@ module AdamasV2
       @explanation : ProjectHirFormalFailureExplanation? = nil,
       @result_conflict : ProjectHirResultConflict? = nil,
       @literal_target : ProjectHirTypeKey? = nil,
+      @no_alloc_contract : ProjectHirNodeHandle? = nil,
     )
     end
   end
@@ -471,7 +480,9 @@ module AdamasV2
       formal_argument_mapping : Array(ProjectHirFormalArgumentMapping),
       @result_type : ProjectHirTypeKey? = nil,
       literal_evidence : Array(ProjectHirLiteralEvidence) = [] of ProjectHirLiteralEvidence,
+      callback_evidence : Array(ProjectHirCallbackEvidence) = [] of ProjectHirCallbackEvidence,
     )
+      @callback_evidence = callback_evidence.dup
       @literal_evidence = literal_evidence.dup
       @type_bindings = type_bindings.dup
       @value_bindings = value_bindings.dup
@@ -488,6 +499,10 @@ module AdamasV2
 
     def formal_argument_mapping : Array(ProjectHirFormalArgumentMapping)
       @formal_argument_mapping.dup
+    end
+
+    def callback_evidence : Array(ProjectHirCallbackEvidence)
+      @callback_evidence.dup
     end
 
     def literal_evidence : Array(ProjectHirLiteralEvidence)

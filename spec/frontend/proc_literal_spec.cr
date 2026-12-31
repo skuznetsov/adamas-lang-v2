@@ -3,10 +3,11 @@ require "../spec_helper"
 private def proc_literal_public_parse(
   source : String,
   budget : AdamasV2::ParseBudget = AdamasV2::ParseBudget.new,
+  profile : AdamasV2::SourceLanguageProfile = AdamasV2::SourceLanguageProfile::Crystal,
 ) : AdamasV2::ParseResult
   unit = AdamasV2::SourceUnitKey.new("proc-literal-public-spec", "mem://proc-literal/public-spec", "root")
   revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
-  AdamasV2::Parser.new(revision, budget).parse
+  AdamasV2::Parser.new(revision, budget, language_profile: profile).parse
 end
 
 private def proc_literal_public_span_text(
@@ -93,6 +94,72 @@ private def proc_literal_public_expect_unsupported(source : String) : AdamasV2::
 end
 
 describe "public Proc-literal parser slice" do
+  it "admits one bare parameter in the Adamas profile and preserves method captures" do
+    source = <<-CRYSTAL
+      def map_one(x: type T, fn: T -> type R) -> R
+        fn.call(x)
+      end
+      def examine(flag : Bool)
+        map_one(1, ->(x) { flag })
+      end
+    CRYSTAL
+    result = proc_literal_public_parse(
+      source,
+      profile: AdamasV2::SourceLanguageProfile::ExperimentalAdamas
+    )
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    literal_text = "->(x) { flag }"
+    literal = proc_literal_public_at(tree, source, literal_text)
+    children = literal.children.map { |ref| tree.resolve(ref) }
+    children.map(&.kind.to_s).should eq(["ProcLiteralArrow", "ProcLiteralParameter", "ProcLiteralBody"])
+    parameter = children[1]
+    parameter.name.should eq("x")
+    parameter.children.should be_empty
+    proc_literal_public_span_text(result, parameter.span).should eq("x")
+    body = children.last
+    body.children.size.should eq(1)
+    captured = tree.resolve(body.children.first)
+    captured.kind.var?.should be_true
+    captured.name.should eq("flag")
+
+    x_source = "def examine\n  map_one(1, ->(x) { x })\nend"
+    x_result = proc_literal_public_parse(
+      x_source,
+      profile: AdamasV2::SourceLanguageProfile::ExperimentalAdamas
+    )
+    x_result.status.should eq(AdamasV2::ParseStatus::Complete), x_result.issue.try(&.message)
+    x_tree = x_result.tree.not_nil!
+    x_literal = proc_literal_public_at(x_tree, x_source, "->(x) { x }")
+    x_parameter, x_body = x_literal.children[1..2].map { |ref| x_tree.resolve(ref) }
+    x_parameter.children.should be_empty
+    x_value = x_tree.resolve(x_body.children.first)
+    x_value.kind.var?.should be_true
+    x_value.name.should eq("x")
+  end
+
+  it "keeps bare Proc parameters unsupported in the Crystal profile" do
+    source = "map_one(1, ->(x) { x })"
+    result = proc_literal_public_expect_unsupported(source)
+    result.issue.not_nil!.message.should eq("Proc parameters require explicit type restrictions")
+  end
+
+  it "rejects multi-parameter inferred Proc signatures in the Adamas profile" do
+    [
+      "consume(1, ->(x, y) { x })",
+      "consume(1, ->(x : Int32, y) { x })",
+    ].each do |source|
+      result = proc_literal_public_parse(
+        source,
+        profile: AdamasV2::SourceLanguageProfile::ExperimentalAdamas
+      )
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+      result.tree.should be_nil
+      result.root.should be_nil
+      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    end
+  end
+
   it "distinguishes Proc result annotations from body forms" do
     [
       {"->(x : Int32) :Int32 { x }", ")"},

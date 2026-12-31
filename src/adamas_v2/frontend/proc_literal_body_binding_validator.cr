@@ -36,9 +36,10 @@ module AdamasV2
       @method_body_brace_parameter_names : Hash(Int32, Set(String)) = {} of Int32 => Set(String),
       @method_body_brace_routes : Array(Bool) = [] of Bool,
       *,
+      @language_profile : SourceLanguageProfile = SourceLanguageProfile::Crystal,
       @prefix_loop_source_shape_validator : PrefixLoopSourceShapeValidator,
     )
-      @layout = SyntaxSourceLayout.new(@revision)
+      @layout = SyntaxSourceLayout.new(@revision, @nodes, language_profile: @language_profile)
       @bindings = {} of String => ProcLiteralBindingState
       @nominal_depth = 0
       @method_depth = 0
@@ -642,8 +643,17 @@ module AdamasV2
         proc_literal.children[1...-1].each do |parameter_ref|
           parameter = node_for(parameter_ref)
           if parameter.kind.proc_literal_parameter?
-            walk_proc_type_syntax(node_for(parameter.children.first), "Proc parameter binding: ")
-            @bindings[parameter.name.not_nil!] = ProcLiteralBindingState::Bound
+            if parameter.children.empty?
+              unless @language_profile.experimental_adamas? && proc_literal.children.size == 3
+                raise ArgumentError.new("inferred Proc parameter binding requires one unary parameter in the experimental Adamas profile")
+              end
+            elsif parameter.children.size == 1
+              walk_proc_type_syntax(node_for(parameter.children.first), "Proc parameter binding: ")
+            else
+              raise ArgumentError.new("Proc parameter binding requires one type restriction or an inferred unary parameter")
+            end
+            name = parameter.name || raise ArgumentError.new("Proc parameter binding requires a source-owned name")
+            @bindings[name] = ProcLiteralBindingState::Bound
           end
         end
         body.children.each { |statement_ref| walk_proc_statement(node_for(statement_ref)) }
