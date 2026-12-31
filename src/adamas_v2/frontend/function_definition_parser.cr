@@ -223,6 +223,7 @@ module AdamasV2
       signature_children << header.failure_restriction.not_nil! if header.failure_restriction
       signature_children << header.no_alloc_restriction.not_nil! if header.no_alloc_restriction
       signature_children << header.no_raise_restriction.not_nil! if header.no_raise_restriction
+      signature_children << header.named_constraint.not_nil! if header.named_constraint
       signature = @session.append(SyntaxNodeKind::MethodSignature, header.signature_span, children: signature_children)
       finish_root_callable(
         open, name, signature, SyntaxNodeKind::MethodBody,

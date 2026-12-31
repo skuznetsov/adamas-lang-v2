@@ -11,6 +11,7 @@ and closed class ancestry on typed HIR inputs. G4a checks scalar
 compositions before concrete specialization. G4b resolves contextual
 literals in the local HIR matcher. G4c infers unary callbacks and checks
 synchronous use, scalar captures and local allocation obligations.
+G4d checks direct nominal conformance and constrained declarations in HIR.
 The experimental definition
 result guard reports a separated same-line `or` at the header boundary.
 The Boolean formatter API canonicalizes the two symbolic operator spellings
@@ -24,7 +25,7 @@ The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md) separates the target langua
 
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
-| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. | G4d adds named constraints. G5 adds bounded declaration inference after the explicit contract is exercised. |
+| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. | G5 adds bounded declaration inference after the explicit contract is exercised. |
 | English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in` and `not in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
@@ -958,20 +959,31 @@ and refusal detail together. Preserve G4b literal checks and G2's typed
 Proc syntax and binder inventory. See the
 [G4c scope](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4c-contextual-callbacks).
 
-#### G4d and later selection checks
+#### G4d verification
 
-Add a nominal `where T is Comparable` witness. Verify nominal identity
-and reject a type that provides the method under another contract. With the bounded
-multi-candidate fixture, reverse two concrete array overloads of `decode`. Require the
-same ambiguity and authored annotation site for `decode([])`, and select
-the `Int32` overload for `decode([] of Int32)`. Test a public
-generic body whose hidden requirement only looks valid for a richer
-concrete type. Give a subtype its own ordinary overload and an override of
-the already selected contract member. Require the declaration-selected
-overload at both instantiations. Where virtual dispatch is admitted, call the
-override through the base-typed receiver. Test type-owner conformance and
-reject a second module trying to supply a foreign conformance for the same
-pair. Run a valid call chain and its late-invalid variant with the
+Run the [parser](../spec/frontend/adamas_named_constraint_spec.cr),
+[member checker](../spec/semantic/adamas_contract_members_spec.cr),
+[constraint matcher](../spec/semantic/adamas_named_constraint_spec.cr)
+and [native boundary](../spec/native/adamas_generic_scalar_spec.cr)
+with the G1–G4c suites. See [the contract](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4d-named-constraints).
+Compare the ordinary overload and abstract member handles for two
+implementing types. Only the concrete member target may change. Reverse
+helper order, drop the ordinary overload, remove all calls, break an
+unused implementation, shadow the contract with an unrelated one,
+reopen the owner and try to supply it from a second module. Keep raw
+coverage partial and reject native publication on both success and error.
+
+Rollback removes the signature clause, local declaration check,
+conformance evidence and native guard together. Keep the G4c proof
+and the scalar matcher's bare signature boundary.
+
+#### Later selection checks
+
+With a bounded multi-candidate fixture, reverse two concrete array
+overloads of `decode`. Require the same ambiguity and authored annotation
+site for `decode([])` and select the `Int32` overload for
+`decode([] of Int32)`. When virtual dispatch is admitted, call the
+override through the base-typed receiver. Run a valid call chain and its late-invalid variant with the
 deterministic checking and recovery limits. The clean and warm invalid
 builds must report the same primary diagnostic at the same authored span.
 Repair the operand and require a matching successful result. Leave structural

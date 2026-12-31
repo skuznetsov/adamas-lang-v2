@@ -177,6 +177,8 @@ module AdamasV2
     NoAllocRestriction
     # Source-owned experimental callable unwind contract. Keep append-only.
     NoRaiseRestriction
+    # A named upper bound on one explicit generic method formal. Keep append-only.
+    NamedConstraint
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

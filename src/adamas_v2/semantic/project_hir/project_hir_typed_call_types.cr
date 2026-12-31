@@ -425,6 +425,33 @@ module AdamasV2
     CallbackUseMismatch
     CallbackAllocates
     CallbackOperandMismatch
+    MissingConformance
+    InvalidContract
+    InvalidImplementation
+    UndeclaredOperation
+    InvalidConstraintBody
+  end
+
+  record ProjectHirConstraintIssue,
+    reason : ProjectHirFormalNotApplicableReason, clause : ProjectHirNodeHandle,
+    source : ProjectHirNodeHandle, message : String, unsupported : Bool = false
+
+  # The selected declaration is frozen before binding. Only a contract
+  # member has a distinct implementation supplied by a concrete owner.
+  record ProjectHirConstraintCall,
+    source : ProjectHirNodeHandle, selected : ProjectHirNodeHandle, implementation : ProjectHirNodeHandle?
+
+  class ProjectHirConstraintEvidence
+    getter clause, contract, owner, position
+
+    def initialize(@clause : ProjectHirNodeHandle, @contract : ProjectHirNodeHandle,
+                   @owner : ProjectHirNodeHandle, @position : Int32,
+                   @calls : Array(ProjectHirConstraintCall))
+    end
+
+    def calls : Array(ProjectHirConstraintCall)
+      @calls.dup
+    end
   end
 
   enum ProjectHirFormalUnknownReason
@@ -432,6 +459,7 @@ module AdamasV2
     UnsupportedFormalType
     CandidateVisibilityUnknown
     UnsupportedCallbackBody
+    UnsupportedConstraint
   end
 
   # A candidate/formal decision is tied back to the exact source call and
@@ -450,6 +478,7 @@ module AdamasV2
     getter result_conflict : ProjectHirResultConflict?
     getter literal_target : ProjectHirTypeKey?
     getter no_alloc_contract : ProjectHirNodeHandle?
+    getter constraint_issue : ProjectHirConstraintIssue?
 
     def initialize(
       @call_site : ProjectDeclarationCallSite,
@@ -460,6 +489,7 @@ module AdamasV2
       @result_conflict : ProjectHirResultConflict? = nil,
       @literal_target : ProjectHirTypeKey? = nil,
       @no_alloc_contract : ProjectHirNodeHandle? = nil,
+      @constraint_issue : ProjectHirConstraintIssue? = nil,
     )
     end
   end
@@ -471,6 +501,7 @@ module AdamasV2
     @value_bindings : Array(ProjectHirValueBinding)
     @formal_argument_mapping : Array(ProjectHirFormalArgumentMapping)
     getter result_type : ProjectHirTypeKey?
+    getter constraint_evidence : ProjectHirConstraintEvidence?
 
     def initialize(
       @call_site : ProjectDeclarationCallSite,
@@ -481,6 +512,7 @@ module AdamasV2
       @result_type : ProjectHirTypeKey? = nil,
       literal_evidence : Array(ProjectHirLiteralEvidence) = [] of ProjectHirLiteralEvidence,
       callback_evidence : Array(ProjectHirCallbackEvidence) = [] of ProjectHirCallbackEvidence,
+      @constraint_evidence : ProjectHirConstraintEvidence? = nil,
     )
       @callback_evidence = callback_evidence.dup
       @literal_evidence = literal_evidence.dup

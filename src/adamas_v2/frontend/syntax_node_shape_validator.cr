@@ -203,6 +203,8 @@ module AdamasV2
                @layout.valid_discard_target_token?(node.span)
           raise ArgumentError.new("DiscardTarget must be a payload-free exact underscore source leaf")
         end
+      when SyntaxNodeKind::NamedConstraint
+        validate_named_constraint!(node, input.children, facts)
       when SyntaxNodeKind::NoAllocRestriction
         AdamasFailureSyntax.validate_no_alloc_shape!(@layout, node, input.children, facts)
       when SyntaxNodeKind::NoRaiseRestriction
@@ -250,6 +252,26 @@ module AdamasV2
              MembershipSyntax.rhs_start(@layout, left.span.end_byte, right.span.end_byte, negated) == right.span.start_byte &&
              MembershipSyntax.constants(right) { |ref| @nodes[ref.index.to_i32] }
         raise ArgumentError.new("Membership requires source-owned operands and the exact relation marker")
+      end
+    end
+
+    private def validate_named_constraint!(node : SyntaxNode, children : Array(SyntaxNode), facts : SyntaxNodeShapeFacts) : Nil
+      unless @layout.experimental_adamas? && facts.no_payload && facts.no_call_metadata &&
+             node.header_span.nil? && node.multi_assignment_layout.nil? && node.block_parameters.empty? &&
+             children.size == 2 && children.all? { |path| CallableTypeFormals.bare_segment(path) { |ref| @nodes[ref.index.to_i32] } }
+        raise ArgumentError.new("NamedConstraint requires two bare type paths in the Adamas profile")
+      end
+
+      formal, contract = children.map(&.span)
+      start = node.span.start_byte
+      relation = @layout.skip_horizontal_only(formal.end_byte, contract.start_byte)
+      unless start + 5 < formal.start_byte && @layout.identifier_token_at?(start, start + 5, "where") &&
+             @layout.skip_horizontal_only(start + 5, formal.start_byte) == formal.start_byte &&
+             relation && relation > formal.end_byte && relation + 2 < contract.start_byte &&
+             @layout.identifier_token_at?(relation, relation + 2, "is") &&
+             @layout.skip_horizontal_only(relation + 2, contract.start_byte) == contract.start_byte &&
+             node.span.end_byte == contract.end_byte
+        raise ArgumentError.new("NamedConstraint requires exact source-owned 'where T is Name' syntax")
       end
     end
 

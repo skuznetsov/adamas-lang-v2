@@ -1,6 +1,8 @@
 require "./project_hir_local_types"
 
 module AdamasV2
+  record ProjectHirNamedBound, clause : ProjectHirNodeHandle, position : Int32
+
   struct ProjectHirFormalRestriction
     getter formal_position : Int32
     getter array_depth : Int32
@@ -15,6 +17,7 @@ module AdamasV2
   # Each admitted positional restriction is a declaration-owned formal,
   # optionally wrapped in unary invariant Arrays in the local Adamas lane.
   class ProjectHirFormalShape
+    getter named_bound : ProjectHirNamedBound?
     getter result_position : Int32?
     getter result_array_depth : Int32
 
@@ -24,6 +27,7 @@ module AdamasV2
       @restrictions : Array(ProjectHirFormalRestriction),
       @result_position : Int32?,
       @result_array_depth : Int32,
+      @named_bound : ProjectHirNamedBound?,
     )
     end
 
@@ -85,6 +89,14 @@ module AdamasV2
       return nil if local_types && !names.all? { |name| local_types.formal_name_available?(name) }
 
       parameters = signature.children
+      if tree.resolve(parameters.last).kind.named_constraint?
+        # Never project away a bound to obtain a scalar signature.
+        return nil unless local_types && !event.callable_forall_list
+        clause = tree.resolve(parameters.pop)
+        name = CallableTypeFormals.bare_name(tree, tree.resolve(clause.children.first))
+        return nil unless name && (position = names.index(name))
+        bound = ProjectHirNamedBound.new(sources.handle(event.source_ref.unit_key, tree, clause.ref), position)
+      end
       result_position : Int32? = nil
       result_array_depth = 0
       if event.callable_forall_list
@@ -108,7 +120,7 @@ module AdamasV2
       variables = names.each_index.map do |position|
         ProjectHirForallTypeVariableKey.new(event.source_ref, position.to_i32)
       end.to_a
-      new(variables, names, restrictions, result_position, result_array_depth)
+      new(variables, names, restrictions, result_position, result_array_depth, bound)
     rescue ArgumentError | IndexError
       nil
     end

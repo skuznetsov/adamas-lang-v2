@@ -15,6 +15,8 @@ checks explicit scalar generic bodies under rigid formal types.
 checks literal arguments and invariant result context in the local matcher.
 [G4c](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4c-contextual-callbacks)
 checks unary callback chains and their local lifetime and effect obligations.
+[G4d](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4d-named-constraints)
+checks named constraints against direct implementing owners in local HIR.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.
@@ -607,6 +609,11 @@ of `v`. A capture of `n` requires a live scalar parameter in the caller.
 The local matcher verifies the callee's unique synchronous `.call` and
 checks allocation sites against the caller's `no alloc` marker. Container
 lowering and native callback execution require separate evidence.
+G4d binds `where T is Comparable` to an abstract root class. A generic
+body can select a declared member and a root predicate on the bound.
+Its concrete owner supplies an exact implementation for the member.
+A more specific ordinary overload cannot change the declaration's
+selection. Native constrained calls remain unsupported.
 
 Closed-union refinement comes before open `Object` lookup and storage.
 The typed-IR, ownership and representation contracts for containers use

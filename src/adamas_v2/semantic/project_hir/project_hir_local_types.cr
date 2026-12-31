@@ -1,4 +1,5 @@
 require "./project_hir_local_type_keys"
+require "./project_hir_contract_members"
 
 module AdamasV2
   # Source-backed local type facts are intentionally narrower than the global
@@ -24,14 +25,81 @@ module AdamasV2
       new(index.sources).tap { |types| types.account_root_calls(index, candidate) }
     end
 
+    # A direct abstract method has no body and cannot introduce a root
+    # declaration. Its signature still needs a separate contract check.
+    # This exception is local to G4d. Global hook coverage stays partial.
+    def self.for_contracts(sources : ProjectHirSourceSnapshot) : self
+      new(sources).tap(&.account_abstract_members)
+    end
+
+    protected def account_abstract_members : Nil
+      unknowns = @nominal.source_declaration_unknowns
+      return if unknowns.empty?
+      @covered = unknowns.all? { |item| direct_abstract_member?(item) }
+      check_other_headers(nil) if @covered
+    end
+
+    private def direct_abstract_member?(item : ProjectNominalSourceDeclarationUnknown) : Bool
+      return false unless item.reason.unsupported_declaration_syntax? && (owner = item.lexical_owner_ref)
+      return false unless owner.unit_key == item.source_ref.unit_key
+      tree = @sources.tree_for(owner.unit_key)
+      node = @sources.resolve(@sources.handle(item.source_ref))
+      declaration = @sources.resolve(@sources.handle(owner))
+      return false unless node.kind.abstract_method_def? && declaration.kind.class_def? && declaration.is_abstract && !declaration.is_struct
+      root = tree.resolve(tree.root)
+      body = tree.resolve(declaration.children.last)
+      (root.ref == declaration.ref || (root.kind.expressions? && root.children.includes?(declaration.ref))) &&
+        body.kind.nominal_body? && body.children.includes?(node.ref)
+    end
+
+    # Only the selected contract can defer its signatures to the declaration
+    # checker for a precise diagnostic. Validate every other exception before
+    # exposing the provisional local type view to a caller.
+    private def check_other_headers(selected : String?) : Nil
+      checker = ProjectHirContractMembers.new(@sources, self)
+      owners = @nominal.source_declaration_unknowns.compact_map(&.lexical_owner_ref).uniq
+      @covered = owners.all? do |ref|
+        owner = @sources.resolve(@sources.handle(ref))
+        tree = @sources.tree_for(ref.unit_key)
+        name = @sources.handle(ref.unit_key, tree, owner.children.first)
+        key = resolve_root_annotation(name)
+        next false unless key.is_a?(ProjectHirSourceRootTypeKey) && declaration_for(key).try(&.source_ref) == ref
+        next true if key.printable_name == selected
+        body = tree.resolve(owner.children.last)
+        names = Set(String).new
+        owner.children.size == 2 && body.children.size.in?(1..ProjectHirContractMembers::MAX_MEMBERS) &&
+          body.children.all? do |child|
+            member = checker.requirement(@sources.handle(ref.unit_key, tree, child))
+            member && names.add?(member.name)
+          end
+      end
+    end
+
+    def owns?(sources : ProjectHirSourceSnapshot) : Bool
+      @sources.same?(sources)
+    end
+
+    def declaration_for(type : ProjectHirSourceRootTypeKey) : ProjectHirNodeHandle?
+      return nil unless valid?(type)
+      slot = @nominal.root_slot_named(type.printable_name).not_nil!
+      @sources.handle(slot.contributions.first.declaration_ref)
+    end
+
     protected def account_root_calls(index : ProjectCallableIndex, candidate : ProjectDeclarationEvent) : Nil
       return if @covered
       return unless index.class == ProjectCallableIndex && index.sources.same?(@sources) &&
                     index.declaration_event(candidate.source_ref).try(&.same?(candidate))
       return unless candidate.generic_callable? && candidate.callable_owner_category.root? && candidate.receiver_category.none? &&
                     candidate.visibility.public? && candidate.callable_forall_list.nil?
+      signature = candidate.signature
+      tree = @sources.tree_for(candidate.source_ref.unit_key)
+      clause = signature && @sources.resolve(signature).children.last?.try { |ref| tree.resolve(ref) }
+      if clause && clause.kind.named_constraint?
+        named = CallableTypeFormals.bare_name(tree, tree.resolve(clause.children.last))
+      end
       unknowns = @nominal.source_declaration_unknowns
       @covered = !unknowns.empty? && unknowns.all? do |unknown|
+        next true if named && direct_abstract_member?(unknown)
         next false unless unknown.reason.unexpanded_hook? && !unknown.lexical_owner_ref &&
                           @nominal.root_namespace?(unknown.lexical_owner_namespace_ref)
         site = index.call_site_for_call(@sources.handle(unknown.source_ref))
@@ -41,6 +109,7 @@ module AdamasV2
           site.source_capture_event_ordinal == unknown.source_capture_event_ordinal &&
           site.project_source_capture_event_ordinal == unknown.project_source_capture_event_ordinal)
       end
+      check_other_headers(named) if @covered && named
     end
 
     # Resolves only a checked single-segment root path or a bounded unary

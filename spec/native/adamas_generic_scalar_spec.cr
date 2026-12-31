@@ -1066,3 +1066,60 @@ describe "G4c direct generic diagnostics" do
     end
   end
 end
+
+describe "G4d named constraints at the native boundary" do
+  source = <<-ADAMAS
+    # café
+    abstract class Comparable
+      abstract def pick(other : self) : self
+    end
+    class Meter < Comparable
+      def pick(other : Meter) : Meter
+        other
+      end
+    end
+    def choose(a : type T, b : T) -> T
+      where T is Comparable
+      a.pick(b)
+    end
+    7_i32
+    ADAMAS
+
+  it "refuses a second module supplying an implementation even beside a scalar entry point" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-foreign-conformance") do |project|
+      root = File.join(project, "main.adm")
+      output = File.join(project, "out")
+      File.write(root, "import \"./addon\"\n" + source)
+      File.write(File.join(project, "addon.adm"), "class Meter < Comparable\n  def pick(other : Meter) : Meter\n    other\n  end\nend\n")
+      result = AdamasV2::ProductCompiler.new(
+        session: adamas_generic_scalar_session(project, true),
+        native_compiler: AdamasV2::NativeSliceCompiler.new(ADAMAS_GENERIC_SCALAR_MANIFEST),
+      ).compile(root_path: root, output_directory: output, target: ADAMAS_GENERIC_SCALAR_TARGET, mode: "debug")
+      result.snapshot.readiness.ready_for_semantic_phase?.should be_true, result.snapshot.diagnostics.first?.try(&.message)
+      result.snapshot.sources.units.size.should eq(2)
+      adamas_generic_scalar_expect_no_publication(result, output)
+      result.native_result.not_nil!.diagnostic.not_nil!.message.should contain("closed root")
+    end
+  end
+
+  {
+    "checked declaration"       => {source, "where T is Comparable", "no native lowering", true},
+    "unused undeclared member"  => {source.sub("a.pick(b)", "a.extra(b)"), "a.extra(b)", "not available", false},
+    "unused invalid owner"      => {source.sub("other : Meter", "other : Bool"), "def pick(other : Bool) : Meter\n    other\n  end", "implementation", false},
+    "missing contract"          => {source.sub("is Comparable", "is Missing"), "Missing", "public root contract", false},
+    "constrained scalar demand" => {source.sub("7_i32", "choose(7_i32, 7_i32)"), "7_i32", "no owner-declared conformance", false},
+  }.each do |label, test|
+    it "refuses publication and locates the #{label}" do
+      input, fragment, message, unsupported = test
+      with_adamas_composition(input) do |product, output, _|
+        adamas_generic_scalar_expect_no_publication(product, output)
+        error = product.native_result.not_nil!.diagnostic.not_nil!
+        error.message.should contain(message)
+        error.code.should eq(unsupported ? AdamasV2::NativeDiagnosticCode::UnsupportedSyntax : AdamasV2::NativeDiagnosticCode::InvalidType)
+        span = error.range.as(AdamasV2::SourceSpan)
+        span.start_byte.should eq(input.byte_index(fragment))
+        span.end_byte.should eq(span.start_byte + fragment.bytesize)
+      end
+    end
+  end
+end

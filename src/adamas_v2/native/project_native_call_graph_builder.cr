@@ -48,6 +48,48 @@ module AdamasV2
     )
     end
 
+    # Never drop a bound when another native profile recognizes the root.
+    # Diagnose invalid declarations even if they have no consumers.
+    def self.named_constraint(origins : ProjectSourceOrigins, budget : ProjectNominalIndexBudget, clause : SourceSpan) : NativeDiagnostic
+      unsupported = NativeDiagnostic.new(NativeDiagnosticCode::UnsupportedSyntax,
+        "named constraints require a closed root contract and have no native lowering", clause)
+      return unsupported unless origins.origin_count == 1
+      bridge = ProjectHirNativeSourceBridge.capture(origins, budget)
+      return unsupported unless bridge.is_a?(ProjectHirNativeSourceBridge)
+      index = ProjectCallableIndex.from_snapshot(bridge.hir_snapshot)
+      index.inventory.events.each do |event|
+        next unless event.generic_callable?
+        check = ProjectHirNamedConstraint.check(index, event)
+        if check.is_a?(ProjectHirConstraintIssue)
+          code = check.unsupported ? NativeDiagnosticCode::UnsupportedSyntax : NativeDiagnosticCode::InvalidType
+          return NativeDiagnostic.new(code, check.message, index.sources.resolve(check.source).span)
+        end
+      end
+      # The closed declaration check accounts for abstract headers locally.
+      # A single direct demand can refine the refusal without granting
+      # aggregate macro admission or changing ordinary candidate selection.
+      origin = origins.root_origin
+      tree = origin.tree
+      root = tree.resolve(tree.root)
+      return unsupported unless root.kind.expressions? && (last = root.children.last?)
+      call = tree.resolve(last)
+      return unsupported unless call.kind.call? && call.call_form.try(&.parenthesized_direct?)
+      site = index.call_site_for_call(bridge.to_hir(origin.ref(last)))
+      return unsupported unless site && site.scope.declaration_scope?
+      query = ProjectCallableCandidateCatalog.from_index(index).query(site)
+      return unsupported unless query.is_a?(ProjectCallableCandidateCatalogProvisional) && query.candidate_templates.size == 1
+      candidate = query.candidate_templates.first
+      return unsupported unless (signature = candidate.signature) && (marker = index.sources.resolve(signature).children.last?) &&
+                                tree.resolve(marker).kind.named_constraint?
+      result = ProjectHirTypeUnifier.match_local_formals(index, site, candidate, [] of ProjectHirArgumentTypeFact, index.sources)
+      if result.is_a?(ProjectHirFormalNotApplicable) && (issue = result.constraint_issue)
+        return NativeDiagnostic.new(NativeDiagnosticCode::InvalidType, issue.message, index.sources.resolve(issue.source).span)
+      end
+      unsupported
+    rescue ArgumentError | IndexError
+      NativeDiagnostic.new(NativeDiagnosticCode::UnsupportedSyntax, "cannot verify named constraint in this source", clause)
+    end
+
     # A callback restriction lies outside scalar graph selection. Limit
     # this diagnostic to one definition and a single direct consuming call.
     def self.callback(origins : ProjectSourceOrigins, budget : ProjectNominalIndexBudget, admission : ProjectNativeMacroCallAdmission) : NativeDiagnostic?

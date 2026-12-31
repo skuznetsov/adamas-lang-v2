@@ -146,7 +146,7 @@ module AdamasV2
       return ProjectHirFormalPending.new(site, candidate_ref, missing) unless missing.empty?
 
       ProjectHirFormalConstraints.new(
-        sources, site, candidate_ref, shape, arguments, independent, local_types, literals
+        index, site, candidate_ref, shape, arguments, independent, local_types, literals
       ).solve(restrictions, expected_result_type)
     rescue ArgumentError | IndexError
       applicability_unknown(site, template.event.source_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm)

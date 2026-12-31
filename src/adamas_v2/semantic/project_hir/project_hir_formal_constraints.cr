@@ -1,5 +1,6 @@
 require "./project_hir_formal_shape"
 require "./project_hir_contextual_callback"
+require "./project_hir_named_constraint"
 
 module AdamasV2
   private class ProjectHirFormalConstraints
@@ -15,7 +16,7 @@ module AdamasV2
     end
 
     def initialize(
-      @sources : ProjectHirSourceSnapshot,
+      @index : ProjectCallableIndex,
       @site : ProjectDeclarationCallSite,
       @candidate_ref : ProjectNominalNodeRef,
       @shape : ProjectHirFormalShape,
@@ -24,6 +25,7 @@ module AdamasV2
       @local_types : ProjectHirLocalTypes?,
       @literals : Hash(Int32, ProjectHirContextualLiteral),
     )
+      @sources = @index.sources
       @bindings = {} of Int32 => Binding
     end
 
@@ -137,11 +139,60 @@ module AdamasV2
         end
       end
 
+      if bound = @shape.named_bound
+        checked = check_bound(bound, solved[bound.position])
+        return checked if checked.is_a?(ProjectHirFormalApplicability)
+        constraint_evidence = checked
+      end
+
       mapping = @arguments.each_index.map do |position|
         ProjectHirFormalArgumentMapping.new(position, position)
       end.to_a
       ProjectHirFormalApplicable.new(@site, @candidate_ref, ordered_bindings, [] of ProjectHirValueBinding, mapping, result, evidence,
-        callbacks.map(&.evidence(solved)))
+        callbacks.map(&.evidence(solved)), constraint_evidence)
+    end
+
+    private def check_bound(
+      bound : ProjectHirNamedBound, type : ProjectHirTypeKey,
+    ) : ProjectHirConstraintEvidence | ProjectHirFormalApplicability
+      # Type compatibility does not prove effects of copying, dispatch or
+      # destruction. Preserve the enclosing effect marker in the refusal.
+      if effect = enclosing_effect
+        return ProjectHirFormalApplicabilityUnknown.new(@site, @candidate_ref, ProjectHirFormalUnknownReason::UnsupportedConstraint,
+          [bound.clause.source_ref, effect.source_ref])
+      end
+      event = @index.declaration_event(@candidate_ref).not_nil!
+      proof = ProjectHirNamedConstraint.check(@index, event)
+      if proof.is_a?(ProjectHirConstraintIssue)
+        if proof.unsupported
+          return ProjectHirFormalApplicabilityUnknown.new(@site, @candidate_ref, ProjectHirFormalUnknownReason::UnsupportedConstraint,
+            [proof.clause.source_ref, proof.source.source_ref])
+        end
+        return ProjectHirFormalNotApplicable.new(@site, @candidate_ref, proof.reason, proof.source, constraint_issue: proof)
+      end
+      return unsupported unless proof
+      if subclass = proof.subclass_of(type)
+        return ProjectHirFormalApplicabilityUnknown.new(@site, @candidate_ref, ProjectHirFormalUnknownReason::UnsupportedConstraint,
+          [bound.clause.source_ref, subclass.source_ref])
+      end
+      unless constraint_evidence = proof.evidence_for(type)
+        witness = @bindings[bound.position]?.try(&.witness.argument) || @arguments[@shape.parameter_positions.index(bound.position).not_nil!]
+        issue = ProjectHirConstraintIssue.new(ProjectHirFormalNotApplicableReason::MissingConformance,
+          bound.clause, witness, "'#{type}' has no owner-declared conformance to '#{proof.contract}'")
+        return ProjectHirFormalNotApplicable.new(@site, @candidate_ref, issue.reason, witness, constraint_issue: issue)
+      end
+      constraint_evidence
+    end
+
+    private def enclosing_effect : ProjectHirNodeHandle?
+      return nil unless enclosing = @site.enclosing_callable
+      return nil unless signature = @index.declaration_event(enclosing.source_ref).try(&.signature)
+      tree = @sources.tree_for(signature.source_ref.unit_key)
+      marker = @sources.resolve(signature).children.find do |ref|
+        kind = tree.resolve(ref).kind
+        kind.no_alloc_restriction? || kind.no_raise_restriction?
+      end
+      @sources.handle(signature.source_ref.unit_key, tree, marker) if marker
     end
 
     private def unresolved_literal_conflict(

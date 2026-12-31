@@ -75,7 +75,10 @@ module AdamasV2
       CallableTypeFormals.bare_segment(type, &resolve) if type.value.nil?
     end
 
-    def self.binding_error(uses : Array(Use), result : SyntaxNode) : Tuple(SourceSpan, String)?
+    def self.binding_error(
+      uses : Array(Use), result : SyntaxNode, constraint : SyntaxNode?,
+      &resolve : NodeRef -> SyntaxNode
+    ) : Tuple(SourceSpan, String)?
       reserved = Set(String).new
       uses.each { |segment, binder| reserved << segment.name.not_nil! if binder }
       return {result.span, "an explicit generic signature requires an input type binder"} if reserved.empty?
@@ -96,7 +99,33 @@ module AdamasV2
       end
 
       name = result.name.not_nil!
-      {result.span, "result type #{name} #{type_reference_requirement}"} unless bound.includes?(name)
+      return {result.span, "result type #{name} #{type_reference_requirement}"} unless bound.includes?(name)
+      return nil unless constraint
+      invalid = {constraint.span, "expected two bare type names in a named constraint"}
+      return invalid unless constraint.kind.named_constraint? && constraint.children.size == 2
+      formal, contract = constraint.children.map { |ref| CallableTypeFormals.bare_segment(yield(ref), &resolve) }
+      return invalid unless formal && contract
+      unless bound.includes?(formal.name)
+        return {formal.span, "named constraint formal #{formal.name} must name an existing type binder"}
+      end
+      if bound.includes?(contract.name)
+        return {contract.span, "named constraint upper type must be distinct from generic formals"}
+      end
+      nil
+    end
+
+    # Require horizontal separation or exactly one physical line break.
+    def self.constraint_gap?(layout : SyntaxSourceLayout, from : Int64, to : Int64) : Bool
+      return false unless from < to && (cursor = layout.skip_horizontal_only(from, to))
+      return true if cursor == to
+      if cursor + 2 <= to && layout.span_matches_at?(cursor, "\r\n")
+        cursor += 2
+      elsif layout.span_matches_at?(cursor, "\n")
+        cursor += 1
+      else
+        return false
+      end
+      layout.skip_horizontal_only(cursor, to) == to
     end
 
     def self.binder_marker_start(layout : SyntaxSourceLayout, name_end : Int64, type_start : Int64) : Int64?

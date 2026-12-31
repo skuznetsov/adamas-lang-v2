@@ -786,6 +786,7 @@ module AdamasV2
         SyntaxNodeKind::FailureRestriction,
         SyntaxNodeKind::NoAllocRestriction,
         SyntaxNodeKind::NoRaiseRestriction,
+        SyntaxNodeKind::NamedConstraint,
         SyntaxNodeKind::FailureReturn,
         SyntaxNodeKind::TryPropagation,
         SyntaxNodeKind::MethodSelfReceiver,

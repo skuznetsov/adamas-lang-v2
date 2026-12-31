@@ -40,6 +40,7 @@ module AdamasV2
     getter no_alloc_restriction : NodeRef?
     getter no_raise_restriction : NodeRef?
     getter forall_type_parameters : NodeRef?
+    getter named_constraint : NodeRef?
     getter signature_span : SourceSpan
 
     def initialize(
@@ -55,6 +56,7 @@ module AdamasV2
       @failure_restriction : NodeRef? = nil,
       @no_alloc_restriction : NodeRef? = nil,
       @no_raise_restriction : NodeRef? = nil,
+      @named_constraint : NodeRef? = nil,
     )
     end
   end
@@ -168,6 +170,9 @@ module AdamasV2
       if result_arrow && extension.nil? && failure_restriction.nil?
         @session.unsupported(result_arrow.span, "a definition result arrow requires an input type binder or a 'fails' clause")
       end
+      named_constraint = if extension && adamas_binders && prefix.receiver.nil?
+                           parse_named_constraint(effect_end)
+                         end
       forall_type_parameters : NodeRef? = nil
       if forall_keyword = @session.current_token
         if forall_keyword.kind.identifier? && forall_keyword.value == "forall"
@@ -189,11 +194,12 @@ module AdamasV2
           end
         end
       end
-      validate_adamas_binders!(parameters, result_type.not_nil!) if extension
+      validate_adamas_binders!(parameters, result_type.not_nil!, named_constraint) if extension
 
       signature_start = opening.try(&.span.start_byte) || result_colon.try(&.span.start_byte) || result_arrow.try(&.span.start_byte) ||
                         forall_type_parameters.try { |ref| @session.span_for(ref).start_byte } || name.span.end_byte
       signature_end = forall_type_parameters.try { |ref| @session.span_for(ref).end_byte } ||
+                      named_constraint.try { |ref| @session.span_for(ref).end_byte } ||
                       no_raise_restriction.try { |ref| @session.span_for(ref).end_byte } ||
                       no_alloc_restriction.try { |ref| @session.span_for(ref).end_byte } ||
                       failure_restriction.try { |ref| @session.span_for(ref).end_byte } ||
@@ -211,7 +217,118 @@ module AdamasV2
         failure_restriction: failure_restriction,
         no_alloc_restriction: no_alloc_restriction,
         no_raise_restriction: no_raise_restriction,
+        named_constraint: named_constraint,
       )
+    end
+
+    private def parse_named_constraint(previous_end : Int64) : NodeRef?
+      candidate = named_constraint_keyword_after(previous_end)
+      return nil unless candidate
+      keyword, next_line = candidate
+
+      if next_line
+        newline = @session.current_item
+        unless newline.is_a?(ParseTrivia) && newline.kind.newline?
+          @session.reject(keyword.span, ParseIssueCode::UnexpectedToken, "named constraint continuation changed during parsing")
+        end
+        @session.consume_item
+      end
+      @session.skip_horizontal_space
+      current_keyword = @session.current_token
+      unless current_keyword && current_keyword.same_occurrence?(keyword)
+        @session.reject(keyword.span, ParseIssueCode::UnexpectedToken, "named constraint keyword changed during parsing")
+      end
+      @session.consume_item
+      @session.skip_horizontal_space
+
+      formal = @session.current_token
+      unless formal && formal.kind.constant? && horizontal_gap?(keyword.span.end_byte, formal.span.start_byte)
+        item = @session.current_item
+        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken,
+          "expected an existing generic formal after 'where'")
+      end
+      @session.consume_item
+      @session.skip_horizontal_space
+
+      relation = @session.current_token
+      unless relation && relation.kind.identifier? && relation.value == "is" &&
+             horizontal_gap?(formal.span.end_byte, relation.span.start_byte)
+        item = @session.current_item
+        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken,
+          "expected 'is' after named constraint formal")
+      end
+      @session.consume_item
+      @session.skip_horizontal_space
+
+      contract = @session.current_token
+      unless contract && contract.kind.constant? && horizontal_gap?(relation.span.end_byte, contract.span.start_byte)
+        item = @session.current_item
+        @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken,
+          "expected a bare upper type name after 'is'")
+      end
+      @session.consume_item
+
+      formal_path = bare_constraint_path(formal)
+      contract_path = bare_constraint_path(contract)
+      named = @session.append(
+        SyntaxNodeKind::NamedConstraint,
+        @session.source_span(keyword.span.start_byte, contract.span.end_byte),
+        children: [formal_path, contract_path]
+      )
+
+      if duplicate = named_constraint_keyword_after(@session.span_for(named).end_byte)
+        @session.reject(duplicate[0].span, ParseIssueCode::UnexpectedToken,
+          "an explicit generic definition admits only one named constraint")
+      end
+      named
+    end
+
+    private def named_constraint_keyword_after(previous_end : Int64) : Tuple(ParseToken, Bool)?
+      layout = SyntaxSourceLayout.new(@session.revision)
+      offset = 0
+      while item = @session.raw_item_at(offset)
+        trivia = item.as?(ParseTrivia)
+        break unless trivia && trivia.kind.horizontal_space?
+        offset += 1
+      end
+
+      next_line = false
+      item = @session.raw_item_at(offset)
+      if trivia = item.as?(ParseTrivia)
+        return nil unless trivia.kind.newline?
+        next_line = true
+        offset += 1
+        while item = @session.raw_item_at(offset)
+          trivia = item.as?(ParseTrivia)
+          break unless trivia && trivia.kind.horizontal_space?
+          offset += 1
+        end
+      end
+      keyword = @session.raw_item_at(offset).as?(ParseToken) || return nil
+      return nil unless keyword.kind.identifier? && keyword.value == "where"
+      return nil unless AdamasGenericHeader.constraint_gap?(layout, previous_end, keyword.span.start_byte)
+
+      # `where(...)` and other ordinary contextual uses remain body syntax.
+      # A constant after `where` begins the reserved named-constraint shape;
+      # malformed `where T is ...` continuations are rejected by its parser.
+      next_offset = offset + 1
+      while item = @session.raw_item_at(next_offset)
+        trivia = item.as?(ParseTrivia)
+        break unless trivia && trivia.kind.horizontal_space?
+        next_offset += 1
+      end
+      formal = @session.raw_item_at(next_offset).as?(ParseToken)
+      return nil unless formal && formal.kind.constant?
+      {keyword, next_line}
+    end
+
+    private def horizontal_gap?(start_byte : Int64, end_byte : Int64) : Bool
+      end_byte > start_byte && SyntaxSourceLayout.new(@session.revision).skip_horizontal_only(start_byte, end_byte) == end_byte
+    end
+
+    private def bare_constraint_path(token : ParseToken) : NodeRef
+      segment = @session.append(SyntaxNodeKind::PathSegment, token.span, name: token.value)
+      @session.append(SyntaxNodeKind::Path, token.span, children: [segment])
     end
 
     # Both words must be complete tokens on the same line, separated only by
@@ -339,7 +456,9 @@ module AdamasV2
       nil
     end
 
-    private def validate_adamas_binders!(parameters : Array(DefinitionParameterParts), result_type : NodeRef) : Nil
+    private def validate_adamas_binders!(
+      parameters : Array(DefinitionParameterParts), result_type : NodeRef, named_constraint : NodeRef?,
+    ) : Nil
       uses = [] of AdamasGenericHeader::Use
       parameters.each do |parameter|
         type = parameter.restriction.try { |ref| @session.node_for(ref) }
@@ -359,7 +478,8 @@ module AdamasV2
       unless result
         @session.unsupported(result_type_node.span, "a generic result must name an input type variable, optionally inside Array(T)")
       end
-      if error = AdamasGenericHeader.binding_error(uses, result)
+      constraint = named_constraint.try { |ref| @session.node_for(ref) }
+      if error = AdamasGenericHeader.binding_error(uses, result, constraint) { |ref| @session.node_for(ref) }
         @session.reject(error[0], ParseIssueCode::UnexpectedToken, error[1])
       end
     end

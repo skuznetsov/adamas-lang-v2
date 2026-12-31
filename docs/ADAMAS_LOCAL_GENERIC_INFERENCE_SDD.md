@@ -8,7 +8,9 @@ Array restrictions and closed root-class ancestry in the local HIR matcher.
 G4a checks rigid scalar composition in the selected Adamas root graph.
 G4b checks contextual integer and array literals for one HIR candidate.
 G4c checks contextual unary callbacks, scalar captures and synchronous use
-in local HIR. G4d, G5 and generic aggregates remain proposals.
+in local HIR. G4d checks named constraints, direct conformance and
+declaration-bound calls in that same HIR profile. G5 and generic
+aggregates remain proposals.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
 [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g4-add-bounded-context-and-nominal-constraints).
 
@@ -280,11 +282,109 @@ and single-candidate checks. Both paths refuse publication. Recheck these
 cases on changes to Proc ownership, source identity, formal binding,
 primitive operations, effects, macro disposition or native selection.
 
-### Order after G4c
+## G4d. Named constraints
+
+A public root generic can state which operations its body needs. The
+first profile uses existing abstract classes for the contract and the
+parent written on the concrete class for the conformance declaration.
+
+```text
+abstract class Selectable
+  abstract def pick(other : self) : self
+end
+
+class Meter < Selectable
+  def pick(other : Meter) : Meter
+    other
+  end
+end
+
+def choose(a : type T, b : T) -> T
+  where T is Selectable
+  a.pick(b)
+end
+```
+
+For two inputs of type `Meter`, the local result is `Meter`. The call
+retains the abstract `Selectable.pick` declaration and the separate
+`Meter.pick` implementation. Removing `< Selectable` makes the same
+method insufficient. A class with a matching method under another
+contract also fails. Lowercase `self` in the contract means the exact
+implementing type for this check. Both `self` and the resolved owner
+type are legal inside the implementation. There is no inherited
+conformance or call through an abstract receiver in this profile.
+If `Kilo < Meter` is present, a value typed as `Meter` could dispatch to
+an override. Static selection for `Meter` stays unknown with a reference
+to the subclass. Other leaf classes can still supply evidence.
+
+### Where a requirement gets its authority
+
+1. **Signature.** One `where T is Name` follows the result on the same
+   or next line in an experimental `.adm` definition. Its two source
+   paths belong to the signature. The left path denotes an existing
+   formal ordinal. The right path must resolve to a unique, public,
+   non-generic abstract root class in the same snapshot. The local
+   checker takes bare formal inputs and a bare formal result.
+2. **Contract.** A direct abstract instance method contributes one
+   unique name, zero or one positional input and a required result.
+   The supported types are `self`, `Bool` and `Int32`. The local type
+   view accounts for declaration-only abstract methods directly inside
+   abstract root classes. It validates other such classes' requirement
+   headers before using the local view. The global inventory stays
+   partial. Macro hooks, includes and unrelated root calls still block
+   this view.
+3. **Body.** [Declaration checking](../src/adamas_v2/semantic/project_hir/project_hir_named_constraint.cr)
+   takes an index and a declaration without any caller types. Check the
+   parameters, member arguments, Boolean conditions, both branches and
+   the result under rigid formals. An ordinary unary predicate such as
+   `report(a)` requires one checked root `report(Selectable) : Bool`.
+   A narrower `report(Meter)` cannot accept the rigid formal. Adding it
+   before or after `choose` leaves the selected declaration unchanged.
+   A resolved, unrelated parameter type is also inapplicable. This
+   declaration-time selection deliberately differs from re-running
+   overload resolution with each concrete type.
+   An extra `a.secret(b)` fails even in an unused function or a branch
+   that no current consumer takes.
+4. **Implementation.** For each concrete direct root claim, check every
+   requirement, including unused ones. Resolve the exact owner and its
+   single contribution before substituting `self`. Check the complete
+   instance signature and a supported expression body. Private or
+   class methods, conflicting overloads, missing members and unchecked
+   bodies cannot serve as implementations. Reopening a class cannot
+   install a second implementation. A multi-unit program is outside
+   this closed view, including a second module supplying the same pair.
+5. **Call.** Missing facts stay pending. Resolve equality conflicts before
+   asking for a conformance. Look up the solved type by snapshot and slot
+   identity in the checked owner set. Only a selected contract operation
+   receives an implementation. Report a missing conformance against
+   both the argument and the clause. Evidence is specific to this source
+   snapshot and candidate. Recompute after any change to the contract,
+   owner, overload set, body, visibility or source closure.
+
+The checker supports up to 32 requirements per contract, 64 direct
+implementing owners and 32 levels of generic expressions. Exceeding a
+budget leaves the obligation unresolved. An Int32 argument admits an
+in-range integer literal or an explicit Int32, never a narrowed Int64. The
+[member checker](../src/adamas_v2/semantic/project_hir/project_hir_contract_members.cr)
+accepts a small expression subset including parameter reads and scalar
+literals. This establishes type and implementation compatibility.
+It cannot establish algebraic laws such as transitivity, nor does it
+grant a copy, borrow, drop, allocation or ABI proof. A `self` result
+has unknown ownership. A `no alloc` or `no raise` caller retains an
+unresolved obligation at its effect marker. Native compilation
+refuses the clause before publication. It can diagnose a bad declaration
+even without a consumer. Virtual dispatch, other effect contracts,
+multiple bounds, generic containers and separate-module conformance
+need their own evidence.
+
+Run the [G4d checks](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g4d-verification)
+after changes to syntax ownership, nominal coverage, method checking,
+candidate matching or native route selection.
+
+### Order after G4d
 
 | Step | New evidence required before admission |
 | --- | --- |
-| G4d · named constraints | Freeze ordinary resolution at the declaration. Admit only a declared capability with owner-authorized conformance. Exercise a richer concrete overload and a foreign competing implementation. |
 | G5 · private inference | Derive a direct forwarder from its body alone. Adding a caller cannot change an interface. |
 | Generic data and modules | Separate type and constant arguments such as `StaticArray(T, N)`. Check layout, ABI, borrow escape, move, drop, success and error channels per instance. Change an imported field layout with unchanged consumer bytes. |
 
@@ -386,12 +486,12 @@ currently admitted explicit form.
    G3 matches the Array restrictions on typed inputs. G4b adds literal
    context. G4c checks direct unary callback arguments.
 
-   Nominal, labelled, defaulted, constrained, and concrete input
+   Nominal, labelled, defaulted and concrete input
    restrictions require their own qualification. Import lookup and
    qualified concrete references belong to the type-lookup slice.
    G4a permits a parameter or a composition of scalar generic calls
    whose projected result denotes the declared formal. Equal concrete
-   types cannot justify a return from another formal. G4d will check
+   types cannot justify a return from another formal. G4d checks
    operations that require a declared capability.
 
 3. **Name a constraint when the body needs a capability.**
@@ -401,13 +501,13 @@ currently admitted explicit form.
      where T is Comparable
    ```
 
-   First qualify a nominal contract with a resolved identity and typed
-   members, using `Comparable` as the design example. Check the actual type
+   The [first profile](#g4d-named-constraints) uses a nominal contract
+   with resolved identity and typed members. Check the actual type
    against that contract and check a public generic body against its
    declared capabilities in its declaring module. Select ordinary overloads
    in the body using that checked environment. Specialization may supply
-   the concrete implementation of a selected contract member, including
-   virtual dispatch as specified by that member. It does not reopen overload
+   the concrete implementation of a selected contract member. Virtual
+   dispatch requires a later check. It does not reopen overload
    selection against methods available only on the concrete type or in a
    caller's scope. A richer actual type cannot satisfy an undeclared body
    requirement. Start with a single conformance declared by the concrete

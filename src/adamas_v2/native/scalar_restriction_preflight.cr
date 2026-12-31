@@ -10,6 +10,7 @@ module AdamasV2
     getter user_contract : SourceSpan?
     getter cleanup : SourceSpan?
     getter async_worker : SourceSpan?
+    getter named_constraint : SourceSpan?
     getter? has_classes : Bool = false
     getter collision : SourceSpan?
     getter? required : Bool = false
@@ -25,6 +26,7 @@ module AdamasV2
           @user_contract ||= node.span if ScalarContractSyntax.directive?(tree, node)
           @cleanup ||= node.span if ScalarScopeSyntax.obligation?(tree, node)
           @has_classes = true if node.kind.class_def?
+          @named_constraint ||= node.span if node.kind.named_constraint?
           if (node.kind.function_def? || node.kind.method_def?) && node.name.in?("requires", "ensures", "invariant", "old", "result")
             @collision ||= node.name_span || node.span
           end
@@ -61,7 +63,7 @@ module AdamasV2
     # A selected scheduler checks every worker's failure channel and
     # whole-run no alloc obligation. Keep other contracts on their own paths.
     def scheduler_eligible? : Bool
-      !@no_raise_root && !@no_raise_method && !@method_contract &&
+      !@named_constraint && !@no_raise_root && !@no_raise_method && !@method_contract &&
         !@cleanup && !@user_contract && (!@required || @root_contract || @failure)
     end
 

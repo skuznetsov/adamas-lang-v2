@@ -121,6 +121,12 @@ module AdamasV2
         return failure(NativeDiagnosticCode::TargetMismatch,
           "Linux requires a closed no alloc Adamas scheduler without a Crystal source environment")
       end
+      # A checked named contract has no native lowering. This is a terminal
+      # diagnostic, even when aggregate macro coverage is incomplete.
+      if clause = restrictions.named_constraint
+        diagnostic = ProjectNativeGenericDiagnostic.named_constraint(origins, project_source_budget, clause)
+        return NativeCompileResult.new(nil, diagnostic)
+      end
       # A fully lowered scheduler uses only the pinned frontend's declaration
       # inventory. It never resolves Crystal calls for a cross target. This
       # admission cannot flow into the ordinary target-dependent lanes.

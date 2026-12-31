@@ -36,6 +36,9 @@ module AdamasV2
         if node.kind.membership? && !@language_profile.experimental_adamas?
           raise ArgumentError.new("Membership requires the experimental Adamas source profile")
         end
+        if node.kind.named_constraint? && !@language_profile.experimental_adamas?
+          raise ArgumentError.new("NamedConstraint requires the experimental Adamas source profile")
+        end
         unless @language_profile.experimental_adamas?
           if CallableTypeFormals.inline_binder?(node) || AdamasGenericHeader.type_binder?(node)
             raise ArgumentError.new("explicit type binders require the experimental Adamas source profile")
@@ -170,6 +173,7 @@ module AdamasV2
       validate_block_argument_ownership!(parent_index)
       validate_call_argument_splat_ownership!(parent_index)
       validate_forall_type_parameter_ownership!(parent_index)
+      validate_named_constraint_ownership!(parent_index)
       AdamasFailureSyntax.validate_ownership!(@revision, @root, @nodes, parent_index) if @language_profile.experimental_adamas?
       adamas_callback_refs = if @language_profile.experimental_adamas?
                                AdamasTypeBinderOwnership.new(@root, @nodes).validate!(parent_index)
@@ -737,6 +741,8 @@ module AdamasV2
         result_index >= 0 && slot == result_index && valid_function_signature_owner?(owner_index, parent_index)
       when .method_signature?
         slot == method_signature_result_index(owner) && valid_method_signature_owner?(owner_index, parent_index)
+      when .named_constraint?
+        children.size == 2 && slot.in?(0, 1) && common_type_root_child?(children, slot)
       when .failure_restriction?
         slot == 0
       when .method_block_parameter?
@@ -993,6 +999,9 @@ module AdamasV2
     private def method_signature_content_limit(signature : SyntaxNode) : Int32
       children = signature.children
       count = children.size
+      if count > 0 && @nodes[children[count - 1].index.to_i32].kind.named_constraint?
+        count -= 1
+      end
       if count > 0 && @nodes[children[count - 1].index.to_i32].kind.no_raise_restriction?
         count -= 1
       end
@@ -1033,6 +1042,35 @@ module AdamasV2
           raise ArgumentError.new("ForallTypeParameterList must be the final child of an owned MethodSignature")
         end
       end
+    end
+
+    private def validate_named_constraint_ownership!(parent_index : Array(Int32)) : Nil
+      @nodes.each_with_index do |constraint, index|
+        next unless constraint.kind.named_constraint?
+        signature_index = parent_index[index]?
+        unless signature_index && signature_index >= 0
+          raise ArgumentError.new("NamedConstraint requires one MethodSignature owner")
+        end
+        signature = @nodes[signature_index]
+        slot = signature.children.index(constraint.ref)
+        unless signature.kind.method_signature? && slot == signature.children.size - 1 &&
+               valid_named_constraint_root_owner?(signature_index, parent_index)
+          raise ArgumentError.new("NamedConstraint must be the final child of a direct public root MethodDef signature")
+        end
+      end
+    end
+
+    private def valid_named_constraint_root_owner?(signature_index : Int32, parent_index : Array(Int32)) : Bool
+      method_index = parent_index[signature_index]?
+      return false unless method_index && method_index >= 0
+      method = @nodes[method_index]
+      return false unless method.kind.method_def? && !method.is_abstract && method.visibility.nil? &&
+                          method.children.first? == @nodes[signature_index].ref
+
+      root_index = @root.index.to_i32
+      return true if method_index == root_index
+      root = @nodes[root_index]
+      root.kind.expressions? && parent_index[method_index]? == root_index
     end
 
     private def valid_method_signature_owner?(signature_index : Int32, parent_index : Array(Int32)) : Bool

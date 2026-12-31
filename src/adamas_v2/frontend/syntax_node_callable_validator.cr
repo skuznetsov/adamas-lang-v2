@@ -313,6 +313,15 @@ module AdamasV2
       children : Array(SyntaxNode),
       parameter_facts : Array(MethodParameterFact),
     ) : Bool
+      if (last = children.last?) && last.kind.named_constraint?
+        return false unless @layout.experimental_adamas? && children.size >= 3 && last.span.end_byte == span.end_byte &&
+                            method_result_type?(children[-2].kind) &&
+                            AdamasGenericHeader.constraint_gap?(@layout, children[-2].span.end_byte, last.span.start_byte)
+        constraint = last
+        children = children[0...-1]
+        span = SourceSpan.new(@revision, span.start_byte, children.last.span.end_byte)
+      end
+
       raise_marker = children.last?.try { |child| child if child.kind.no_raise_restriction? }
       alloc_index = children.size - (raise_marker ? 2 : 1)
       alloc_marker = alloc_index >= 0 ? (children[alloc_index] if children[alloc_index].kind.no_alloc_restriction?) : nil
@@ -389,6 +398,8 @@ module AdamasV2
       else
         return false unless valid_required_default_order?(parameter_facts)
       end
+      extension = @layout.experimental_adamas? && elements.any? { |parameter| adamas_input_extension?(parameter) }
+      return false if constraint && !extension
       has_untyped = parameter_facts.any?(&.untyped?)
       return false if has_untyped && !@layout.line_terminator_free?(span.start_byte, span.end_byte)
 
@@ -399,10 +410,10 @@ module AdamasV2
       if @revision.byte_at(span.start_byte) == '('.ord.to_u8
         closing = method_parameter_list_end(span, elements)
         return false unless closing
-        if @layout.experimental_adamas? && elements.any? { |parameter| adamas_input_extension?(parameter) }
+        if extension
           return forall.nil? && failure.nil? && alloc_marker.nil? && raise_marker.nil? && !result.nil? && result.span.end_byte == span.end_byte &&
             AdamasGenericHeader.result_gap?(@layout, closing.end_byte, result.span.start_byte) &&
-            valid_adamas_binder_scope?(elements, result)
+            valid_adamas_binder_scope?(elements, result, constraint)
         end
         if result
           if @layout.experimental_adamas? && failure &&
@@ -441,7 +452,7 @@ module AdamasV2
       nodes.any? { |node| AdamasGenericHeader.input_extension?(node) }
     end
 
-    private def valid_adamas_binder_scope?(parameters : Array(SyntaxNode), result : SyntaxNode) : Bool
+    private def valid_adamas_binder_scope?(parameters : Array(SyntaxNode), result : SyntaxNode, constraint : SyntaxNode?) : Bool
       return false unless result.value.nil?
       uses = [] of AdamasGenericHeader::Use
       parameters.each do |parameter|
@@ -455,7 +466,8 @@ module AdamasV2
         uses.concat(input_uses)
       end
       result_name = AdamasGenericHeader.result_segment(result) { |ref| @nodes[ref.index.to_i32] }
-      !result_name.nil? && AdamasGenericHeader.binding_error(uses, result_name).nil?
+      return false unless result_name
+      AdamasGenericHeader.binding_error(uses, result_name, constraint) { |ref| @nodes[ref.index.to_i32] }.nil?
     end
 
     private def valid_method_result_suffix?(span : SourceSpan, previous_end : Int64, forall : SyntaxNode?, failure : SyntaxNode?, alloc_marker : SyntaxNode?, raise_marker : SyntaxNode?) : Bool

@@ -20,6 +20,20 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Named generic constraints
+
+**Step 99 · 2026-12-31.** [G4d](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4d-named-constraints)
+checks a single `where T is Comparable` in local HIR. At `9c0fd701`
+the header failed to parse and abstract methods were inventory barriers.
+A local view now accounts for direct abstract methods while leaving
+global coverage unchanged. The [matcher](../spec/semantic/adamas_named_constraint_spec.cr)
+keeps the same ordinary helper for two conformers and records each
+owner's implementation of the selected contract operation separately.
+Direct conformance requires a single source contribution. Native
+publication, inherited dispatch and imported implementations remain
+outside the proof. Recheck [G4d](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g4d-verification)
+after changes to declaration ownership, method resolution or native selection.
+
 ## Contextual generic callbacks
 
 **Step 98 · 2026-12-31.** [G4c](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4c-contextual-callbacks)
@@ -9192,9 +9206,10 @@ defines the language and solver proposal. The
 lists ordered gates and scoped rollback for the design slices. The `.adm`
 result annotation guard, G3 invariant HIR matching,
 [G4a scalar composition](#rigid-scalar-generic-calls),
-[G4b contextual literals](#contextual-generic-literals) and
-[G4c contextual callbacks](#contextual-generic-callbacks) are implemented
-within their stated profiles. The next gate is G4d named constraints.
+[G4b contextual literals](#contextual-generic-literals),
+[G4c contextual callbacks](#contextual-generic-callbacks) and
+[G4d named constraints](#named-generic-constraints) are implemented
+within their stated profiles. The next gate is G5 private inference.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).
 
