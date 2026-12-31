@@ -263,11 +263,36 @@ end
 The input `"a,,b\r\nc,\n"` has five fields. Each `field` is a
 read-only `Slice(UInt8)`. You can call `parse_int(field)` directly.
 See the [empty-field and line rules](docs/ADAMAS_STDLIB_SDD.md#iterating-fields-and-lines)
-and the [streaming example](spec/native/fixtures/hosted_scheduler/split_stream.adm).
+and the [single-read example](spec/native/fixtures/hosted_scheduler/split_stream.adm).
 
 ```sh
 project=spec/native/fixtures/hosted_scheduler
 ./adamas explain --check split_stream.adm --project-root "$project" --mode release --require-no-alloc --max-heap-bytes 0
+```
+
+### Read records across buffer refills
+
+A single read can end in the middle of a line, even between CR and LF.
+In a worker with `fails RecordError`, count complete lines like this.
+
+```crystal
+buffer = StaticArray(UInt8, 256).uninitialized
+count = 0
+try await feed.each_line(buffer) do |line|
+  count += 1
+end
+```
+
+The block gets a read-only byte view. A final unterminated line counts
+once. Payloads over 256 bytes return a typed `RecordError::TooLong(256)`
+in this example. For NUL-delimited data use
+`try await feed.each_record(buffer, 0_u8) do |record|`.
+See the [streaming contract](docs/ADAMAS_STDLIB_SDD.md#streaming-records)
+and [complete worker and caller](spec/native/fixtures/hosted_scheduler/record_stream.adm).
+
+```sh
+project=spec/native/fixtures/hosted_scheduler
+./adamas explain --check record_stream.adm --project-root "$project" --mode release --require-no-alloc --max-heap-bytes 0
 ```
 
 ### Keep a scheduler baseline in Git

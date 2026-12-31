@@ -1,0 +1,57 @@
+async def consume(feed : BorrowedInt32, gate : Channel(Int32)) : Int32 fails (RecordError | ParseError) no alloc
+  buffer = StaticArray(UInt8, 6).uninitialized
+  total = 0
+  first = true
+  try await feed.each_line(buffer) do |line|
+    if first
+      first = false
+      gate.receive
+    end
+    if line.size == 0
+      next
+    end
+    if line[0] == 35
+      break
+    end
+    line.split(44_u8).each do |field|
+      total += try parse_int(field)
+    end
+  end
+  # Neither a final line nor a prefetched suffix escapes the block.
+  total + buffer.slice.size * 10000
+end
+
+fun record_resume(older : BorrowedInt32, feed : BorrowedInt32, mode : Int32) : Int32 no alloc
+  scope do
+    entered = Channel(Int32).new
+    gate = Channel(Int32).new(1)
+    previous = spawn do
+      held = StaticArray(UInt8, 5).uninitialized
+      count = await older.read_into(held)
+      entered.send(count)
+      gate.receive
+      held[0]
+    end
+    entered.receive
+    job = consume(feed, gate)
+    sleep_ms(2)
+    # Move both a live record and a partial read in separate runs.
+    previous.cancel
+    if mode == 1 || mode == 4
+      job.cancel
+      return 77
+    end
+    gate.send(1)
+    if mode == 2
+      0
+    else
+      match await job
+      when ok(n) then n
+      when RecordError::TooLong(limit) then 0 - limit
+      when RecordError::Failed(code, got) then 0 - 1000 - code * 10 - got
+      when ParseError::Invalid(i) then 0 - 100 - i
+      else -1
+      end
+    end
+  end
+end

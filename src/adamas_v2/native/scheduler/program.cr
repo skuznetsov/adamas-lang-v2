@@ -35,6 +35,7 @@ module AdamasV2
       property? typed_result = false
       property result_type = Kind::Int
       property read_buffer : String?
+      property record_loop : NamedTuple(source: Int32, scopes: Int32)?
       property? uses_owned_buffer = false
       property owned : OwnedRegion?
       property heap : HeapBody?
@@ -99,6 +100,7 @@ module AdamasV2
     @has_read_buffer = false
     @has_owned_buffer = false
     @has_exact_read = false
+    @has_record_read = false
     @has_write_all = false
     @has_write = false
     @root_tree : SyntaxTree
@@ -656,6 +658,12 @@ module AdamasV2
         emit("ad_buffer_release(r, t);")
         return
       end
+      if node.kind.try_propagation? && parts.first.kind.call_with_block?
+        header, block = children(parts.first)
+        if record = awaited_record_call(header)
+          return iterate_records(header, record, block, tail)
+        end
+      end
       if node.kind.call_with_block?
         call, block = parts
         if self.class.byte_iteration?(@tree, call)
@@ -673,6 +681,9 @@ module AdamasV2
         scope = @frame.scopes.last?
         reject(node, "scope.cancel requires an enclosing task scope") unless scope
         reject(node, "scope.cancel cannot produce an Int32 result") if scope.tail && @frame.typed_result?
+        # An exit through the containing scope skips the loop's normal
+        # epilogue. An inner scope exit keeps the current record live.
+        emit("t->read_count = 0;") if @frame.record_loop.try(&.[:scopes]) == @frame.scopes.size
         emit("ad_buffer_release(r, t);") if @frame.owned.try(&.scopes) == @frame.scopes.size
         scope.exits << reserve
         return

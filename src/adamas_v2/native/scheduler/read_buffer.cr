@@ -27,6 +27,7 @@ module AdamasV2
       return true if owned_buffer?(node)
       return false unless node.kind.var? && @frame.locals[node.name]?.try(&.kind) == Kind::ReadBuffer
       reject(node, "a task-local read buffer cannot be captured") unless @frame.read_buffer == node.name
+      reject(node, "use the yielded record instead of the reserved read buffer") if @frame.record_loop
       true
     end
 

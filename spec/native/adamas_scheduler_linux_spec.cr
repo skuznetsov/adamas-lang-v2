@@ -168,19 +168,24 @@ end
 
 describe "Linux scheduler no alloc publication" do
   {"aarch64", "x86_64"}.each do |arch|
-    it "proves borrowed field and line iteration on #{arch}" do
-      {"split_borrowed", "split_stream"}.each do |fixture|
-        source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler", "#{fixture}.adm"))
-        AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-split") do |dir|
-          result = LinuxSchedulerSpec.compile(dir, source, arch, "release", explain: true)
-          result.success?.should be_true, result.diagnostic.try(&.message)
-          report = result.explanation.not_nil!
-          report.no_alloc?.should be_true
-          report.heap.not_nil!.peak_bytes.should eq(0)
-          report.buffer_operations.should be_empty
-          published = LinuxSchedulerSpec.compile(dir, source, arch, "release")
-          published.success?.should be_true, published.diagnostic.try(&.message)
-          LinuxSchedulerSpec.check_elf(published.export_paths.not_nil![:object_path], arch, 1)
+    {
+      {"streaming records", {"record_stream", "record_resume"}},
+      {"borrowed field and line iteration", {"split_borrowed", "split_stream"}},
+    }.each do |label, fixtures|
+      it "proves #{label} on #{arch}" do
+        fixtures.each do |fixture|
+          source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler", "#{fixture}.adm"))
+          AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-byte-iteration") do |dir|
+            result = LinuxSchedulerSpec.compile(dir, source, arch, "release", explain: true)
+            result.success?.should be_true, result.diagnostic.try(&.message)
+            report = result.explanation.not_nil!
+            report.no_alloc?.should be_true
+            report.heap.not_nil!.peak_bytes.should eq(0)
+            report.buffer_operations.should be_empty
+            published = LinuxSchedulerSpec.compile(dir, source, arch, "release")
+            published.success?.should be_true, published.diagnostic.try(&.message)
+            LinuxSchedulerSpec.check_elf(published.export_paths.not_nil![:object_path], arch, 1)
+          end
         end
       end
     end
@@ -822,6 +827,22 @@ describe "Linux scheduler no alloc publication" do
   end
 
   {false, true}.each do |replay|
+    {"ad_record_next", "ad_record_result"}.each do |helper|
+      it "rejects a hidden allocation in streaming records via #{helper} (replay=#{replay})" do
+        AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-record-effect") do |dir|
+          source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/record_resume.adm"))
+          profile, ir = LinuxSchedulerSpec.observe_ir(dir, helper)
+          result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: profile, replay: replay)
+          LinuxSchedulerSpec.step(ir).should contain("@ad_record_next(")
+          File.read(ir).should contain("call void @ad_record_result(")
+          diagnostic = result.diagnostic.not_nil!
+          diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+          diagnostic.message.should contain("unverified call malloc in #{helper}")
+          Dir.children(dir).sort.should eq(%w(main.adm tools))
+        end
+      end
+    end
+
     it "rejects a hidden allocation in borrowed field and line iteration (replay=#{replay})" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-split-effect") do |dir|
         source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/split_stream.adm"))

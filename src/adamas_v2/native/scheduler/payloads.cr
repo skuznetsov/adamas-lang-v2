@@ -43,6 +43,12 @@ module AdamasV2
       "Failed"    => [Int, Int],
     })
 
+    # Record errors carry the payload limit or physical partial progress.
+    RecordError = SchedulerValueType.new("RecordError", 3, variants: {
+      "TooLong" => [Int],
+      "Failed"  => [Int, Int],
+    })
+
     # Failed(code, sent) follows the tag in ad_write_result.
     WriteError = SchedulerValueType.new("WriteError", 3, variants: {
       "Failed" => [Int, Int],
@@ -65,7 +71,7 @@ module AdamasV2
       "Overflow"  => [Int],
       "Underflow" => [Int],
     })
-    BUILTIN_ERRORS = {ExactReadError, WriteError, ReadError, AllocationError, BufferError, ParseError}
+    BUILTIN_ERRORS = {ExactReadError, RecordError, WriteError, ReadError, AllocationError, BufferError, ParseError}
 
     def int? : ::Bool
       self == Int

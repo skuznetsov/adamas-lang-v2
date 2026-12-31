@@ -7,6 +7,7 @@ require "./literals"
 require "./unions"
 require "./expressions"
 require "./read_buffer"
+require "./records"
 require "./owned_buffer"
 require "./buffer_pairs"
 require "./format"
@@ -85,6 +86,7 @@ module AdamasV2
         io << "#define AD_HAS_OWNED_BUFFER 1\n" if @has_owned_buffer
         io << "#define AD_BORROWED_INPUT 1\n" if @borrowed_input
         io << "#define AD_HAS_EXACT_READ 1\n" if @has_exact_read
+        io << "#define AD_HAS_RECORD_READ 1\n" if @has_record_read
         io << "#define AD_HAS_WRITE_ALL 1\n" if @has_write_all
         io << "#define AD_HAS_WRITE " << (@has_write ? 1 : 0) << "\n"
         io << "#define AD_REPLAY " << (replay? ? 1 : 0) << "\n"

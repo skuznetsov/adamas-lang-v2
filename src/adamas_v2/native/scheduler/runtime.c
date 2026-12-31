@@ -1380,7 +1380,67 @@ static int ad_io_owned(ad_run *r, ad_task *t, int id)
 /* Width zero selects buffered input. The scalar accumulator is unused
  * in that state, so it can hold the transfer mode across suspensions. */
 enum { AD_READ_PREFIX = 0, AD_READ_EXACT = 1,
-       AD_READ_OWNED_PREFIX = 2, AD_READ_OWNED_EXACT = 3 };
+       AD_READ_OWNED_PREFIX = 2, AD_READ_OWNED_EXACT = 3, AD_READ_RECORD = 4 };
+
+#if AD_HAS_RECORD_READ
+enum { AD_RECORD_ITEM, AD_RECORD_ERROR, AD_RECORD_END };
+
+/* The success payload is a borrowed (offset, length). The fourth word
+ * points past the delimiter, or marks a final unterminated record. Scan
+ * only fresh bytes, even when a record arrives one byte at a time. */
+static int ad_record_find(const uint8_t *data, int base, int scan, int size,
+                          int separator, int32_t *out)
+{
+    int stop = separator < 0 ? 10 : separator;
+    while (scan < size && data[scan] != stop) ++scan;
+    if (scan == size) return 0;
+    out[0] = AD_RECORD_ITEM;
+    out[1] = base;
+    out[2] = scan - base - (separator < 0 && scan > base && data[scan - 1] == 13);
+    out[3] = scan + 1;
+    return 1;
+}
+
+/* A full payload may still end at EOF, LF, CRLF or a raw delimiter.
+ * For that decision the read targets one byte of existing scalar scratch.
+ * have == capacity + 1 encodes a pending CR, never an addressable byte. */
+static void ad_record_result(ad_run *r, ad_task *t, const uint8_t *data, int n, int error)
+{
+    int32_t *out = &t->v[t->dst];
+    int separator = out[1], have = t->have, capacity = t->read_capacity;
+    if (error) {
+        out[0] = AD_RECORD_ERROR;
+        out[1] = 1; /* RecordError::Failed */
+        out[2] = error;
+        out[3] = have;
+    } else if (n && have < capacity) {
+        t->read_count = t->have = have + n;
+        if (!ad_record_find(data - have, 0, have, have + n, separator, out)) return;
+    } else if (n && *data == (separator < 0 ? 10 : separator)) {
+        const uint8_t *p = ad_slice_data(r, t, 0, capacity);
+        if (!p) return;
+        out[0] = AD_RECORD_ITEM;
+        out[1] = 0;
+        out[2] = capacity - (separator < 0 && have == capacity && p[capacity - 1] == 13);
+        out[3] = capacity;
+    } else if (n && separator < 0 && have == capacity && *data == 13) {
+        ++t->have;
+        return;
+    } else if (n || have > capacity) {
+        out[0] = AD_RECORD_ERROR;
+        out[1] = 0; /* RecordError::TooLong */
+        out[2] = capacity;
+        out[3] = 0;
+    } else {
+        out[0] = have ? AD_RECORD_ITEM : AD_RECORD_END;
+        out[1] = 0;
+        out[2] = have;
+        out[3] = -1;
+    }
+    t->io_id = -1;
+    ad_wake(r, t);
+}
+#endif
 
 #if AD_HAS_EXACT_READ
 /* Match the scheduled Outcome(Int32, ExactReadError) layout. Only the
@@ -1498,6 +1558,21 @@ static void ad_read_progress(ad_run *r, ad_task *t)
         }
         data = (unsigned char *)&r->pool + 4 * t->read_base;
 #endif
+#if AD_HAS_RECORD_READ
+        if (t->prefix == AD_READ_RECORD) {
+            if (t->have < 0 || t->have > limit + 1) {
+                ad_fail(r, AD_INVALID, id);
+                return;
+            }
+            if (t->have >= limit) {
+                data = bytes;
+                limit = 1;
+            } else {
+                data += t->have;
+                limit -= t->have;
+            }
+        }
+#endif
 #if AD_HAS_EXACT_READ
         if (t->prefix == AD_READ_EXACT
 #if AD_HAS_OWNED_BUFFER
@@ -1533,6 +1608,10 @@ static void ad_read_progress(ad_run *r, ad_task *t)
             return;
         if (e == EBADF)
             ad_lost_fd(r, id);
+#if AD_HAS_RECORD_READ
+        else if (!t->width && t->prefix == AD_READ_RECORD)
+            ad_record_result(r, t, NULL, 0, e);
+#endif
 #if AD_HAS_EXACT_READ
         else if (!t->width && t->prefix == AD_READ_EXACT)
             ad_exact_result(r, t, e);
@@ -1553,6 +1632,12 @@ static void ad_read_progress(ad_run *r, ad_task *t)
             ad_fail(r, AD_IO, EIO);
             return;
         }
+#if AD_HAS_RECORD_READ
+        if (t->prefix == AD_READ_RECORD) {
+            ad_record_result(r, t, data, (int)n, 0);
+            return;
+        }
+#endif
 #if AD_HAS_EXACT_READ
         if (t->prefix == AD_READ_EXACT
 #if AD_HAS_OWNED_BUFFER
@@ -1624,33 +1709,82 @@ static void ad_read_into(ad_run *r, ad_task *t, int id, int dst, int limit, int 
         ad_fail(r, AD_INVALID, limit);
         return;
     }
+#if AD_HAS_RECORD_READ
+    if (mode == AD_READ_RECORD) {
+        if (limit != t->read_capacity || dst > AD_LOCALS - 4) {
+            ad_fail(r, AD_INVALID, id);
+            return;
+        }
+        t->have = t->read_count;
+    } else
+#endif
+    {
 #if AD_HAS_OWNED_BUFFER
-    if ((mode != AD_READ_PREFIX && mode != AD_READ_EXACT
-         && mode != AD_READ_OWNED_PREFIX && mode != AD_READ_OWNED_EXACT
-        ) || ((mode == AD_READ_EXACT || mode == AD_READ_OWNED_PREFIX) && dst > AD_LOCALS - 4)
-        || (mode == AD_READ_OWNED_EXACT && dst > AD_LOCALS - 5)
-        || ((mode == AD_READ_OWNED_PREFIX || mode == AD_READ_OWNED_EXACT) && !t->owned_buffer)
-    ) {
-        ad_fail(r, AD_INVALID, id);
-        return;
-    }
-    t->prefix = (uint32_t)mode;
+        if ((mode != AD_READ_PREFIX && mode != AD_READ_EXACT
+             && mode != AD_READ_OWNED_PREFIX && mode != AD_READ_OWNED_EXACT
+            ) || ((mode == AD_READ_EXACT || mode == AD_READ_OWNED_PREFIX) && dst > AD_LOCALS - 4)
+            || (mode == AD_READ_OWNED_EXACT && dst > AD_LOCALS - 5)
+            || ((mode == AD_READ_OWNED_PREFIX || mode == AD_READ_OWNED_EXACT) && !t->owned_buffer)
+        ) {
+            ad_fail(r, AD_INVALID, id);
+            return;
+        }
 #elif AD_HAS_EXACT_READ
-    if (mode != AD_READ_PREFIX && (mode != AD_READ_EXACT || dst > AD_LOCALS - 4)) {
-        ad_fail(r, AD_INVALID, id);
-        return;
-    }
-    t->prefix = (uint32_t)mode;
+        if (mode != AD_READ_PREFIX && (mode != AD_READ_EXACT || dst > AD_LOCALS - 4)) {
+            ad_fail(r, AD_INVALID, id);
+            return;
+        }
 #else
-    (void)mode;
+        (void)mode;
+#endif
+        t->have = t->read_count = 0;
+    }
+#if AD_HAS_RECORD_READ || AD_HAS_EXACT_READ || AD_HAS_OWNED_BUFFER
+    t->prefix = (uint32_t)mode;
 #endif
     t->io_id = id;
     t->dst = dst;
     t->read_limit = limit;
-    t->width = t->have = t->read_count = 0;
+    t->width = 0;
     t->state = AD_READ;
     ad_read_progress(r, t);
     if (t->state == AD_READ) ad_watch_io(r, t);
+}
+#endif
+
+#if AD_HAS_RECORD_READ
+/* Consume buffered records by offset. Move an unfinished suffix only
+ * once, just before a refill, after the previous block's loan ends. */
+static void ad_record_next(ad_run *r, ad_task *t, int id, int dst, int separator)
+{
+    if (!ad_local(dst) || dst > AD_LOCALS - 4 || separator < -1 || separator > 255 ||
+        t->read_capacity < 1 || t->read_capacity > 4096
+#if AD_HAS_OWNED_BUFFER
+        || t->owned_buffer
+#endif
+    ) {
+        ad_fail(r, AD_INVALID, dst);
+        return;
+    }
+    int32_t *out = &t->v[dst];
+    int base = out[3], size = t->read_count;
+    if (base == -1) {
+        out[0] = AD_RECORD_END;
+        return;
+    }
+    if (base < 0 || base > size) {
+        ad_fail(r, AD_INVALID, base);
+        return;
+    }
+    const uint8_t *data = ad_slice_data(r, t, 0, size);
+    if (r->error || ad_record_find(data, base, base, size, separator, out)) return;
+    if (base) {
+        volatile uint8_t *p = (uint8_t *)&r->pool + 4 * t->read_base;
+        for (int i = base; i < size; ++i) p[i - base] = data[i];
+        t->read_count -= base;
+    }
+    out[1] = separator;
+    ad_read_into(r, t, id, dst, t->read_capacity, AD_READ_RECORD);
 }
 #endif
 

@@ -12,6 +12,63 @@ Apply the
 [language rules](ADAMAS_LANGUAGE_DESIGN_SDD.md) and
 [hybrid memory model](MEMORY_SDD.md) to both borrowed and owned forms.
 
+## Streaming records
+
+**Step 91 · 2026-12-31.** Use an awaited block when a record can span
+several reads from a nonblocking pipe or stream socket. This worker
+sums nonempty decimal lines. Its caller can match input failures and
+parse failures separately.
+
+```crystal
+async def sum_lines(feed : BorrowedInt32) : Int32 fails (RecordError | ParseError) no alloc
+  buffer = StaticArray(UInt8, 256).uninitialized
+  total = 0
+  try await feed.each_line(buffer) do |line|
+    if line.size == 0
+      next
+    end
+    total += try parse_int(line)
+  end
+  total
+end
+```
+
+The buffer is a task-local `StaticArray(UInt8, N).uninitialized` with
+literal capacity 1 through 4096. The limit applies to one payload,
+excluding its terminator. A stream can contain any number of records.
+
+| Operation | Terminator | Example input | Yielded byte views |
+| --- | --- | --- | --- |
+| `try await feed.each_line(buffer)` | LF or CRLF | `"a\r\n\nb\r"` | `"a"`, `""`, `"b\r"` |
+| `try await feed.each_record(buffer, 0_u8)` | One raw `UInt8` | `"\0a\0\0"` | `""`, `"a"`, `""` |
+
+Both statements take a single `do |record| ... end` block. The raw
+separator is evaluated once. Only line mode strips a CR immediately
+before LF. Empty input yields nothing. Each terminator completes one
+record, including an empty one. EOF yields a nonempty unterminated
+tail once. There is no decoding or quoting.
+
+The block borrows a read-only `Slice(UInt8)` until it exits. It can
+suspend, parse fields in place or call a synchronous helper. The
+compiler rejects escaping the view, accessing the reserved buffer or
+reading from the same descriptor inside the block. `next` continues
+with the next record. The loop owns read-ahead. A `break` discards
+any prefetched suffix, so use [limited reads](ADAMAS_SCHEDULER_SDD.md#reading-a-block)
+when a subsequent reader needs an exact stream position. The buffer's
+initialized length is zero after the loop.
+
+- `RecordError::TooLong(limit)` stops the worker when a payload exceeds
+  capacity. A payload exactly at the limit may still end with CRLF.
+- `RecordError::Failed(code, got)` reports the I/O error and bytes in
+  the current incomplete record, including a pending CR. No partial
+  record reaches the block on failure. Cancellation and descriptor loss
+  retain their usual scheduler behavior.
+
+The [stream reader](../spec/native/fixtures/hosted_scheduler/record_stream.adm)
+shows exhaustive error matching. The [field parser](../spec/native/fixtures/hosted_scheduler/record_resume.adm)
+combines nested loops, suspension and `try parse_int`. Both use the
+[fixed-storage implementation](FRONTIER_SDD.md#streaming-records).
+
 ## Iterating fields and lines
 
 **Step 90 · 2026-12-31.** Use `view.split(separator).each do |field|`
@@ -31,8 +88,8 @@ The table shows yield order. No array or string is constructed. LF
 ends a line and consumes a single immediately preceding CR within
 that line. All other bytes are data. The final unterminated line is
 visible. Neither operation reads beyond the given extent, refills the
-buffer, decodes UTF-8 or interprets quotes. A protocol reader must
-assemble a complete record when it spans multiple reads.
+buffer, decodes UTF-8 or interprets quotes. For input that spans several
+reads, use [streaming records](#streaming-records).
 
 Each block receives one read-only view. Nest the loops or pass the
 view to a synchronous helper. `next` and `break` target the nearest

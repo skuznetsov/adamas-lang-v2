@@ -1298,6 +1298,11 @@ EWOULDBLOCK or EINTR leaves the task parked. A positive count completes
 the wait immediately, even for a single byte. Zero means EOF. Read errors,
 lost descriptors and cancellation use the ordinary scheduler paths.
 
+For records delimited by LF, CRLF or a single byte, use
+[streaming records](ADAMAS_STDLIB_SDD.md#streaming-records). Their
+awaited blocks reuse this read and readiness path. The task keeps
+partial progress across waits and yields only complete payloads.
+
 `await feed.read_into(buffer)` requests the full capacity. For a framed
 stream use `await feed.read_into(buffer, limit)` to leave the next frame
 on the stream. The [example](../spec/native/fixtures/hosted_scheduler/framed_regions.adm)

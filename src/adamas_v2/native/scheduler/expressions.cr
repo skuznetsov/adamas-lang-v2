@@ -93,6 +93,10 @@ module AdamasV2
         return Value.new("t->v[#{dst}]", Kind::Bool)
       when .call_with_block?
         call, block = args
+        if awaited_record_call(call) || (call.kind.call? && call.name.in?("each_line", "each_record") &&
+           call.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized))
+          reject(call, "a record loop requires a try await statement with a block")
+        end
         if call.name == "spawn" && call.child_count == 0 && call.call_form.in?(CallForm::Implicit, CallForm::ParenthesizedDirect) &&
            block.kind.block? && block.block_parameters.empty?
           return spawn_block(block)
@@ -343,6 +347,9 @@ module AdamasV2
         end
         return effect("ad_cancel(r, t, #{id});") if node.name == "cancel" && args.empty?
       when .descriptor?
+        if node.name.in?("each_line", "each_record")
+          reject(node, "a record loop requires a try await statement with a block")
+        end
         write = node.name == "await_write" && args.size == 2
         if write || (node.name == "await_bytes" && args.size == 1)
           value = integer(args.first) if write
@@ -362,6 +369,7 @@ module AdamasV2
     end
 
     private def descriptor_access(node : SyntaxNode, slot : Int32, write : Bool) : Nil
+      reject(node, "cannot read the descriptor inside its record loop") if !write && slot == @frame.record_loop.try(&.[:source])
       reject(node, "a moved descriptor cannot be used again") if @frame.moved.includes?(slot)
       @frame.used << slot
       key = {@worker_ref, slot}

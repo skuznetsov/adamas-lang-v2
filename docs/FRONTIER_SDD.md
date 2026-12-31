@@ -14,11 +14,50 @@ bootstrap a way to split implementation files without global name lookup.
 | Priority | Direction | Evidence for the next decision |
 | --- | --- | --- |
 | P0 | [`adamas explain`](#explaining-scheduled-programs) for memory, effects and optimization choices | Compare target layout, retained awaits and allocation proof across changes. Current reports cover scheduled programs. Expand effect explanations as new library operations land. |
-| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. [Complete output](#complete-writes-from-a-borrowed-view) drains a view. [Owned reads](#checked-ownership-of-stream-bytes) pair with fixed-storage input. [Heap budgets](#live-byte-buffer-budgets) account for parallel owners. [Encoding and copying](#encoding-strings-and-copying-byte-values) pair caller storage with owned results. [Formatting](#formatting-one-value) applies both contracts to numbers and strings. [Decimal parsing](#parsing-decimal-numbers) consumes text or a borrowed view in place. [Field and line iteration](#iterating-borrowed-byte-fields-and-lines) yields scoped views from a complete input range. |
+| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. [Complete output](#complete-writes-from-a-borrowed-view) drains a view. [Owned reads](#checked-ownership-of-stream-bytes) pair with fixed-storage input. [Heap budgets](#live-byte-buffer-budgets) account for parallel owners. [Encoding and copying](#encoding-strings-and-copying-byte-values) pair caller storage with owned results. [Formatting](#formatting-one-value) applies both contracts to numbers and strings. [Decimal parsing](#parsing-decimal-numbers) consumes text or a borrowed view in place. [Field and line iteration](#iterating-borrowed-byte-fields-and-lines) yields scoped views from a complete input range. [Streaming records](#streaming-records) span multiple reads. |
 | P1 | Checked `derive` and code generation | Show expanded code, source locations, imported dependencies and inferred effects. Refuse a hidden allocation under `no alloc`. |
 | P1 | Executable guide for AI agents | Compile and run the documented examples, and check the expected diagnostics of invalid examples. |
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
+
+## Streaming records
+
+**Step 91 · 2026-12-31.** At `ae02bc69`, applying `lines` separately
+to successive `read_into` prefixes could expose an incomplete record or
+split CRLF into two boundaries. The [awaited record loops](ADAMAS_STDLIB_SDD.md#streaming-records)
+now deliver one scoped `Slice(UInt8)` per record. The block can suspend
+or parse fields in place. `RecordError` distinguishes overflow from a
+read failure with partial progress. The loop consumes read-ahead, so
+an early exit can discard bytes already fetched from the descriptor.
+
+[Lowering](../src/adamas_v2/native/scheduler/records.cr) reserves the
+fixed buffer and read access to the descriptor for the loop, freezes
+the separator and reuses the normal typed `try` and block exits. The
+[runtime](../src/adamas_v2/native/scheduler/runtime.c) shares
+`ad_read_into`, readiness and replay. It scans fresh bytes once, yields
+complete records by offset and moves only an unfinished suffix before
+refilling. A full buffer uses one byte of existing read scratch to
+distinguish a delimiter, EOF and overflow. A pending CR is encoded in
+the progress count without extending the addressable buffer. No pointer
+survives a wait or pool relocation. Each read attempt still issues at
+most one syscall, and no extra task is launched.
+
+The [whole-input oracle](../spec/native/fixtures/hosted_scheduler/record_stream.c)
+compares native pipes and every replay partition for 340 nonempty
+sequences up to four bytes over NUL, CR, LF and A, plus explicit
+boundary and fault cases at capacities 1 and 5.
+[Resume tests](../spec/native/fixtures/hosted_scheduler/record_resume.c)
+check FIFO start order, cancellation with a live or pending record,
+pool moves, unobserved failures and consumption of replay events.
+[Contract tests](../spec/native/adamas_scheduler_records_spec.cr)
+reject escaping loans and competing reads. The
+[CLI check](../spec/cli/explain_heap_spec.cr) requires zero heap bytes
+and source, IR and object proof. The
+[Linux publication tests](../spec/native/adamas_scheduler_linux_spec.cr)
+check AArch64 and x86-64 objects and reject an injected allocation in
+either record delivery or refill before publication on AArch64.
+Recheck these gates after changing the read state, payload layout or
+loan lifetime.
 
 ## Iterating borrowed byte fields and lines
 
