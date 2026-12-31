@@ -1,0 +1,51 @@
+fun format_owned(mode : Int32) : Int32
+  if mode == 0
+    match format("λé")
+    when ok(bytes)
+      if bytes.size == 4 && bytes.capacity == 4 && bytes[0] == 206 && bytes[1] == 187 &&
+         bytes[2] == 195 && bytes[3] == 169
+        10
+      else
+        -10
+      end
+    when AllocationError::OutOfMemory(requested) then -1000 - requested
+    else -999
+    end
+  elsif mode == 1
+    match format(2147483647_i32)
+    when ok(bytes)
+      if bytes.size == 10 && bytes.capacity == 10 && bytes[0] == 50 && bytes[1] == 49 &&
+         bytes[2] == 52 && bytes[3] == 55 && bytes[4] == 52 && bytes[5] == 56 &&
+         bytes[6] == 51 && bytes[7] == 54 && bytes[8] == 52 && bytes[9] == 55
+        20
+      else
+        -20
+      end
+    when AllocationError::OutOfMemory(requested) then -1000 - requested
+    else -999
+    end
+  elsif mode == 2
+    match format("")
+    when ok(bytes)
+      if bytes.size == 0 && bytes.capacity == 1
+        30
+      else
+        -30
+      end
+    when AllocationError::OutOfMemory(requested) then -1000 - requested
+    else -999
+    end
+  else
+    attempt = 0
+    requested = 0
+    while attempt < 2
+      match format(-42)
+      when ok(bytes) then return requested * 100 + bytes.capacity * 10 + bytes.size
+      when AllocationError::OutOfMemory(count) then requested = count
+      else return -1
+      end
+      attempt += 1
+    end
+    -2
+  end
+end

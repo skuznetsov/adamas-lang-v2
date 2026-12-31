@@ -79,6 +79,21 @@ end
 
 describe "hosted scheduler requested heap peak" do
   {"debug", "release"}.each do |mode|
+    it "releases a formatted UInt64 on cancellation before a fallible decimal request in #{mode}" do
+      run = SchedulerHeapPeakSpec.run(mode, "heap_peak_format_cancel.adm", include_failure: true)
+      result = run[:normal]
+      result[:value].should eq(20 + 45 + 52 + 50)
+      run[:explained_peak].should eq(20_i64)
+      failed = run[:failure].not_nil!
+      failed[:value].should eq(-3)
+      {result, failed}.each do |observation|
+        observation[:peak_bytes].should eq(20_i64)
+        observation[:requests].should eq(2_u64)
+        observation[:allocations].should eq(observation[:releases])
+        observation[:live_bytes].should eq(0_u64)
+      end
+    end
+
     it "charges a moved UTF-8 owner once alongside a binary copy in #{mode}" do
       run = SchedulerHeapPeakSpec.run(mode, "heap_peak_pairs.adm", include_failure: true)
       result = run[:normal]

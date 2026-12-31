@@ -1,0 +1,36 @@
+fun format_small(reuse : Int32) : Int32
+  match ByteBuffer.new(4)
+  when ok(target)
+    match format_into(target, "abcd")
+    when ok(size)
+      if size != 4 || target.size != 4 || target[0] != 97 || target[1] != 98 || target[2] != 99 || target[3] != 100
+        return -10
+      end
+    when BufferError::TooSmall(required) then return -100 - required
+    end
+
+    match format_into(target, "λéZ")
+    when ok(size) then return -20 - size
+    when BufferError::TooSmall(required)
+      view = target.slice
+      if required != 5 || target.size != 0 || view.size != 0
+        return -200 - required
+      end
+    end
+
+    if reuse == 0
+      return 20
+    end
+    match format_into(target, "é")
+    when ok(size)
+      if size == 2 && target.size == 2 && target[0] == 195 && target[1] == 169
+        30
+      else
+        -30
+      end
+    when BufferError::TooSmall(required) then -300 - required
+    end
+  when AllocationError::OutOfMemory(requested) then -1000 - requested
+  else -999
+  end
+end

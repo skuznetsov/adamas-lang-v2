@@ -1,0 +1,39 @@
+async def delayed(entered : Channel(Int32), gate : Channel(Int32)) : Int32
+  entered.send(1)
+  gate.receive
+end
+
+async def render(mode : Int32, entered : Channel(Int32), gate : Channel(Int32)) : Int32
+  scope do
+    if mode == 0
+      match format(await delayed(entered, gate))
+      when ok(bytes) then bytes.size
+      else -1
+      end
+    else
+      match format("abcd")
+      when ok(dst)
+        match format_into(dst, await delayed(entered, gate))
+        when ok(n) then n
+        else -2
+        end
+      else -3
+      end
+    end
+  end
+end
+
+fun format_wait(mode : Int32) : Int32
+  scope do
+    entered = Channel(Int32).new
+    gate = Channel(Int32).new
+    job = render(mode, entered, gate)
+    entered.receive
+    job.cancel
+    rows = Task.all_settled(job)
+    match rows[0]
+    when cancelled then 42
+    else -4
+    end
+  end
+end

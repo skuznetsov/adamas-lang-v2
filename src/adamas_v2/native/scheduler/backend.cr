@@ -9,6 +9,7 @@ require "./expressions"
 require "./read_buffer"
 require "./owned_buffer"
 require "./buffer_pairs"
+require "./format"
 require "./byte_slices"
 require "./synchronous_helpers"
 require "./module_callables"
@@ -105,6 +106,7 @@ module AdamasV2
         @storage.emit(io, admission_fds, @has_mux) if no_alloc?
         io << RUNTIME << "\n"
         emit_encoder(io) if @has_encoder
+        @float_formats.each { |name| emit_float_formatter(io, name) }
         if @has_io || replay?
           io << "static int ad_slot_access(int index) {\n"
           index = 0

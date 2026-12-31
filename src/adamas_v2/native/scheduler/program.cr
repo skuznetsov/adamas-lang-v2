@@ -107,7 +107,7 @@ module AdamasV2
     def self.lower?(origins : ProjectSourceOrigins, *, replay : Bool = false, profile : Bool = false, explain : Bool = false) : self?
       tree = origins.root_origin.tree
       return unless tree.language_profile.experimental_adamas?
-      scheduled = scheduled?(tree)
+      scheduled = scheduled?(origins)
       values = value_modules?(origins) || (origins.adamas_modules? && borrowed_module_entry?(tree))
       return unless scheduled || values
       modules = origins if origins.origin_count > 1 || values
@@ -134,17 +134,32 @@ module AdamasV2
       first.kind.parameter? && first.child_count == 1 && path?(tree, tree.resolve(first.children.first), "BorrowedBytes")
     end
 
-    private def self.scheduled?(tree : SyntaxTree) : Bool
+    private def self.scheduled?(origins : ProjectSourceOrigins) : Bool
+      tree = origins.root_origin.tree
       return true if tree.first_async_worker_span
       nodes = tree.nodes
       declared = Set(String).new
       buffer_declared = false
+      format_call = false
       nodes.each do |decl|
+        format_call ||= decl.kind.call? && decl.name.in?("format", "format_into")
         if type_declaration?(decl) && decl.child_count > 0 && path?(tree, tree.resolve(decl.children.first), "ByteBuffer")
           buffer_declared = true
         end
         next unless decl.kind.function_def? || decl.kind.method_def?
         declared << decl.name.not_nil!
+      end
+      # A direct import can bind a plain scalar call before the scheduler
+      # is selected. Preserve its C ABI. Private and indirect names do not
+      # shadow the built-ins in the root.
+      if format_call && origins.adamas_modules?
+        origins.origins.each do |unit|
+          next if unit.tree.same?(tree) || !unit.tree.has_module_exports?
+          unit.tree.nodes.each do |decl|
+            next unless decl.name.in?("format", "format_into") && (decl.kind.function_def? || decl.kind.method_def?)
+            declared << decl.name.not_nil! if origins.admits_call?(origins.root_origin, unit.ref(decl.ref), unit)
+          end
+        end
       end
       nodes.any? do |node|
         if node.kind.call_with_block?
@@ -172,6 +187,8 @@ module AdamasV2
           next false unless node.child_count == 1 && !declared.includes?("await") && !tree.root_c_exports.empty? &&
                             node.call_form.in?(CallForm::ImplicitArguments, CallForm::ParenthesizedDirect)
           buffer_transfer_call?(tree.resolve(node.children.first))
+        when "format", "format_into"
+          !declared.includes?(node.name) && node.call_form.in?(CallForm::ImplicitArguments, CallForm::ParenthesizedDirect)
         when "encode_into", "copy_into"
           # Also diagnose an unobserved replacement in a plain export.
           node.child_count > 1 && !tree.root_c_exports.empty? && !declared.includes?(node.name) && buffer_pair_call?(node)

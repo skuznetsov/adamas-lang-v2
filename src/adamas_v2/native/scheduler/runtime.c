@@ -488,6 +488,26 @@ static volatile uint8_t *ad_buffer_begin(ad_run *r, ad_task *t, int size, int ow
     }
     return (uint8_t *)&r->pool + 4 * t->read_base;
 }
+
+/* A signed input is sign-extended to 64 bits before conversion to unsigned.
+ * Subtraction is modulo 2^64, including for the most negative Int64.
+ * Count first, then fill backwards in the checked destination. */
+static void ad_decimal(ad_run *r, ad_task *t, uint64_t bits, int is_signed, int owned, int dst)
+{
+    int negative = is_signed && (bits >> 63);
+    uint64_t magnitude = negative ? UINT64_C(0) - bits : bits;
+    int size = negative + 1;
+    for (uint64_t n = magnitude; n >= 10; n /= 10) ++size;
+    volatile uint8_t *p = ad_buffer_begin(r, t, size, owned, dst);
+    if (!p) return;
+    int i = size;
+    do {
+        p[--i] = (uint8_t)('0' + magnitude % 10);
+        magnitude /= 10;
+    } while (magnitude);
+    if (negative) p[0] = '-';
+    t->read_count = size;
+}
 #endif
 
 /* Release task storage even in a unit without descriptors. Remove ownership

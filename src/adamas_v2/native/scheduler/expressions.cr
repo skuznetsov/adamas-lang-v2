@@ -141,6 +141,9 @@ module AdamasV2
             explain_await(node, operand, task.kind, "retained") if @facts
             return await_task(node, task, allow_outcome)
           end
+          if node.name.in?("format", "format_into") && !callable_named?(node.name.not_nil!)
+            return format_call(node, args, allow_outcome)
+          end
           if node.name == "sleep_ms" && args.size == 1
             ms = timeout(args.first)
             return effect("ad_sleep(r, t, #{ms});")

@@ -240,6 +240,7 @@ module AdamasV2
       @storage = candidate.storage
       @cases = candidate.cases
       @strings = candidate.strings
+      @float_spellings = candidate.float_spellings
       @local_edges = candidate.local_edges
       @profile_offsets = candidate.profile_offsets
       @private_await = true

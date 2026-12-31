@@ -1,0 +1,48 @@
+fun format_into_case(mode : Int32, runtime : Int32, index : Int32) : Int32 no alloc
+  target = StaticArray(UInt8, 20).uninitialized
+  size = -1
+  if mode == 0
+    match format_into(target, runtime)
+    when ok(count) then size = count
+    when BufferError::TooSmall(required) then return -100 - required
+    end
+  elsif mode == 1
+    match format_into(target, -9223372036854775808_i64)
+    when ok(count) then size = count
+    when BufferError::TooSmall(required) then return -100 - required
+    end
+  elsif mode == 2
+    match format_into(target, 9223372036854775807_i64)
+    when ok(count) then size = count
+    when BufferError::TooSmall(required) then return -100 - required
+    end
+  elsif mode == 3
+    match format_into(target, 255_u8)
+    when ok(count) then size = count
+    when BufferError::TooSmall(required) then return -100 - required
+    end
+  elsif mode == 4
+    match format_into(target, 4294967295_u32)
+    when ok(count) then size = count
+    when BufferError::TooSmall(required) then return -100 - required
+    end
+  elsif mode == 5
+    match format_into(target, 18446744073709551615_u64)
+    when ok(count) then size = count
+    when BufferError::TooSmall(required) then return -100 - required
+    end
+  else
+    match format_into(target, "λ\n\té")
+    when ok(count) then size = count
+    when BufferError::TooSmall(required) then return -100 - required
+    end
+  end
+
+  if index == -1
+    size
+  elsif index < 0 || index >= size
+    -999
+  else
+    target[index]
+  end
+end

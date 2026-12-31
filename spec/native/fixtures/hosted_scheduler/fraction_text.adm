@@ -1,0 +1,35 @@
+async def fraction(flag : Int32) : Float64 no alloc
+  if flag == 0
+    -0.0
+  else
+    -2.500
+  end
+end
+
+fun numbers(flag : Int32) : Int32 no alloc
+  scope do
+    dst = StaticArray(UInt8, 4).uninitialized
+    match format_into(dst, 0.25_f32)
+    when ok(n)
+      if n != 4 || dst[0] != 48 || dst[1] != 46 || dst[2] != 50 || dst[3] != 53
+        return -1
+      end
+    else return -2
+    end
+    match format_into(dst, await fraction(flag))
+    when ok(n)
+      if flag == 0
+        if n == 3 && dst[0] == 48 && dst[1] == 46 && dst[2] == 48
+          3
+        else
+          -3
+        end
+      elsif n == 4 && dst[0] == 45 && dst[1] == 50 && dst[2] == 46 && dst[3] == 53
+        4
+      else
+        -4
+      end
+    when BufferError::TooSmall(required) then 0 - required
+    end
+  end
+end

@@ -1179,6 +1179,7 @@ end
 | `ByteBuffer.new(n)` | Capacity `n`, initial size zero | None |
 | `text.encode` | All UTF-8 bytes, capacity at least one even for empty text | None |
 | `data.copy` | All bytes of an initialized byte array or tuple | None |
+| `format(value)` | UTF-8 representation of a number or string, capacity at least one | None |
 | `await feed.read(n)` | First available prefix up to `n` bytes, empty at clean EOF | `ReadError::Failed(code)` |
 | `await feed.read_exactly(n)` | Exactly `n` initialized bytes | `ExactReadError::End`, `Truncated(got)` or `Failed(code, got)` |
 
@@ -1191,10 +1192,12 @@ calls also accept a live `ByteBuffer`. Their existing error rules apply.
 The host still supplies nonblocking descriptors and owns `SIGPIPE` policy.
 
 [String encoding and byte copying](ADAMAS_STDLIB_SDD.md#encoding-text-and-copying-bytes)
+and [formatting](ADAMAS_STDLIB_SDD.md#formatting-numbers-and-strings)
 also produce owners or replace the prefix of caller storage. Each
 conversion and its prefix update occupy one scheduler turn. The
-receiver can suspend before that turn. Recheck the destination after
-evaluating it. No pointer travels in a task word or survives a yield.
+receiver or the value in `format_into(dst, value)` can suspend before
+that turn. Recheck the destination after evaluating the input. No
+pointer travels in a task word or survives a yield.
 
 - Bind a fresh local with `try` or handle `match` with a separate,
   unguarded `when ok(bytes)`. Read `bytes.size` and `bytes.capacity`.

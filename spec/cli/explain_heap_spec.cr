@@ -288,6 +288,71 @@ describe "adamas explain heap limits" do
       comparison["heap_delta"]["changed"].as_bool.should be_false
       comparison["memory_delta"]["run_bytes"].as_i.should eq(0)
 
+      # Charged capacity tracks the formatted byte bound. Numeric widths
+      # are independent of unrelated text and closed float domains.
+      number = known.sub("ByteBuffer.new(37)", "format(n)")
+      File.write(main, number)
+      invoke.call(scratch, %w(--baseline number.json main.adm --json), 0)
+      actual, _ = invoke.call(scratch, %w(--check --baseline number.json main.adm --max-heap-bytes 11 --json), 0)
+      formatted = JSON.parse(actual)["report"]["after"]
+      formatted["memory"]["heap_peak_bytes"].as_i.should eq(11)
+      request = formatted["memory"]["heap"]["sites"][0]
+      request["operation"].as_s.should eq("format")
+      request["capacity_bytes"].as_i.should eq(11)
+      operation = formatted["buffer_operations"][0]
+      operation["bytes_bound"].as_i.should eq(11)
+      operation["allocates"].as_bool.should be_true
+      operation["error_type"].as_s.should eq("AllocationError")
+      invoke.call(scratch, %w(--check main.adm --max-heap-bytes 10 --json), 3)
+      human, _ = invoke.call(scratch, %w(main.adm), 0)
+      human.should contain("format  <= 11 bytes  owned ByteBuffer, AllocationError")
+
+      File.write(main, number.sub("format(n)", "format(-42)"))
+      changed_format, _ = invoke.call(scratch, %w(--diff --baseline number.json main.adm --json), 0)
+      JSON.parse(changed_format)["memory_delta"]["heap_peak_bytes"].as_i.should eq(-8)
+      spoof = JSON.parse(File.read(File.join(scratch, "number.json"))).as_h
+      spoof.delete("sha256")
+      spoof["report"]["buffer_operations"][0].as_h["bytes_bound"] = JSON::Any.new(10_i64)
+      spoof["sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(spoof.to_json))
+      File.write(File.join(scratch, "spoof.json"), spoof.to_pretty_json + "\n")
+      invalid, _ = invoke.call(scratch, %w(--check --baseline spoof.json main.adm --json), 1)
+      JSON.parse(invalid)["diagnostics"][0]["code"].as_s.should eq("InvalidBaseline")
+
+      File.write(main, indirect.sub("value.encode", "format(value)"))
+      text, _ = invoke.call(scratch, %w(--suggest main.adm --json), 0)
+      JSON.parse(text)["report"]["memory"]["heap_peak_bytes"].as_i.should eq(9)
+      floating = indirect.sub("String", "Float64").sub("\"x\"", "0.0").sub("\"é€😀\"", "-123.5")
+        .sub("value.encode", "format(value)").sub("value = await", "unrelated = \"long literal\"\n    value = await")
+      File.write(main, floating)
+      invoke.call(scratch, %w(--baseline float.json main.adm --json), 0)
+      late, _ = invoke.call(scratch, %w(--check --baseline float.json main.adm --max-heap-bytes 6 --json), 0)
+      rounded = JSON.parse(late)["report"]["after"]
+      rounded["buffer_operations"][0]["bytes_bound"].as_i.should eq(6)
+      rounded["memory"]["heap_peak_bytes"].as_i.should eq(6)
+
+      File.write(main, <<-ADM)
+        fun decimal(n : Int32) : Int32 no alloc
+          dst = StaticArray(UInt8, 11).uninitialized
+          match format_into(dst, "é")
+          when ok(written) then written
+          when BufferError::TooSmall(required) then 0 - required
+          end
+          match format_into(dst, n)
+          when ok(written) then written
+          when BufferError::TooSmall(required) then 0 - required
+          end
+        end
+        ADM
+      invoke.call(scratch, %w(--baseline fixed-format.json main.adm --json), 0)
+      fixed_json, _ = invoke.call(scratch, %w(--check --baseline fixed-format.json main.adm --require-no-alloc --max-heap-bytes 0 --json), 0)
+      fixed_format = JSON.parse(fixed_json)["report"]["after"]
+      %w(source ir object).each { |key| fixed_format["no_alloc"][key].as_bool.should be_true }
+      fixed_format["buffer_operations"].as_a.map do |op|
+        {op["operation"].as_s, op["bytes_bound"].as_i, op["allocates"].as_bool, op["error_type"].as_s}
+      end.should eq([{"format_into", 2, false, "BufferError"}, {"format_into", 11, false, "BufferError"}])
+      human, _ = invoke.call(scratch, %w(main.adm), 0)
+      human.should contain("format_into  <= 11 bytes  caller storage, no allocation, BufferError::TooSmall")
+
       ["not-a-number", "9223372036854775808"].each do |value|
         usage_json, err = invoke.call(scratch, [
           "--check", "main.adm", "--max-heap-bytes", value, "--json",

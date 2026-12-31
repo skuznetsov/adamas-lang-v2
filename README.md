@@ -184,6 +184,35 @@ project=spec/native/fixtures/hosted_scheduler
 ./adamas explain --check heap_peak_pairs.adm --project-root "$project" --max-heap-bytes 12 --json
 ```
 
+### Format a number or string
+
+An `Int32` needs at most 11 bytes, including the sign. The result
+of `format_into` is the number of bytes written. A short destination
+reports the required size and exposes no readable bytes.
+
+```crystal
+fun decimal(n : Int32) : Int32 no alloc
+  dst = StaticArray(UInt8, 11).uninitialized
+  match format_into(dst, n)
+  when ok(written) then written
+  when BufferError::TooSmall(required) then 0 - required
+  end
+end
+```
+
+For an independent owner, match `format(n)` on hosted macOS ARM64.
+The value `-42` requests three bytes. An allocation failure reports
+`AllocationError::OutOfMemory(3)`. Both calls also accept
+[finite scheduled floats and UTF-8 strings](docs/ADAMAS_STDLIB_SDD.md#formatting-numbers-and-strings).
+Check the fixed-storage example and the peak of a cancelled owner
+followed by a smaller request with these commands.
+
+```sh
+project=spec/native/fixtures/hosted_scheduler
+./adamas explain --check format_into.adm --project-root "$project" --mode release --require-no-alloc --max-heap-bytes 0
+./adamas explain --check heap_peak_format_cancel.adm --project-root "$project" --mode release --max-heap-bytes 20
+```
+
 ### Keep a scheduler baseline in Git
 
 Save a known-good build once, then commit `scheduler.json` with the

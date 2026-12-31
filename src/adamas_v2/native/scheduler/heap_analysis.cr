@@ -13,9 +13,11 @@ module AdamasV2
   private class SchedulerProgram
     # A worker can be invoked with different capacities. Keep the operand
     # symbolic until the caller and (for a move) the incoming owner are known.
-    private record HeapCapacity, literal : Int32? = nil, parameter : Int32? = nil, incoming : Bool = false, encoded : Bool = false do
-      def resolve(args : Array(Int64?), owner : Int64?, max_text_bytes : Int32) : Int64?
-        return Math.max(1, max_text_bytes).to_i64 if encoded
+    private record HeapCapacity, literal : Int32? = nil, parameter : Int32? = nil, incoming : Bool = false, encoded : String? = nil do
+      def resolve(args : Array(Int64?), owner : Int64?, byte_bounds : Hash(String, Int32)) : Int64?
+        if domain = encoded
+          return Math.max(1, byte_bounds[domain]).to_i64
+        end
         return owner if incoming
         if slot = parameter
           return args[slot]?
@@ -99,7 +101,7 @@ module AdamasV2
       @bodies = {} of NodeRef => HeapBody
       @sites = {} of SchedulerLocation => SchedulerHeapSite
       @moves = Set(Int32).new
-      @max_text_bytes = 0
+      @byte_bounds = {} of String => Int32
       @largest = 0_i64
       @repeated = false
       @unknown = false
@@ -140,7 +142,7 @@ module AdamasV2
         @bodies[ref] = HeapBody.new
       end
 
-      def explanation(slots : Int32, steps : Array(String), observable_waits : Bool, @max_text_bytes : Int32) : SchedulerHeapExplanation
+      def explanation(slots : Int32, steps : Array(String), observable_waits : Bool, @byte_bounds : Hash(String, Int32)) : SchedulerHeapExplanation
         @remaining = MAX_EVENTS
         result = evaluate(root, [] of Int64?, nil, 0)
         sites = @sites.values.sort_by { |site| {site.location.path, site.location.start_byte} }
@@ -162,7 +164,7 @@ module AdamasV2
       private record Usage, peak : Int64, residual : Int64
 
       private def allocation(event : HeapAllocation, args : Array(Int64?), incoming : Int64?) : Int64
-        size = event.capacity.resolve(args, incoming, @max_text_bytes)
+        size = event.capacity.resolve(args, incoming, @byte_bounds)
         @unknown = true unless size
         request = size || 0_i64
         @largest = Math.max(@largest, request)
@@ -188,10 +190,10 @@ module AdamasV2
           when HeapAllocation
             peak = Math.max(peak, live + allocation(event, args, incoming))
           when HeapLaunch
-            held = event.owner.try(&.resolve(args, incoming, @max_text_bytes)) || 0_i64
+            held = event.owner.try(&.resolve(args, incoming, @byte_bounds)) || 0_i64
             @moves << event.pc if event.move
             # An inline block copies scalar bindings from this activation.
-            actual = event.args.try(&.map(&.resolve(args, incoming, @max_text_bytes))) || args
+            actual = event.args.try(&.map(&.resolve(args, incoming, @byte_bounds))) || args
             child = evaluate(@bodies[event.target], actual, event.move ? held : nil, depth + 1)
             return Usage.new(0_i64, 0_i64) if @remaining < 0
             active[event.pc] = child

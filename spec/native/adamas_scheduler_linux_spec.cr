@@ -168,6 +168,37 @@ end
 
 describe "Linux scheduler no alloc publication" do
   {"aarch64", "x86_64"}.each do |arch|
+    it "proves bounded formatting with runtime integers and transported floats on #{arch}" do
+      decimal = <<-ADM
+        fun packet(n : Int32) : Int32 no alloc
+          dst = StaticArray(UInt8, 20).uninitialized
+          match format_into(dst, n)
+          when ok(count)
+            first = dst[0]
+            match format_into(dst, 18446744073709551615_u64)
+            when ok(written) then first + count + written + dst[19]
+            when BufferError::TooSmall(required) then 0 - required
+            end
+          when BufferError::TooSmall(required) then 0 - required
+          end
+        end
+        ADM
+      floats = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/fraction_text.adm"))
+      { {decimal, [11, 20]}, {floats, [4, 4]} }.each do |source, sizes|
+        AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-format") do |dir|
+          result = LinuxSchedulerSpec.compile(dir, source, arch, "release", explain: true)
+          result.success?.should be_true, result.diagnostic.try(&.message)
+          report = result.explanation.not_nil!
+          report.no_alloc?.should be_true
+          report.buffer_operations.map(&.bytes_bound).should eq(sizes)
+          report.heap.not_nil!.peak_bytes.should eq(0)
+          published = LinuxSchedulerSpec.compile(dir, source, arch, "release")
+          published.success?.should be_true, published.diagnostic.try(&.message)
+          LinuxSchedulerSpec.check_elf(published.export_paths.not_nil![:object_path], arch, 1)
+        end
+      end
+    end
+
     it "proves bounded UTF-8 and binary replacement on #{arch} in release" do
       source = <<-ADM
         fun convert() : Int32 no alloc

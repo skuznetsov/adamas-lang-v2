@@ -192,7 +192,7 @@ module AdamasV2
           capacity = site["capacity_bytes"].as_i64? unless site["capacity_bytes"].raw.nil?
           invalid!("invalid heap capacity") if capacity && !(0 <= capacity <= Int32::MAX)
           operation = site["operation"].as_s
-          unless operation.in?("ByteBuffer.new", "read", "read_exactly", "encode", "copy")
+          unless operation.in?("ByteBuffer.new", "read", "read_exactly") || SchedulerBufferOperation::OWNED.includes?(operation)
             invalid!("invalid heap operation")
           end
           SchedulerHeapSite.new(location(site["location"]), operation, capacity)
@@ -218,7 +218,7 @@ module AdamasV2
           name = item["operation"].as_s
           size = item["bytes_bound"].as_i
           loc = location(item["location"])
-          unless name.in?("encode", "encode_into", "copy", "copy_into") && size >= 0 &&
+          unless (SchedulerBufferOperation::OWNED.includes?(name) || SchedulerBufferOperation::BOUNDED.includes?(name)) && size >= 0 &&
                  (!name.starts_with?("copy") || size.in?(1..64)) && loc.start_byte < loc.end_byte
             invalid!("invalid buffer operation")
           end
@@ -231,7 +231,7 @@ module AdamasV2
       invalid!("duplicate buffer location") unless buffers.size == by_location.size
       charged = 0
       heap.try &.sites.each do |request|
-        next unless request.operation.in?("encode", "copy")
+        next unless SchedulerBufferOperation::OWNED.includes?(request.operation)
         site = by_location[request.location]?
         unless site && site.operation == request.operation && request.capacity_bytes == Math.max(1, site.bytes_bound)
           invalid!("inconsistent buffer allocation")

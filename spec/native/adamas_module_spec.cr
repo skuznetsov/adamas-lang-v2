@@ -266,6 +266,31 @@ describe "explicit Adamas module visibility" do
     end
   end
 
+  it "keeps the scalar C ABI for direct imports named format and format_into" do
+    with_adamas_modules do |project, session, compiler|
+      File.write(File.join(project, "main.adm"), <<-ADM
+        import "./dep"
+        fun score(n : Int32) : Int32 no alloc
+          format_into(format(n), 1)
+        end
+        ADM
+      )
+      File.write(File.join(project, "dep.adm"), <<-ADM
+        export def format(n : Int32) : Int32 no alloc
+          n + 1
+        end
+        export def format_into(n : Int32, k : Int32) : Int32 no alloc
+          n + k
+        end
+        ADM
+      )
+      result = compiler.compile(module_snapshot(project, session), File.join(project, "out"),
+        AdamasV2::PinnedCrystalProfileLock::TARGET, "release")
+      result.success?.should be_true, result.diagnostic.try(&.message)
+      File.read(result.export_paths.not_nil![:header_path]).should contain("int32_t score(int32_t);")
+    end
+  end
+
   it "links only the root C entry and compares the imported lexer predicate on every byte" do
     with_adamas_modules do |project, session, compiler|
       fixtures = File.join(__DIR__, "fixtures", "adamas_modules")

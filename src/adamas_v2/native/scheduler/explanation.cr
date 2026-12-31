@@ -19,8 +19,11 @@ module AdamasV2
   end
 
   record SchedulerBufferOperation, location : SchedulerLocation, operation : String, bytes_bound : Int32 do
+    OWNED   = {"encode", "copy", "format"}
+    BOUNDED = {"encode_into", "copy_into", "format_into"}
+
     def allocates? : Bool
-      operation.in?("encode", "copy")
+      OWNED.includes?(operation)
     end
   end
 
@@ -38,7 +41,7 @@ module AdamasV2
     # used by the optimizer, but show the whole await in the source file.
     private class LoweringFacts
       getter origins : ProjectSourceOrigins
-      getter buffer_sites = {} of SchedulerLocation => Tuple(String, Int32?)
+      getter buffer_sites = {} of SchedulerLocation => Tuple(String, BufferBound)
       getter frame_words = 0
       getter frame_peak : SchedulerLocation?
       getter sites = {} of Tuple(NodeRef, String) => SchedulerAwaitExplanation
@@ -132,12 +135,13 @@ module AdamasV2
         end
       end
       sites.sort_by! { |site| {site.path, site.location.start_byte, site.decision} }
-      # An indirect String can come from a worker lowered after the caller.
-      # Resolve its closed literal domain only once the dispatcher is final.
-      max_text_bytes = @strings.each_key.max_of?(&.bytesize) || 0
+      # An indirect String or float can come from a later worker. Resolve
+      # each closed domain separately once the dispatcher is final.
+      bounds = {"String" => @strings.each_key.max_of?(&.bytesize) || 0}
+      @float_spellings.each { |name, values| bounds[name] = values.each_value.max_of?(&.bytesize) || 0 }
       heap = if @has_owned_buffer
                waits = @has_io || @has_timer || @has_mux || @has_failure || @has_race || @has_settlement || @has_completions || @has_continuation
-               @heap_analysis.not_nil!.explanation(layout.task_capacity, @cases, waits, max_text_bytes)
+               @heap_analysis.not_nil!.explanation(layout.task_capacity, @cases, waits, bounds)
              else
                SchedulerHeapExplanation.empty
              end
@@ -147,7 +151,7 @@ module AdamasV2
       requests = heap.sites.map(&.location).to_set
       operations = [] of SchedulerBufferOperation
       facts.buffer_sites.each do |location, (operation, size)|
-        site = SchedulerBufferOperation.new(location, operation, size || max_text_bytes)
+        site = SchedulerBufferOperation.new(location, operation, size.is_a?(Int32) ? size : bounds[size])
         operations << site if !site.allocates? || requests.includes?(location)
       end
       operations.sort_by! { |op| {op.location.path, op.location.start_byte} }

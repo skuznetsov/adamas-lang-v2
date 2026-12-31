@@ -14,11 +14,57 @@ bootstrap a way to split implementation files without global name lookup.
 | Priority | Direction | Evidence for the next decision |
 | --- | --- | --- |
 | P0 | [`adamas explain`](#explaining-scheduled-programs) for memory, effects and optimization choices | Compare target layout, retained awaits and allocation proof across changes. Current reports cover scheduled programs. Expand effect explanations as new library operations land. |
-| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. [Complete output](#complete-writes-from-a-borrowed-view) drains a view. [Owned reads](#checked-ownership-of-stream-bytes) pair with fixed-storage input. [Heap budgets](#live-byte-buffer-budgets) account for parallel owners. [Encoding and copying](#encoding-strings-and-copying-byte-values) pair caller storage with owned results. |
+| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. [Complete output](#complete-writes-from-a-borrowed-view) drains a view. [Owned reads](#checked-ownership-of-stream-bytes) pair with fixed-storage input. [Heap budgets](#live-byte-buffer-budgets) account for parallel owners. [Encoding and copying](#encoding-strings-and-copying-byte-values) pair caller storage with owned results. [Formatting](#formatting-one-value) applies both contracts to numbers and strings. |
 | P1 | Checked `derive` and code generation | Show expanded code, source locations, imported dependencies and inferred effects. Refuse a hidden allocation under `no alloc`. |
 | P1 | Executable guide for AI agents | Compile and run the documented examples, and check the expected diagnostics of invalid examples. |
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
+
+## Formatting one value
+
+**Step 88 · 2026-12-30.** At `a890d3ca`, the scheduler recognized
+encoding and binary copies but could not lower a plain `format_into`
+export. The [formatting pair](ADAMAS_STDLIB_SDD.md#formatting-numbers-and-strings)
+shares their capacity, ownership and typed error checks. Directly
+visible declarations retain their meaning. The first spelling-only
+dispatch intercepted a scalar module import and refused its dependency.
+The [module test](../spec/native/adamas_module_spec.cr) checks that the
+original scalar C signature survives imports of both names.
+
+The [lowering](../src/adamas_v2/native/scheduler/format.cr) widens
+signed words before converting to unsigned magnitude. The
+[runtime](../src/adamas_v2/native/scheduler/runtime.c) counts decimal
+digits before writing them backwards in the checked destination.
+This covers the minimum signed value without negating a signed integer.
+Strings use the UTF-8 encoder. Each finite float spelling is keyed by
+precision and canonical bits. Revisit this closed set before adding
+runtime float input or arithmetic. Recheck the emitted bytes when
+changing the pinned compiler. Code size grows with distinct spellings.
+
+The [native clients](../spec/native/adamas_scheduler_format_spec.cr)
+check byte values, exact capacities, empty output and retry after an
+injected allocation failure. They inspect initialized storage before
+free to distinguish a cleared prefix from a partial write. Cancelling
+during operand evaluation must leave the previous bytes intact or
+make zero allocation requests for a pending owner. The
+[contract tests](../spec/native/adamas_scheduler_format_contract_spec.cr)
+exercise live loans, a moved destination, propagation, dormant allocation,
+signed zero, adjacent float values and the smallest positive Float64.
+The [heap probe](../spec/native/fixtures/hosted_scheduler/heap_peak_format_cancel.adm)
+cancels a 20-byte owner before a three-byte request. Its predicted
+and measured peaks are 20 bytes, including when the second request
+fails. Both paths end with zero live payload on hosted macOS ARM64.
+
+The [CLI cases](../spec/cli/explain_heap_spec.cr) check that a runtime
+`Int32` passes an 11-byte heap budget and fails at ten. The literal
+`-42` needs three. Resolve each indirect string or float bound after
+all workers are lowered. Cross-check saved owned operations against
+the charged capacity, including the one-byte minimum. An allocation
+under `no alloc` is still a source error. Fixed storage goes through
+the existing source, IR and object gates. The
+[Linux cases](../spec/native/adamas_scheduler_linux_spec.cr) publish
+AArch64 and x86-64 release objects and check their ELF symbols.
+This is cross-compilation evidence only.
 
 ## Encoding strings and copying byte values
 

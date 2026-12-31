@@ -21,6 +21,11 @@ static _Atomic uint64_t allocations;
 static _Atomic uint64_t releases;
 static _Atomic uint64_t requests;
 static _Atomic uint64_t fail_on_request;
+/* Optional pre-free witness for tests that initialize an entire allocation.
+ * The expected byte string must remain live until heap_peak_end. */
+static const unsigned char *expected_bytes;
+static size_t expected_size;
+static _Atomic int matched_release;
 
 static void lock_entries(void)
 {
@@ -38,6 +43,9 @@ void heap_peak_begin(void)
     lock_entries();
     for (size_t i = 0; i < HEAP_PEAK_SLOTS; ++i)
         entries[i].active = 0;
+    expected_bytes = NULL;
+    expected_size = 0;
+    atomic_store_explicit(&matched_release, 0, memory_order_relaxed);
     atomic_store_explicit(&overflowed, 0, memory_order_relaxed);
     atomic_store_explicit(&live_bytes, 0, memory_order_relaxed);
     atomic_store_explicit(&peak_bytes, 0, memory_order_relaxed);
@@ -47,6 +55,19 @@ void heap_peak_begin(void)
     atomic_store_explicit(&fail_on_request, 0, memory_order_relaxed);
     atomic_store_explicit(&measuring, 1, memory_order_release);
     unlock_entries();
+}
+
+void heap_peak_expect_release(const unsigned char *bytes, size_t size)
+{
+    lock_entries();
+    expected_bytes = bytes;
+    expected_size = size;
+    unlock_entries();
+}
+
+int heap_peak_matched_release(void)
+{
+    return atomic_load_explicit(&matched_release, memory_order_relaxed);
 }
 
 void heap_peak_end(void)
@@ -134,6 +155,12 @@ static void heap_peak_free(void *pointer)
         if (atomic_load_explicit(&measuring, memory_order_relaxed)) {
             for (size_t i = 0; i < HEAP_PEAK_SLOTS; ++i) {
                 if (entries[i].active && entries[i].pointer == pointer) {
+                    if (expected_bytes && entries[i].requested == expected_size) {
+                        const unsigned char *actual = pointer;
+                        size_t j = 0;
+                        while (j < expected_size && actual[j] == expected_bytes[j]) ++j;
+                        atomic_store_explicit(&matched_release, j == expected_size, memory_order_relaxed);
+                    }
                     atomic_fetch_sub_explicit(&live_bytes, entries[i].requested, memory_order_relaxed);
                     atomic_fetch_add_explicit(&releases, 1, memory_order_relaxed);
                     entries[i].active = 0;

@@ -19,8 +19,8 @@ module AdamasV2
                end
         bits = literal.value.to_u64!
       elsif literal = node.float_literal
-        # The supported operations on finite floats are transport and
-        # equality. Use one representation for the two equal zeroes.
+        # No arithmetic or external input can introduce new float bits.
+        # Equality and formatting share one representation for both zeroes.
         raw = literal.raw_spelling.sub(/_?f(32|64)\z/, "").delete('_')
         if literal.kind.float32?
           name = "Float32"
@@ -33,6 +33,8 @@ module AdamasV2
           reject(node, "expected a finite Float64") unless f && f.finite?
           bits = f.zero? ? 0_u64 : f.unsafe_as(UInt64)
         end
+        spelling = @float_spellings[name][bits] ||= bits.zero? ? "0.0" : f.to_s
+        @float_lengths[node.ref] = spelling.bytesize
       else
         reject(node, "invalid scheduled number")
       end

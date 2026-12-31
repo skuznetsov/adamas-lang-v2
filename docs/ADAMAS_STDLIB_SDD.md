@@ -12,6 +12,45 @@ Apply the
 [language rules](ADAMAS_LANGUAGE_DESIGN_SDD.md) and
 [hybrid memory model](MEMORY_SDD.md) to both borrowed and owned forms.
 
+## Formatting numbers and strings
+
+**Step 88 · 2026-12-30.** Use one value per call in a scheduled
+program. The pair produces the same UTF-8 bytes without a terminator.
+There is no template language, padding, locale or implicit conversion
+of other types.
+
+| Value | Output | Maximum bytes for an indirect value |
+| --- | --- | --- |
+| `Int32`, `Int64` | Signed decimal, minus sign only for negatives | 11, 20 |
+| `UInt8`, `UInt32`, `UInt64` | Unsigned decimal, including `"0"` | 3, 10, 20 |
+| `Float32`, `Float64` | Shortest round-trip spelling at the declared precision, both zeroes become `"0.0"` | Longest spelling for that type in the lowered program |
+| `String` | Same decoded bytes as `text.encode` | Longest decoded string in the lowered program |
+
+For example, `255_u8` produces the three digits `255`. To preserve a
+single raw byte, use `copy_into` on an initialized byte array or tuple.
+Scheduled floats currently come from finite literals and can travel
+through tasks. The compiler prepares their spellings using the pinned
+Crystal formatter. Adding a new source of float bits requires revisiting
+the conversion and the bound together.
+
+- `format_into(dst, value)` replaces a task-local fixed buffer or a live,
+  exclusively held `ByteBuffer`. Match the count or propagate with
+  `try`. On `BufferError::TooSmall(required)` the readable size becomes
+  zero and the backing bytes stay untouched. The operation never grows
+  storage. A fixed destination can pass the whole-run `no alloc` check.
+- `format(value)` requests a move-only `ByteBuffer` on hosted macOS
+  ARM64. It requests the actual output length, with a minimum capacity
+  of one for empty text. Match or propagate
+  `AllocationError::OutOfMemory(requested)`. Even a constant value
+  requires allocation and is rejected under `no alloc`.
+
+The value may read the old prefix or suspend. Complete that evaluation
+once, recheck the destination and publish the replacement in one turn.
+A move or outstanding view can make the destination invalid.
+[`adamas explain`](FRONTIER_SDD.md#formatting-one-value) reports exact
+literal lengths, conservative bounds for indirect values, the failure
+type and any owned capacity. A zero-byte output can cost one heap byte.
+
 ## Encoding text and copying bytes
 
 **Step 87 · 2026-12-30.** Both synchronous pairs use the same checked
@@ -154,7 +193,7 @@ A small scalar result needs no allocating twin.
 | --- | --- | --- |
 | `await src.read_into(dst)` | `await src.read(limit)` | One available prefix, byte count and clean EOF. The existing bounded call returns zero on clean EOF. |
 | `try await src.read_exactly_into(buffer, n)` | `await src.read_exactly(n)` | Accumulate up to exactly `n` without consuming the next record. Preserve EOF, partial progress and I/O errors. |
-| `format_into(dst, value)` | `format(value)` | Same bytes and format rules. Insufficient destination space must report the required size or the committed prefix explicitly. |
+| `format_into(dst, value)` | `format(value)` | Same UTF-8 output. A short destination reports the required byte count and has no readable prefix. |
 | `text.encode_into(dst)` | `text.encode` | Same UTF-8 bytes and literal decoding. |
 | `data.copy_into(dst)` | `data.copy` | Copy initialized byte values in order, without text validation. |
 | `map_into(dst, input)` | `map(input)` | Same evaluation order, typed failures and number of callback calls. Include the callback in the effect check. |
@@ -165,7 +204,7 @@ requires a count and an explicit `match` or `try`. Both expose the written
 prefix through the owner. A future write-only subrange could carry its
 own bound. A returned view requires a proven lifetime tied to its owner.
 The first two rows support allocating reads via `match await` or `try await`.
-Formatting, mapping and general-purpose destination views remain proposals.
+Mapping and general-purpose destination views remain proposals.
 
 An owned wrapper must specify allocation failure, release and handling of
 partial data. Never silently grow borrowed storage or switch to the heap
