@@ -9,7 +9,7 @@ module AdamasV2
       end
       reject(node, "a task-local read buffer cannot be copied or captured") if binding.kind == Kind::ReadBuffer
       reject(node, "a byte slice cannot escape or be copied as a value") if binding.kind == Kind::ByteSlice
-      reject(node, "a record position cannot escape, be copied or captured") if binding.kind == Kind::RecordPosition
+      reject(node, "a record position cannot escape, be copied or captured") if binding.kind.in?(Kind::RecordPosition, Kind::FragmentPosition)
       reject(node, "a CSV row cursor cannot escape or be copied, use row.each") if binding.kind == Kind::CsvRow
       slot = binding.slot if binding.kind.descriptor?
       if slot && @frame.moved.includes?(slot)

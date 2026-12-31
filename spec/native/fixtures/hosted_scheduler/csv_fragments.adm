@@ -1,0 +1,63 @@
+# Each decoded byte and boundary has a distinct decimal digit.
+# The test corpus emits at most nine digits.
+def append_csv_field(digest : Int32, field : Slice(UInt8)) : Int32 no alloc
+  value = digest
+  index = 0
+  while index < field.size
+    byte = field[index]
+    if byte == 65
+      value = value * 10 + 1
+    elsif byte == 66
+      value = value * 10 + 2
+    elsif byte == 13
+      value = value * 10 + 3
+    elsif byte == 10
+      value = value * 10 + 4
+    elsif byte == 34
+      value = value * 10 + 5
+    elsif byte == 44
+      value = value * 10 + 6
+    else
+      value = value * 10 + 7
+    end
+    index += 1
+  end
+  value
+end
+
+async def collect_csv(feed : BorrowedInt32) : Int32 fails CsvError no alloc
+  buffer = StaticArray(UInt8, 12).uninitialized
+  digest = 0
+  csv_pos = try await feed.each_csv_fragment(buffer) do |part, field_end, row_end|
+    digest = append_csv_field(digest, part)
+    if field_end
+      digest = digest * 10 + 8
+    end
+    if row_end
+      digest = digest * 10 + 9
+    end
+    break
+  end
+  try await feed.each_csv_fragment(buffer, csv_pos) do |part, field_end, row_end|
+    digest = append_csv_field(digest, part)
+    if field_end
+      digest = digest * 10 + 8
+    end
+    if row_end
+      digest = digest * 10 + 9
+    end
+  end
+  digest
+end
+
+fun csv_fragments(feed : BorrowedInt32) : Int32 no alloc
+  scope do
+    match await collect_csv(feed)
+    when ok(digest) then digest
+    when CsvError::TooLong(limit) then 0 - 10000 - limit
+    when CsvError::Failed(code, got) then 0 - 20000 - code * 100 - got
+    when CsvError::Invalid(offset) then 0 - 30000 - offset
+    when CsvError::Unclosed(offset) then 0 - 40000 - offset
+    end
+  end
+end

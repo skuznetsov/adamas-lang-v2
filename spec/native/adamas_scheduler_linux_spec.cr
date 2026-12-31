@@ -171,6 +171,7 @@ describe "Linux scheduler no alloc publication" do
     {
       {"streaming records", {"record_stream", "record_resume", "record_position"}},
       {"streaming CSV", {"csv_stream", "csv_resume", "csv_capacity"}},
+      {"streaming fragments", {"record_fragments", "csv_fragments", "long_fragments"}},
       {"borrowed field and line iteration", {"split_borrowed", "split_stream"}},
     }.each do |label, fixtures|
       it "proves #{label} on #{arch}" do
@@ -831,6 +832,8 @@ describe "Linux scheduler no alloc publication" do
     {
       {"streaming records", "record_resume", {"ad_record_next", "ad_record_result"}},
       {"streaming CSV", "csv_resume", {"ad_csv_scan", "ad_csv_tail", "ad_csv_field"}},
+      {"streaming CSV fragments", "csv_fragments", {"ad_csv_transition", "ad_csv_fragment", "ad_fragment_refill", "ad_fragment_resume"}},
+      {"streaming record fragments", "record_fragments", {"ad_record_fragment", "ad_fragment_save"}},
     }.each do |label, fixture, helpers|
       helpers.each do |helper|
         it "rejects a hidden allocation in #{label} via #{helper} (replay=#{replay})" do
@@ -838,8 +841,13 @@ describe "Linux scheduler no alloc publication" do
             source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler", "#{fixture}.adm"))
             profile, ir = LinuxSchedulerSpec.observe_ir(dir, helper)
             result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: profile, replay: replay)
-            LinuxSchedulerSpec.step(ir).should contain("@ad_record_next(")
-            File.read(ir).should contain("call void @ad_record_result(")
+            if fixture.ends_with?("_fragments")
+              LinuxSchedulerSpec.step(ir).should contain("@ad_fragment_scan(")
+              File.read(ir).should contain("call void @ad_fragment_refill(")
+            else
+              LinuxSchedulerSpec.step(ir).should contain("@ad_record_next(")
+              File.read(ir).should contain("call void @ad_record_result(")
+            end
             diagnostic = result.diagnostic.not_nil!
             diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
             diagnostic.message.should contain("unverified call malloc in #{helper}")

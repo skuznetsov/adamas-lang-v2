@@ -40,7 +40,8 @@ module AdamasV2
               "\n#else\n" + KERNEL + "\n#endif\n" +
               {{ read_file("#{__DIR__}/runtime.c") }}
                 .sub(%q(#include "reactor.c"), {{ read_file("#{__DIR__}/reactor.c") }})
-                .sub(%q(#include "csv.c"), {{ read_file("#{__DIR__}/csv.c") }}) + "\n" +
+                .sub(%q(#include "csv.c"), {{ read_file("#{__DIR__}/csv.c") }})
+                .sub(%q(#include "fragments.c"), {{ read_file("#{__DIR__}/fragments.c") }}) + "\n" +
               {{ read_file("#{__DIR__}/channels.c") }} + "\n" +
               {{ read_file("#{__DIR__}/multiplex.c") }}
 
@@ -90,6 +91,7 @@ module AdamasV2
         io << "#define AD_HAS_EXACT_READ 1\n" if @has_exact_read
         io << "#define AD_HAS_RECORD_READ 1\n" if @has_record_read
         io << "#define AD_HAS_CSV 1\n" if @has_csv
+        io << "#define AD_HAS_FRAGMENTS 1\n" if @has_fragments
         io << "#define AD_HAS_WRITE_ALL 1\n" if @has_write_all
         io << "#define AD_HAS_WRITE " << (@has_write ? 1 : 0) << "\n"
         io << "#define AD_REPLAY " << (replay? ? 1 : 0) << "\n"

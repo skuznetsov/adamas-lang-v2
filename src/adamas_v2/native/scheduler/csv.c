@@ -1,8 +1,6 @@
-/* Use the record reader's four outcome words. During a partial read
- * out[1] identifies CSV and out[2] holds the state at the next byte.
- * After validation the same words hold the unconsumed row extent. */
 enum { AD_CSV = -2 };
-enum { AD_CSV_START, AD_CSV_BARE, AD_CSV_QUOTED, AD_CSV_CLOSE, AD_CSV_CR };
+enum { AD_CSV_START, AD_CSV_BARE, AD_CSV_QUOTED, AD_CSV_CLOSE, AD_CSV_CR,
+       AD_CSV_ROW_END, AD_CSV_BAD };
 enum { AD_CSV_TOO_LONG, AD_CSV_FAILED, AD_CSV_INVALID, AD_CSV_UNCLOSED };
 
 static int ad_csv_error(int32_t *out, int tag, int at)
@@ -14,36 +12,42 @@ static int ad_csv_error(int32_t *out, int tag, int at)
     return 1;
 }
 
-/* Validate a complete row before exposing even its first field. The
+/* Whole rows and fragments share the grammar. START after a byte means
+ * a field ended. QUOTED carries data except on the opening quote. */
+static int ad_csv_transition(int state, int b)
+{
+    if (state == AD_CSV_QUOTED) return b == '"' ? AD_CSV_CLOSE : AD_CSV_QUOTED;
+    if (b == '\n') return AD_CSV_ROW_END;
+    if (state == AD_CSV_CR) return AD_CSV_BAD;
+    if (b == '\r') return AD_CSV_CR;
+    if (b == ',') return AD_CSV_START;
+    if (b == '"') return state == AD_CSV_BARE ? AD_CSV_BAD : AD_CSV_QUOTED;
+    return state == AD_CSV_CLOSE ? AD_CSV_BAD : AD_CSV_BARE;
+}
+
+#if AD_HAS_CSV
+/* Use the record reader's four outcome words. During a partial read
+ * out[1] identifies CSV and out[2] holds the state at the next byte.
+ * After validation the same words hold the unconsumed row extent.
+ *
+ * Validate a complete row before exposing even its first field. The
  * scanned prefix can move to index zero for a refill. Offsets reported
  * to callers are always relative to the start of this logical row. */
 static int ad_csv_scan(const uint8_t *data, int base, int scan, int size, int32_t *out)
 {
     int state = scan == base ? AD_CSV_START : out[2];
     for (int i = scan; i < size; ++i) {
-        int b = data[i];
-        if (state == AD_CSV_QUOTED) {
-            if (b == '"') state = AD_CSV_CLOSE;
-        } else if (b == '\n') {
+        int next = ad_csv_transition(state, data[i]);
+        if (next == AD_CSV_ROW_END) {
             out[0] = AD_RECORD_ITEM;
             out[1] = base;
             out[2] = i - base - (state == AD_CSV_CR);
             out[3] = i + 1;
             return 1;
-        } else if (state == AD_CSV_CR) {
-            return ad_csv_error(out, AD_CSV_INVALID, i - base - 1);
-        } else if (b == '\r') {
-            state = AD_CSV_CR;
-        } else if (b == ',') {
-            state = AD_CSV_START;
-        } else if (b == '"') {
-            if (state == AD_CSV_BARE) return ad_csv_error(out, AD_CSV_INVALID, i - base);
-            state = AD_CSV_QUOTED; /* Opening quote or the second of a pair. */
-        } else if (state == AD_CSV_CLOSE) {
-            return ad_csv_error(out, AD_CSV_INVALID, i - base);
-        } else {
-            state = AD_CSV_BARE;
         }
+        if (next == AD_CSV_BAD)
+            return ad_csv_error(out, AD_CSV_INVALID, i - base - (state == AD_CSV_CR));
+        state = next;
     }
     out[2] = state;
     return 0;
@@ -117,3 +121,4 @@ static int ad_csv_field(ad_run *r, ad_task *t, int cursor, int dst)
     }
     return 1;
 }
+#endif

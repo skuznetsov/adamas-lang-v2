@@ -402,6 +402,8 @@ describe "adamas explain heap limits" do
       {
         {"record_stream", %w(each_line each_record), "RecordError"},
         {"csv_stream", %w(each_csv_row), "CsvError"},
+        {"record_fragments", %w(each_line_fragment each_line_fragment each_record_fragment each_record_fragment), "RecordError"},
+        {"csv_fragments", %w(each_csv_fragment each_csv_fragment), "CsvError"},
       }.each do |fixture, expected, error|
         File.write(main, File.read(File.join(__DIR__, "../native/fixtures/hosted_scheduler", "#{fixture}.adm")))
         proof, _ = invoke.call(scratch, %w(--check main.adm --require-no-alloc --max-heap-bytes 0 --json), 0)
@@ -412,6 +414,11 @@ describe "adamas explain heap limits" do
         sites = report["awaits"].as_a.select { |site| site["decision"] == "io" }
         sites.map(&.["callee"].as_s).sort.should eq(expected)
         sites.each { |site| site["error_type"].as_s.should eq(error) }
+        if fixture.ends_with?("_fragments")
+          saved = sites.select { |site| site["success_type"].as_s == "FragmentPosition" }
+          saved.size.should eq(sites.size // 2)
+          saved.each { |site| site["success_words"].as_i.should eq(5) }
+        end
       end
 
       File.write(main, File.read(File.join(__DIR__, "../native/fixtures/hosted_scheduler/record_position.adm")))

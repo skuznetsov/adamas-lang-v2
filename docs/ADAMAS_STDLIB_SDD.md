@@ -12,6 +12,69 @@ Apply the
 [language rules](ADAMAS_LANGUAGE_DESIGN_SDD.md) and
 [hybrid memory model](MEMORY_SDD.md) to both borrowed and owned forms.
 
+## Record and CSV fragments
+
+**Step 95 · 2026-12-31.** Use a fragment loop when a logical record or
+field can exceed the fixed buffer. The buffer bounds each borrowed view.
+No record-length limit or growing allocation is needed.
+
+| Operation after `try await feed.` | Block arguments | Completion |
+| --- | --- | --- |
+| `each_line_fragment(buffer)` | `part, last` | LF, CRLF or the end of a nonempty unterminated line |
+| `each_record_fragment(buffer, separator)` | `part, last` | The given UInt8 separator or the end of a nonempty tail |
+| `each_csv_fragment(buffer)` | `part, field_end, row_end` | A decoded field ends at an external comma or row boundary. Every row end also ends a field. |
+
+Consume `part`, a read-only `Slice(UInt8)`, **before** acting on the Bool
+flags. A final part can be empty, for example at EOF after the last
+window, at a split CRLF or for an empty field. Empty input emits nothing.
+Read sizes can change the partition. They preserve the concatenated
+bytes and the order of boundaries. A fragment can split a UTF-8 sequence.
+The [record](#streaming-records) and [CSV](#streaming-csv) rules for
+delimiters, quoting, escapes and trailing fields still apply.
+
+```crystal
+async def count_fields(feed : BorrowedInt32) : Int32 fails CsvError no alloc
+  buffer = StaticArray(UInt8, 128).uninitialized
+  fields = 0
+  pos = try await feed.each_csv_fragment(buffer) do |part, field_end, row_end|
+    if field_end
+      fields += 1
+    end
+    break
+  end
+  try await feed.each_csv_fragment(buffer, pos) do |part, field_end, row_end|
+    if field_end
+      fields += 1
+    end
+  end
+  fields
+end
+```
+
+The saved `FragmentPosition` resumes **after the last delivered
+fragment**, even inside a quoted field or between a pair of quotes.
+Its five words retain the next index, parser state, diagnostic count,
+framing separator and initialized extent. Resume with the same method,
+descriptor, task and buffer. For raw records use
+`each_record_fragment(buffer, pos)`. The original separator is already
+saved. The [single-use and invalidation rules](#resuming-a-stream-after-break)
+apply. A whole-record position can start a fragment loop at a known
+boundary. A fragment position cannot switch framing. An unbound early
+exit discards buffered input.
+
+The loops reuse `RecordError` or `CsvError` and never raise `TooLong`.
+`Failed(code, got)` counts raw bytes of the current record, including
+a pending CR. CSV `Invalid` and `Unclosed` offsets use raw row bytes.
+Diagnostic counts saturate at 2,147,483,647. Scanning continues and the
+counter resets at the next record. User counters still follow their
+declared arithmetic limits.
+
+A syntax or read error can follow a delivered prefix. No final flag is
+issued for an unfinished unit. A completed CSV field can belong to a
+row that fails later. Defer row-level effects until `row_end` or use
+`each_csv_row` when complete validation before the first callback is
+required. The runtime cannot roll back side effects of earlier callbacks.
+
 ## Resuming a stream after break
 
 **Step 93 · 2026-12-31.** Bind the result if another loop needs the

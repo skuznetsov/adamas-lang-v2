@@ -1,0 +1,20 @@
+async def count_stream(feed : BorrowedInt32) : Int32 fails CsvError no alloc
+  buffer = StaticArray(UInt8, 16384).uninitialized
+  boundaries = 0
+  try await feed.each_csv_fragment(buffer) do |part, field_end, row_end|
+    if field_end || row_end
+      boundaries += 1
+    end
+  end
+  boundaries
+end
+
+fun fragment_offset(feed : BorrowedInt32) : Int32 no alloc
+  scope do
+    match await count_stream(feed)
+    when ok(value) then value
+    when CsvError::Invalid(offset) then offset
+    else -1
+    end
+  end
+end

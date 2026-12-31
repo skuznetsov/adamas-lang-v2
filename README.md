@@ -328,6 +328,37 @@ end
 See the [CSV rules and error offsets](docs/ADAMAS_STDLIB_SDD.md#streaming-csv)
 and the [complete no-alloc example](spec/native/fixtures/hosted_scheduler/csv_stream.adm).
 
+### Process a record larger than the buffer
+
+Use `each_line_fragment(buffer)` or `each_record_fragment(buffer, 0_u8)`
+with `|part, last|`. For CSV the block receives decoded bytes and two
+completion flags. This worker counts the rows in a stream even when a
+single quoted field spans thousands of reads.
+
+```crystal
+async def count_rows(feed : BorrowedInt32) : Int32 fails CsvError no alloc
+  buffer = StaticArray(UInt8, 256).uninitialized
+  rows = 0
+  try await feed.each_csv_fragment(buffer) do |part, field_end, row_end|
+    if row_end
+      rows += 1
+    end
+  end
+  rows
+end
+```
+
+A final fragment can be empty. Use the flags to commit results. A later
+error can invalidate a partially processed row. To pause inside a field,
+bind the loop result and pass it once to the same method. See the
+[fragment contract](docs/ADAMAS_STDLIB_SDD.md#record-and-csv-fragments)
+and [resume example](spec/native/fixtures/hosted_scheduler/csv_fragments.adm).
+
+```sh
+project=spec/native/fixtures/hosted_scheduler
+./adamas explain --check long_fragments.adm --project-root "$project" --mode release --require-no-alloc --max-heap-bytes 0
+```
+
 ### Keep a scheduler baseline in Git
 
 Save a known-good build once, then commit `scheduler.json` with the

@@ -103,6 +103,7 @@ module AdamasV2
     @has_exact_read = false
     @has_record_read = false
     @has_csv = false
+    @has_fragments = false
     @has_write_all = false
     @has_write = false
     @root_tree : SyntaxTree
@@ -620,6 +621,7 @@ module AdamasV2
     private def loop_handler(block : SyntaxNode, offset : Int32, fields : Array(Kind), start : Int32, label : String) : Nil
       params = block.block_parameters
       unless params.size == fields.size
+        reject(block, "fragment loop requires a byte slice and #{fields.size - 1} completion flag(s)") if label == "fragment"
         reject(block, "each_csv_row requires one row parameter") if fields.first? == Kind::CsvRow
         reject(block, label == "on" ? "on block parameter count must match the event payload" : "each requires one byte slice parameter")
       end

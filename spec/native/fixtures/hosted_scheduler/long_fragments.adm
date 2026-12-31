@@ -1,0 +1,77 @@
+# A one-MiB payload with distinct ends. In the CSV case the escaped
+# quote straddles a full 257-byte window and CRLF is part of the field.
+def check_part(part : Slice(UInt8), start : Int32, mode : Int32) : Int32 no alloc
+  offset = start
+  i = 0
+  while i < part.size
+    expected = 65
+    if offset == 0
+      expected = 66
+    elsif mode == 2 && offset == 255
+      expected = 34
+    elsif mode == 2 && offset == 256
+      expected = 13
+    elsif mode == 2 && offset == 257
+      expected = 10
+    elsif offset == 1052671
+      expected = 90
+    end
+    if part[i] != expected
+      return -1
+    end
+    offset += 1
+    i += 1
+  end
+  offset
+end
+
+async def scan_long(feed : BorrowedInt32, mode : Int32) : Int32 fails (RecordError | CsvError) no alloc
+  buffer = StaticArray(UInt8, 257).uninitialized
+  count = 0
+  ends = 0
+  if mode == 0
+    try await feed.each_line_fragment(buffer) do |part, last|
+      count = check_part(part, count, mode)
+      if count < 0 || ends != 0
+        return -2
+      end
+      if last
+        ends += 1
+      end
+    end
+  elsif mode == 1
+    try await feed.each_record_fragment(buffer, 0_u8) do |part, last|
+      count = check_part(part, count, mode)
+      if count < 0 || ends != 0
+        return -3
+      end
+      if last
+        ends += 1
+      end
+    end
+  else
+    try await feed.each_csv_fragment(buffer) do |part, field_end, row_end|
+      count = check_part(part, count, mode)
+      if count < 0 || ends != 0 || field_end != row_end
+        return -4
+      end
+      if field_end
+        ends += 1
+      end
+    end
+  end
+  if ends != 1
+    return -5
+  end
+  count
+end
+
+fun long_fragments(feed : BorrowedInt32, mode : Int32) : Int32 no alloc
+  scope do
+    match await scan_long(feed, mode)
+    when ok(n) then n
+    when CsvError::Unclosed(offset) then 0 - offset
+    else -10
+    end
+  end
+end

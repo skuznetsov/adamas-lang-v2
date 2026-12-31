@@ -1,0 +1,72 @@
+# Base eight encodes the fixture alphabet and every record boundary
+# without collisions. The test corpus has at most eight output tokens.
+def append_record(digest : Int32, line : Slice(UInt8)) : Int32 no alloc
+  i = 0
+  value = digest
+  while i < line.size
+    byte = line[i]
+    value = value * 8
+    if byte == 0
+      value += 1
+    elsif byte == 10
+      value += 2
+    elsif byte == 13
+      value += 3
+    elsif byte == 65
+      value += 4
+    elsif byte == 66
+      value += 5
+    elsif byte == 255
+      value += 6
+    else
+      value += 7
+    end
+    i += 1
+  end
+  value
+end
+
+async def collect_records(feed : BorrowedInt32, mode : Int32) : Int32 fails RecordError no alloc
+  buffer = StaticArray(UInt8, 5).uninitialized
+  digest = 1
+  if mode == 0
+    line_pos = try await feed.each_line_fragment(buffer) do |line, last|
+      digest = append_record(digest, line)
+      if last
+        digest = digest * 8
+      end
+      break
+    end
+    try await feed.each_line_fragment(buffer, line_pos) do |line, last|
+      digest = append_record(digest, line)
+      if last
+        digest = digest * 8
+      end
+    end
+  else
+    record_pos = try await feed.each_record_fragment(buffer, 0_u8) do |record, last|
+      digest = append_record(digest, record)
+      if last
+        digest = digest * 8
+      end
+      break
+    end
+    try await feed.each_record_fragment(buffer, record_pos) do |record, last|
+      digest = append_record(digest, record)
+      if last
+        digest = digest * 8
+      end
+    end
+  end
+  digest
+end
+
+fun record_fragments(feed : BorrowedInt32, mode : Int32) : Int32 no alloc
+  scope do
+    match await collect_records(feed, mode)
+    when ok(digest) then digest
+    when RecordError::TooLong(limit) then 0 - 10000 - limit
+    when RecordError::Failed(code, got) then 0 - 20000 - code * 100 - got
+    end
+  end
+end

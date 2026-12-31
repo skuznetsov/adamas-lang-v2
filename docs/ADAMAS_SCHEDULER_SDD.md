@@ -1302,6 +1302,11 @@ For records delimited by LF, CRLF or a single byte, use
 [streaming records](ADAMAS_STDLIB_SDD.md#streaming-records). Their
 awaited blocks reuse this read and readiness path. The task keeps
 partial progress across waits and yields only complete payloads.
+For larger payloads, [fragment loops](ADAMAS_STDLIB_SDD.md#record-and-csv-fragments)
+use the same readiness, FIFO and cancellation paths. A refill resumes
+at the scanner. Its nine frame words hold the outcome, completion flags
+and parser state. Only buffer offsets survive a turn, so a live loan
+can follow the task's buffer through pool compaction.
 
 `await feed.read_into(buffer)` requests the full capacity. For a framed
 stream use `await feed.read_into(buffer, limit)` to leave the next frame

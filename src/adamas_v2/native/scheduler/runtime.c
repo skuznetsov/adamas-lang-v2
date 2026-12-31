@@ -1384,13 +1384,19 @@ static int ad_io_owned(ad_run *r, ad_task *t, int id)
 /* Width zero selects buffered input. The scalar accumulator is unused
  * in that state, so it can hold the transfer mode across suspensions. */
 enum { AD_READ_PREFIX = 0, AD_READ_EXACT = 1,
-       AD_READ_OWNED_PREFIX = 2, AD_READ_OWNED_EXACT = 3, AD_READ_RECORD = 4 };
+       AD_READ_OWNED_PREFIX = 2, AD_READ_OWNED_EXACT = 3, AD_READ_RECORD = 4,
+       AD_READ_FRAGMENT = 5 };
 
-#if AD_HAS_RECORD_READ
+#if AD_HAS_RECORD_READ || AD_HAS_FRAGMENTS
 enum { AD_RECORD_ITEM, AD_RECORD_ERROR, AD_RECORD_END };
-#if AD_HAS_CSV
+#endif
+#if AD_HAS_CSV || AD_HAS_FRAGMENTS
 #include "csv.c"
 #endif
+#if AD_HAS_FRAGMENTS
+#include "fragments.c"
+#endif
+#if AD_HAS_RECORD_READ
 
 /* The success payload is a borrowed (offset, length). The fourth word
  * points past the delimiter, or marks a final unterminated record. Scan
@@ -1622,6 +1628,10 @@ static void ad_read_progress(ad_run *r, ad_task *t)
             return;
         if (e == EBADF)
             ad_lost_fd(r, id);
+#if AD_HAS_FRAGMENTS
+        else if (!t->width && t->prefix == AD_READ_FRAGMENT)
+            ad_fragment_refill(r, t, 0, e);
+#endif
 #if AD_HAS_RECORD_READ
         else if (!t->width && t->prefix == AD_READ_RECORD)
             ad_record_result(r, t, NULL, 0, e);
@@ -1646,6 +1656,12 @@ static void ad_read_progress(ad_run *r, ad_task *t)
             ad_fail(r, AD_IO, EIO);
             return;
         }
+#if AD_HAS_FRAGMENTS
+        if (t->prefix == AD_READ_FRAGMENT) {
+            ad_fragment_refill(r, t, (int)n, 0);
+            return;
+        }
+#endif
 #if AD_HAS_RECORD_READ
         if (t->prefix == AD_READ_RECORD) {
             ad_record_result(r, t, data, (int)n, 0);
@@ -1723,6 +1739,15 @@ static void ad_read_into(ad_run *r, ad_task *t, int id, int dst, int limit, int 
         ad_fail(r, AD_INVALID, limit);
         return;
     }
+#if AD_HAS_FRAGMENTS
+    if (mode == AD_READ_FRAGMENT) {
+        if (limit != t->read_capacity || dst > AD_LOCALS - AD_FRAGMENT_WORDS) {
+            ad_fail(r, AD_INVALID, id);
+            return;
+        }
+        t->have = t->read_count = 0;
+    } else
+#endif
 #if AD_HAS_RECORD_READ
     if (mode == AD_READ_RECORD) {
         if (limit != t->read_capacity || dst > AD_LOCALS - 4) {
@@ -1753,7 +1778,7 @@ static void ad_read_into(ad_run *r, ad_task *t, int id, int dst, int limit, int 
 #endif
         t->have = t->read_count = 0;
     }
-#if AD_HAS_RECORD_READ || AD_HAS_EXACT_READ || AD_HAS_OWNED_BUFFER
+#if AD_HAS_RECORD_READ || AD_HAS_FRAGMENTS || AD_HAS_EXACT_READ || AD_HAS_OWNED_BUFFER
     t->prefix = (uint32_t)mode;
 #endif
     t->io_id = id;

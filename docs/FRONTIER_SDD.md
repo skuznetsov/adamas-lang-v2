@@ -14,11 +14,47 @@ bootstrap a way to split implementation files without global name lookup.
 | Priority | Direction | Evidence for the next decision |
 | --- | --- | --- |
 | P0 | [`adamas explain`](#explaining-scheduled-programs) for memory, effects and optimization choices | Compare target layout, retained awaits and allocation proof across changes. Current reports cover scheduled programs. Expand effect explanations as new library operations land. |
-| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. [Complete output](#complete-writes-from-a-borrowed-view) drains a view. [Owned reads](#checked-ownership-of-stream-bytes) pair with fixed-storage input. [Heap budgets](#live-byte-buffer-budgets) account for parallel owners. [Encoding and copying](#encoding-strings-and-copying-byte-values) pair caller storage with owned results. [Formatting](#formatting-one-value) applies both contracts to numbers and strings. [Decimal parsing](#parsing-decimal-numbers) consumes text or a borrowed view in place. [Field and line iteration](#iterating-borrowed-byte-fields-and-lines) yields scoped views from a complete input range. [Streaming records](#streaming-records) span multiple reads. [Streaming CSV](#streaming-csv) respects quoted row boundaries. |
+| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. [Complete output](#complete-writes-from-a-borrowed-view) drains a view. [Owned reads](#checked-ownership-of-stream-bytes) pair with fixed-storage input. [Heap budgets](#live-byte-buffer-budgets) account for parallel owners. [Encoding and copying](#encoding-strings-and-copying-byte-values) pair caller storage with owned results. [Formatting](#formatting-one-value) applies both contracts to numbers and strings. [Decimal parsing](#parsing-decimal-numbers) consumes text or a borrowed view in place. [Field and line iteration](#iterating-borrowed-byte-fields-and-lines) yields scoped views from a complete input range. [Streaming records](#streaming-records) span multiple reads. [Streaming CSV](#streaming-csv) respects quoted row boundaries. [Fragments](#processing-unbounded-records-in-fragments) decouple record length from buffer capacity. |
 | P1 | Checked `derive` and code generation | Show expanded code, source locations, imported dependencies and inferred effects. Refuse a hidden allocation under `no alloc`. |
 | P1 | Executable guide for AI agents | Compile and run the documented examples, and check the expected diagnostics of invalid examples. |
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
+
+## Processing unbounded records in fragments
+
+**Step 95 · 2026-12-31.** At `6b2622c5` a whole-row reader had to
+retain every byte before yielding. [Fragment loops](ADAMAS_STDLIB_SDD.md#record-and-csv-fragments)
+now lend one fixed window at a time. The [scanner](../src/adamas_v2/native/scheduler/fragments.c)
+shares [CSV transitions](../src/adamas_v2/native/scheduler/csv.c) with
+the whole-row reader. It carries a pending CR or quote across refills.
+Even with one byte of storage a displaced byte survives a loan and a
+saved position. A completion flag is the earliest point to commit a
+unit. Whole-row validation remains available.
+
+The [partition tests](../spec/native/adamas_scheduler_fragments_spec.cr)
+compare native pipes and deterministic replay with complete-input
+oracles at 1, 2, 5 and 12 bytes. They resume after the first fragment
+and check cancellation, pool relocation and late errors. The
+[large-input witness](../spec/native/fixtures/hosted_scheduler/long_fragments.c)
+checks each byte of 1,052,672-byte payloads through 257 bytes. Its
+Darwin arm64 release worker reports 1,096 run bytes including a
+260-byte pool, zero requested heap bytes and source, IR and object
+proofs. The [offset stress case](../spec/native/fixtures/hosted_scheduler/fragment_offset.c)
+sends 2 GiB plus five bytes through a pipe and expects the final
+invalid quote to report the saturated Int32 offset.
+
+```sh
+ADAMAS_TEST_GIB_STREAM=1 crystal spec spec/native/adamas_scheduler_fragments_spec.cr
+crystal spec spec/native/adamas_scheduler_linux_spec.cr --example streaming
+crystal spec spec/cli/explain_heap_spec.cr
+```
+
+Refresh these checks after changing the scanner, frame layout or
+lowering. Reject a change if any partition loses bytes, any incomplete
+unit gets a final flag, or a hidden allocator injected into the scanner,
+refill or position helpers reaches publication. The Linux tests inspect
+cross-compiled objects and reject poisoned IR. Execution evidence here
+is for macOS ARM64.
 
 ## Fixed buffers up to the shared pool size
 
