@@ -1,0 +1,37 @@
+def part_score(view : Slice(UInt8), index : Int32) : Int32 no alloc
+  sum = 0
+  cursor = 0
+  while cursor < view.size
+    sum = sum + view[cursor]
+    cursor = cursor + 1
+  end
+  index * (100000 + view.size * 257 + sum)
+end
+
+fun fields(input : BorrowedBytes, start : Int32, count : Int32, mode : Int32) : Int32 no alloc
+  total = 0
+  if mode == 0
+    field_index = 0
+    input.slice(start, count).split(44_u8).each do |field|
+      field_index = field_index + 1
+      total = total + part_score(field, field_index)
+    end
+  elsif mode == 1
+    line_index = 0
+    input.slice(start, count).lines.each do |line|
+      line_index = line_index + 1
+      total = total + part_score(line, line_index)
+    end
+  else
+    line_index = 0
+    input.slice(start, count).lines.each do |line|
+      line_index = line_index + 1
+      field_index = 0
+      line.split(44_u8).each do |field|
+        field_index = field_index + 1
+        total = total + line_index * 1000000 + part_score(field, field_index)
+      end
+    end
+  end
+  total
+end

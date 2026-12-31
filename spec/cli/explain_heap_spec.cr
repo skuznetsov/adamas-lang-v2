@@ -392,6 +392,13 @@ describe "adamas explain heap limits" do
       report["memory"]["heap"]["sites"].as_a.should be_empty
       report["memory"]["heap_peak_bytes"].as_i.should eq(0)
 
+      File.write(main, File.read(File.join(__DIR__, "../native/fixtures/hosted_scheduler/split_stream.adm")))
+      proof, _ = invoke.call(scratch, %w(--check main.adm --require-no-alloc --max-heap-bytes 0 --json), 0)
+      report = JSON.parse(proof)["report"]
+      %w(source ir object).each { |key| report["no_alloc"][key].as_bool.should be_true }
+      report["memory"]["heap"]["sites"].as_a.should be_empty
+      report["memory"]["heap_peak_bytes"].as_i.should eq(0)
+
       ["not-a-number", "9223372036854775808"].each do |value|
         usage_json, err = invoke.call(scratch, [
           "--check", "main.adm", "--max-heap-bytes", value, "--json",

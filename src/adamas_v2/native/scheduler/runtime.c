@@ -365,6 +365,67 @@ static void ad_slice_make(ad_run *r, ad_task *t, int base, int size,
     t->v[dst + 1] = count;
 }
 
+/* Resolve the view for this turn only. Validate against the initialized
+ * prefix before adding offsets, including null plus zero at the C ABI. */
+static inline const uint8_t *ad_slice_data(ad_run *r, ad_task *t, int base, int size)
+{
+    if (base < 0 || base > t->read_count || size < 0 || size > t->read_count - base) {
+        ad_fail(r, AD_INVALID, base);
+        return NULL;
+    }
+#if AD_BORROWED_INPUT
+    const uint8_t *p = r->input;
+#else
+    if (t->read_count > t->read_capacity) {
+        ad_fail(r, AD_INVALID, size);
+        return NULL;
+    }
+    const uint8_t *p;
+#if AD_HAS_OWNED_BUFFER
+    if (t->owned_buffer) p = t->owned_buffer;
+    else
+#endif
+    {
+        if (t->read_capacity > 4096 || t->read_base < AD_POOL_WORDS - r->read_words ||
+            t->read_base > AD_POOL_WORDS - (t->read_capacity + 3) / 4) {
+            ad_fail(r, AD_INVALID, t->read_base);
+            return NULL;
+        }
+        p = (const uint8_t *)&r->pool + 4 * t->read_base;
+    }
+#endif
+    return size ? p + base : NULL;
+}
+
+/* Only the remaining extent survives the turn. A negative length marks
+ * exhaustion without forming end + 1 at INT32_MAX. A zero length is a
+ * real final field for split, but never a phantom line after LF. */
+static int ad_slice_next(ad_run *r, ad_task *t, int cursor, int dst, int separator)
+{
+    if (!ad_local(cursor) || cursor >= AD_LOCALS - 1 || !ad_local(dst) || dst >= AD_LOCALS - 1 ||
+        separator < -1 || separator > 255) {
+        ad_fail(r, AD_INVALID, cursor);
+        return 0;
+    }
+    int base = t->v[cursor], size = t->v[cursor + 1];
+    int lines = separator == -1;
+    if (size == -1 || (lines && !size)) return 0;
+    const uint8_t *p = ad_slice_data(r, t, base, size);
+    if (r->error != AD_OK) return 0;
+    int stop = lines ? 10 : separator;
+    int n = 0;
+    while (n < size && p[n] != stop) ++n;
+    t->v[dst] = base;
+    t->v[dst + 1] = n - (lines && n < size && n > 0 && p[n - 1] == 13);
+    if (n == size) {
+        t->v[cursor + 1] = -1;
+    } else {
+        t->v[cursor] += n + 1;
+        t->v[cursor + 1] -= n + 1;
+    }
+    return 1;
+}
+
 static void ad_slice_get(ad_run *r, ad_task *t, int base, int size, int index, int dst)
 {
     if (!ad_local(dst) || base < 0 || base > t->read_count ||

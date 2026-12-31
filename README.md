@@ -242,6 +242,34 @@ project=spec/native/fixtures/hosted_scheduler
 ./adamas explain --check parse_borrowed.adm --project-root "$project" --mode release --require-no-alloc --max-heap-bytes 0
 ```
 
+### Read fields and lines in place
+
+This example counts the fields in comma-separated records. It accepts
+empty fields and treats every comma as a separator, including commas
+inside quotes. Use a CSV parser for quoted or escaped records.
+
+```crystal
+fun count_fields(input : BorrowedBytes) : Int32 no alloc
+  count = 0
+  input.slice.lines.each do |line|
+    line.split(44_u8).each do |field|
+      count += 1
+    end
+  end
+  count
+end
+```
+
+The input `"a,,b\r\nc,\n"` has five fields. Each `field` is a
+read-only `Slice(UInt8)`. You can call `parse_int(field)` directly.
+See the [empty-field and line rules](docs/ADAMAS_STDLIB_SDD.md#iterating-fields-and-lines)
+and the [streaming example](spec/native/fixtures/hosted_scheduler/split_stream.adm).
+
+```sh
+project=spec/native/fixtures/hosted_scheduler
+./adamas explain --check split_stream.adm --project-root "$project" --mode release --require-no-alloc --max-heap-bytes 0
+```
+
 ### Keep a scheduler baseline in Git
 
 Save a known-good build once, then commit `scheduler.json` with the

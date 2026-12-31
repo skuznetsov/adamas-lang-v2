@@ -193,36 +193,13 @@ static void ad_parse_number(const uint8_t *s, int n, int floating, int32_t *out)
 #endif
 
 #if AD_HAS_READ_BUFFER
-/* Resolve the view for this turn only. Validate against the initialized
- * prefix before adding offsets, including null plus zero at the C ABI. */
 AD_PARSE_DISPATCH static void ad_parse_slice(ad_run *r, ad_task *t, int base, int size, int floating, int dst)
 {
-    if (!ad_local(dst) || dst > AD_LOCALS - 3 || base < 0 || base > t->read_count ||
-        size < 0 || size > t->read_count - base) {
+    if (!ad_local(dst) || dst > AD_LOCALS - 3) {
         ad_fail(r, AD_INVALID, base);
         return;
     }
-#if AD_BORROWED_INPUT
-    const uint8_t *p = r->input;
-#else
-    if (t->read_count > t->read_capacity) {
-        ad_fail(r, AD_INVALID, size);
-        return;
-    }
-    const uint8_t *p;
-#if AD_HAS_OWNED_BUFFER
-    if (t->owned_buffer) p = t->owned_buffer;
-    else
-#endif
-    {
-        if (t->read_capacity > 4096 || t->read_base < AD_POOL_WORDS - r->read_words ||
-            t->read_base > AD_POOL_WORDS - (t->read_capacity + 3) / 4) {
-            ad_fail(r, AD_INVALID, t->read_base);
-            return;
-        }
-        p = (const uint8_t *)&r->pool + 4 * t->read_base;
-    }
-#endif
-    ad_parse_number(size ? p + base : NULL, size, floating, &t->v[dst]);
+    const uint8_t *p = ad_slice_data(r, t, base, size);
+    if (r->error == AD_OK) ad_parse_number(p, size, floating, &t->v[dst]);
 }
 #endif

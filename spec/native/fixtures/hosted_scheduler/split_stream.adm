@@ -1,0 +1,64 @@
+async def sum_fields(feed : BorrowedInt32, entered : Channel(Int32), gate : Channel(Int32)) : Int32 fails ParseError no alloc
+  buffer = StaticArray(UInt8, 32).uninitialized
+  n = await feed.read_into(buffer)
+  # The parent also needs the rendezvous if there is no first field.
+  if n == 0
+    entered.send(0)
+    gate.receive
+    return 0
+  end
+  first = true
+  total = 0
+  buffer.slice(0, n).lines.each do |line|
+    separator = 44_u8
+    line.split(separator).each do |field|
+      separator = 59_u8
+      if first
+        first = false
+        entered.send(n)
+        gate.receive
+      end
+      total += try parse_int(field)
+    end
+  end
+  # The two anonymous loans have ended. A refill is legal again.
+  extra = await feed.read_into(buffer)
+  if extra != 0
+    return -2
+  end
+  total
+end
+
+fun records(older : BorrowedInt32, feed : BorrowedInt32, mode : Int32) : Int32 no alloc
+  scope do
+    entered = Channel(Int32).new
+    gate = Channel(Int32).new
+    previous = spawn do
+      held = StaticArray(UInt8, 5).uninitialized
+      count = await older.read_into(held)
+      entered.send(count)
+      gate.receive
+      held[0]
+    end
+    entered.receive
+    job = sum_fields(feed, entered, gate)
+    entered.receive
+    # Compact the pool while both cursors and the first field are live.
+    previous.cancel
+    if mode == 1
+      job.cancel
+      return 77
+    end
+    gate.send(1)
+    if mode == 2
+      0
+    else
+      match await job
+      when ok(n) then n
+      when ParseError::Invalid(i) then 0 - 100 - i
+      when ParseError::Overflow(i) then 0 - 200 - i
+      else -1
+      end
+    end
+  end
+end

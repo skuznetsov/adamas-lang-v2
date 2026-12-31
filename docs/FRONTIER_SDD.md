@@ -14,11 +14,48 @@ bootstrap a way to split implementation files without global name lookup.
 | Priority | Direction | Evidence for the next decision |
 | --- | --- | --- |
 | P0 | [`adamas explain`](#explaining-scheduled-programs) for memory, effects and optimization choices | Compare target layout, retained awaits and allocation proof across changes. Current reports cover scheduled programs. Expand effect explanations as new library operations land. |
-| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. [Complete output](#complete-writes-from-a-borrowed-view) drains a view. [Owned reads](#checked-ownership-of-stream-bytes) pair with fixed-storage input. [Heap budgets](#live-byte-buffer-budgets) account for parallel owners. [Encoding and copying](#encoding-strings-and-copying-byte-values) pair caller storage with owned results. [Formatting](#formatting-one-value) applies both contracts to numbers and strings. [Decimal parsing](#parsing-decimal-numbers) consumes text or a borrowed view in place. |
+| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. [Complete output](#complete-writes-from-a-borrowed-view) drains a view. [Owned reads](#checked-ownership-of-stream-bytes) pair with fixed-storage input. [Heap budgets](#live-byte-buffer-budgets) account for parallel owners. [Encoding and copying](#encoding-strings-and-copying-byte-values) pair caller storage with owned results. [Formatting](#formatting-one-value) applies both contracts to numbers and strings. [Decimal parsing](#parsing-decimal-numbers) consumes text or a borrowed view in place. [Field and line iteration](#iterating-borrowed-byte-fields-and-lines) yields scoped views from a complete input range. |
 | P1 | Checked `derive` and code generation | Show expanded code, source locations, imported dependencies and inferred effects. Refuse a hidden allocation under `no alloc`. |
 | P1 | Executable guide for AI agents | Compile and run the documented examples, and check the expected diagnostics of invalid examples. |
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
+
+## Iterating borrowed byte fields and lines
+
+**Step 90 · 2026-12-31.** At `7ece7a61` a borrowed byte decoder could
+parse a single field, but `input.slice.lines.each` could not enter
+scheduled lowering by itself. The [two loops](ADAMAS_STDLIB_SDD.md#iterating-fields-and-lines)
+now consume a single `Slice(UInt8)`. Split preserves all empty fields.
+Lines strip LF and CRLF and keep bare CR. The view and the `UInt8`
+separator are evaluated once. No iterator or result collection escapes.
+
+[Lowering](../src/adamas_v2/native/scheduler/byte_slices.cr) snapshots
+the remaining extent, binds each read-only result to its task and keeps
+the loan active through separator evaluation and the whole block.
+A [shared block handler](../src/adamas_v2/native/scheduler/program.cr)
+restores local bindings and uses the existing loop exits and scope
+unwinding. A synchronous helper still checks every statement in the
+block for scheduler effects. The [runtime](../src/adamas_v2/native/scheduler/runtime.c)
+resolves the initialized range on each scan using the same checks as
+decimal parsing. Only offset and length survive a park or pool move.
+A private length of `-1` distinguishes exhaustion from a final empty
+field without adding one to a maximal end offset. Scanning a single
+field takes one turn. Large fields can delay the next cancellation point.
+
+The [C oracle](../spec/native/fixtures/hosted_scheduler/split_borrowed.c)
+checks 781 inputs of length zero through four over five bytes in
+three modes, plus null input, bad subranges and a guard page.
+[Native and replay clients](../spec/native/fixtures/hosted_scheduler/split_stream.c)
+compare results, error observation, cleanup and heap counters while a
+sibling's cancellation compacts the pool. The [contract tests](../spec/native/adamas_scheduler_split_contract_spec.cr)
+cover nested exits, imports, typed failures and rejected escapes.
+[CLI checks](../spec/cli/explain_heap_spec.cr) require a zero heap
+budget and the source, IR and object proof. [Linux tests](../spec/native/adamas_scheduler_linux_spec.cr)
+inspect AArch64 and x86-64 ELF objects and reject an injected allocation
+in `ad_slice_next` before publication in both AArch64 paths. Rerun
+these tests after changes to the frame representation, pool movement,
+lowering or LLVM. Runtime witnesses here run on macOS ARM64. Linux
+coverage is cross-compilation and artifact inspection.
 
 ## Parsing decimal numbers
 

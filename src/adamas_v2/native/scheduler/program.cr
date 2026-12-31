@@ -166,6 +166,7 @@ module AdamasV2
       nodes.any? do |node|
         if node.kind.call_with_block?
           call = tree.resolve(node.children.first)
+          next true if byte_iteration?(tree, call)
           next true if !declared.includes?("scope") && scope_call?(call)
           next true if call.name == "listen" && !declared.includes?("listen") && call.child_count == 0 &&
                        call.call_form.in?(CallForm::Implicit, CallForm::ParenthesizedDirect)
@@ -191,6 +192,8 @@ module AdamasV2
           buffer_transfer_call?(tree.resolve(node.children.first))
         when .in?(CONVERSION_NAMES)
           !declared.includes?(node.name) && node.call_form.in?(CallForm::ImplicitArguments, CallForm::ParenthesizedDirect)
+        when "split", "lines"
+          node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized) && borrowed_module_entry?(tree)
         when "encode_into", "copy_into"
           # Also diagnose an unobserved replacement in a plain export.
           node.child_count > 1 && !tree.root_c_exports.empty? && !declared.includes?(node.name) && buffer_pair_call?(node)
@@ -610,6 +613,35 @@ module AdamasV2
       done
     end
 
+    private def loop_handler(block : SyntaxNode, offset : Int32, fields : Array(Kind), start : Int32, label : String) : Nil
+      params = block.block_parameters
+      unless params.size == fields.size
+        reject(block, label == "on" ? "on block parameter count must match the event payload" : "each requires one byte slice parameter")
+      end
+      locals = @frame.locals.dup
+      slots = @frame.slots
+      names = Set(String).new
+      # The payload slot lives until the next iteration. Read-only bindings
+      # may alias its fields, including a multiword payload across an await.
+      params.each_with_index do |param, i|
+        reject(block, "#{label} requires flat block parameters") if param.tuple?
+        field = fields[i]
+        unless param.discard?
+          reject(block, "duplicate #{label} block parameter") unless names.add?(param.name)
+          @frame.locals[param.name] = Local.new(offset, field, field == Kind::ByteSlice ? @frame : nil)
+        end
+        offset += field.width
+      end
+      @frame.depth += 1
+      @pattern_bindings << names
+      statements(children(block).flat_map { |part| sequence(part) }, false, block)
+      @pattern_bindings.pop
+      @frame.depth -= 1
+      @frame.locals = locals
+      @frame.slots = slots
+      jump(reserve, start)
+    end
+
     private def statement(node : SyntaxNode, tail : Bool, window : HeapWindow?) : Nil
       parts = children(node)
       # Scratch values survive suspension through their consuming step.
@@ -626,6 +658,9 @@ module AdamasV2
       end
       if node.kind.call_with_block?
         call, block = parts
+        if self.class.byte_iteration?(@tree, call)
+          return iterate_bytes(call, block, tail)
+        end
         if self.class.scope_call?(call) && !callable_named?("scope")
           return task_scope(block, tail)
         end

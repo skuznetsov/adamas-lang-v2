@@ -243,6 +243,9 @@ module AdamasV2
         field = node.name == "size" ? "read_count" : "read_capacity"
         return output(node) { |dst| "t->v[#{dst}] = t->#{field};" }
       end
+      if node.name.in?("split", "lines") && slice_operand?(receiver)
+        reject(node, "a byte iterator requires an immediate each block")
+      end
       if node.name == "size" && args.empty? && slice_operand?(receiver)
         return Value.new(byte_slice(receiver).words[1], Kind::Int)
       end

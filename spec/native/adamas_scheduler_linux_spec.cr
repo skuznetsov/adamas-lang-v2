@@ -168,6 +168,23 @@ end
 
 describe "Linux scheduler no alloc publication" do
   {"aarch64", "x86_64"}.each do |arch|
+    it "proves borrowed field and line iteration on #{arch}" do
+      {"split_borrowed", "split_stream"}.each do |fixture|
+        source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler", "#{fixture}.adm"))
+        AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-split") do |dir|
+          result = LinuxSchedulerSpec.compile(dir, source, arch, "release", explain: true)
+          result.success?.should be_true, result.diagnostic.try(&.message)
+          report = result.explanation.not_nil!
+          report.no_alloc?.should be_true
+          report.heap.not_nil!.peak_bytes.should eq(0)
+          report.buffer_operations.should be_empty
+          published = LinuxSchedulerSpec.compile(dir, source, arch, "release")
+          published.success?.should be_true, published.diagnostic.try(&.message)
+          LinuxSchedulerSpec.check_elf(published.export_paths.not_nil![:object_path], arch, 1)
+        end
+      end
+    end
+
     it "proves decimal parsing over borrowed bytes and interned strings on #{arch}" do
       {"parse_borrowed", "decimal_conversion", "parse_numbers"}.each do |fixture|
         source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler", "#{fixture}.adm"))
@@ -799,6 +816,23 @@ describe "Linux scheduler no alloc publication" do
         diagnostic = result.diagnostic.not_nil!
         diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
         diagnostic.message.should contain("unverified call malloc in #{helper}")
+        Dir.children(dir).sort.should eq(%w(main.adm tools))
+      end
+    end
+  end
+
+  {false, true}.each do |replay|
+    it "rejects a hidden allocation in borrowed field and line iteration (replay=#{replay})" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-split-effect") do |dir|
+        source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler/split_stream.adm"))
+        profile, ir = LinuxSchedulerSpec.observe_ir(dir, "ad_slice_next")
+        result = LinuxSchedulerSpec.compile(dir, source, "aarch64", "release", profile: profile, replay: replay)
+        LinuxSchedulerSpec.step(ir).scan("@ad_slice_next(").size.should eq(2)
+        scanner = File.read(ir)[/^define internal [^\n]*@ad_slice_next\(.*?^\}/m]
+        scanner.should_not match(/@(?:ad_copy|llvm\.memcpy|llvm\.memmove)\(/)
+        diagnostic = result.diagnostic.not_nil!
+        diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+        diagnostic.message.should contain("unverified call malloc in ad_slice_next")
         Dir.children(dir).sort.should eq(%w(main.adm tools))
       end
     end

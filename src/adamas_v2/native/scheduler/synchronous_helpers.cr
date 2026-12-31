@@ -67,7 +67,7 @@ module AdamasV2
         check_helper_body(children(node).last) if node.value == "guard"
         return
       end
-      forbidden = node.kind.call_with_block?
+      forbidden = node.kind.call_with_block? && !self.class.byte_iteration?(@tree, @tree.resolve(node.children.first))
       if node.kind.call?
         case node.call_form
         when CallForm::Implicit, CallForm::ImplicitArguments, CallForm::ParenthesizedDirect

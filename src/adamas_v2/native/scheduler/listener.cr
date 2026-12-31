@@ -117,30 +117,7 @@ module AdamasV2
     end
 
     private def listen_handler(block : SyntaxNode, offset : Int32, fields : Array(Kind), start : Int32) : Nil
-      params = block.block_parameters
-      reject(block, "on block parameter count must match the event payload") unless params.size == fields.size
-      locals = @frame.locals.dup
-      slots = @frame.slots
-      names = Set(String).new
-      # The receive slot lives until the next iteration. Read-only bindings
-      # may alias its fields, including a multiword payload across an await.
-      params.each_with_index do |param, i|
-        reject(block, "on requires flat block parameters") if param.tuple?
-        field = fields[i]
-        unless param.discard?
-          reject(block, "duplicate on block parameter") unless names.add?(param.name)
-          @frame.locals[param.name] = Local.new(offset, field)
-        end
-        offset += field.width
-      end
-      @frame.depth += 1
-      @pattern_bindings << names
-      statements(children(block).flat_map { |part| sequence(part) }, false, block)
-      @pattern_bindings.pop
-      @frame.depth -= 1
-      @frame.locals = locals
-      @frame.slots = slots
-      jump(reserve, start)
+      loop_handler(block, offset, fields, start, "on")
     end
   end
 end

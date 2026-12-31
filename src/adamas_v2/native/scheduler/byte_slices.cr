@@ -58,6 +58,52 @@ module AdamasV2
       end
     end
 
+    # Recognize only the two immediate consumers. No iterator value can
+    # escape or be confused with a user function named split, lines or each.
+    protected def self.byte_iteration?(tree : SyntaxTree, call : SyntaxNode) : Bool
+      return false unless call.kind.call? && call.name == "each" && call.child_count > 0 &&
+                          call.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)
+      source = tree.resolve(call.children.first)
+      source.kind.call? && source.name.in?("split", "lines") && source.child_count > 0 &&
+        source.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)
+    end
+
+    private def iterate_bytes(call : SyntaxNode, block : SyntaxNode, tail : Bool) : Nil
+      reject(call, "byte iteration expects each with a block and no arguments") unless call.child_count == 1 && block.kind.block?
+      reject(call, "scheduled functions must produce #{@frame.result_type}") if tail && @frame.typed_result?
+      source = children(call).first
+      args = children(source)
+      receiver = args.shift
+      lines = source.name == "lines"
+      reject(source, "lines takes no arguments") if lines && !args.empty?
+      reject(source, "split requires one UInt8 separator") unless lines || args.size == 1
+      base = @frame.slots
+      view = byte_slice(receiver)
+      @frame.slots = base
+      cursor = allocate(source, Kind::ByteSlice)
+      emit(assign_value(cursor, view))
+      borrowing_bytes do
+        # Snapshot before entering the loop, even for a mutable local.
+        separator = "-1"
+        unless lines
+          slot = allocate(source)
+          value = typed_value(args.first, @types["UInt8"])
+          emit(assign_value(slot, value))
+          @frame.slots = slot + 1
+          separator = "t->v[#{slot}]"
+        end
+        field = allocate(block, Kind::ByteSlice)
+        @has_loop = true
+        start = reserve
+        done = local_loop(start) do
+          loop_handler(block, field, [Kind::ByteSlice], start, "each")
+        end
+        @cases[start] = "t->pc = ad_slice_next(r, t, #{cursor}, #{field}, #{separator}) ? #{start + 1} : #{done};"
+      end
+      @frame.slots = base
+      finish("0") if tail
+    end
+
     private def slice_index(node : SyntaxNode, receiver : SyntaxNode, arg : SyntaxNode) : Value
       view = byte_slice(receiver)
       borrowing_bytes do

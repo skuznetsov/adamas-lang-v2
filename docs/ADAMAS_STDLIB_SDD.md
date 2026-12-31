@@ -1,6 +1,6 @@
 # Adamas standard library design
 
-**P0 review · 2026-12-30.** [Typed exact input](ADAMAS_SCHEDULER_SDD.md#reading-exactly-n-bytes)
+**P0 review · 2026-12-31.** [Typed exact input](ADAMAS_SCHEDULER_SDD.md#reading-exactly-n-bytes)
 and replay faults are implemented for the scheduler. A broken stream can
 now fail one worker while the collector keeps the other three results.
 The [shared decoder](FRONTIER_SDD.md#one-checked-byte-decoder) now takes
@@ -11,6 +11,47 @@ pair with both input operations on hosted macOS ARM64.
 Apply the
 [language rules](ADAMAS_LANGUAGE_DESIGN_SDD.md) and
 [hybrid memory model](MEMORY_SDD.md) to both borrowed and owned forms.
+
+## Iterating fields and lines
+
+**Step 90 · 2026-12-31.** Use `view.split(separator).each do |field|`
+or `view.lines.each do |line|` with an explicit `end`. The receiver is
+a `Slice(UInt8)` such as `buffer.slice(0, n)`. The separator is a
+`UInt8` value, for example `44_u8` for comma or `0_u8` for NUL.
+Both expressions are evaluated once before the first iteration.
+
+| Input bytes | `split(44_u8)` | `lines` |
+| --- | --- | --- |
+| `""` | `[""]` | `[]` |
+| `",a,,"` | `["", "a", "", ""]` | `[",a,,"]` |
+| `"a\r\n\nb\r"` | `["a\r\n\nb\r"]` | `["a", "", "b\r"]` |
+| `"a\n"` | `["a\n"]` | `["a"]` |
+
+The table shows yield order. No array or string is constructed. LF
+ends a line and consumes a single immediately preceding CR within
+that line. All other bytes are data. The final unterminated line is
+visible. Neither operation reads beyond the given extent, refills the
+buffer, decodes UTF-8 or interprets quotes. A protocol reader must
+assemble a complete record when it spans multiple reads.
+
+Each block receives one read-only view. Nest the loops or pass the
+view to a synchronous helper. `next` and `break` target the nearest
+loop, and `return` exits the enclosing function. A scheduled body can
+suspend while the loan stays live. A synchronous helper cannot suspend.
+The block cannot transfer the view to another task, return it, move or
+release its owner, or replace the initialized prefix. An outer loan
+remains live after the inner loop ends. `try parse_int(field)` reports
+the byte offset relative to that field.
+
+The cursor and yielded view use four frame words. `split` snapshots
+one additional word for the separator. Temporaries and the body have
+their own frame costs. Scanning to the next separator takes one
+scheduler turn, so a long field can delay cancellation. The
+[stream fixture](../spec/native/fixtures/hosted_scheduler/split_stream.adm)
+exercises nested iteration across a park and a pool move. The
+[proof and tests](FRONTIER_SDD.md#iterating-borrowed-byte-fields-and-lines)
+cover fixed storage. Iteration over an existing `ByteBuffer` adds no
+allocation, but creating the owner still counts toward the heap budget.
 
 ## Parsing decimal numbers
 
