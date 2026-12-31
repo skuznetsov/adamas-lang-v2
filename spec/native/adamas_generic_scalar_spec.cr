@@ -167,6 +167,217 @@ private def adamas_generic_scalar_expect_composite_refusal(
   adamas_generic_scalar_expect_no_publication(product, output)
 end
 
+private def with_adamas_composition(source : String, &)
+  AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-generic-composition") do |project|
+    root = File.join(project, "main.adm")
+    output = File.join(project, "native-output")
+    File.write(root, source)
+    compiler = AdamasV2::NativeSliceCompiler.new(ADAMAS_GENERIC_SCALAR_MANIFEST)
+    product = AdamasV2::ProductCompiler.new(
+      session: adamas_generic_scalar_session(project, true),
+      native_compiler: compiler,
+    ).compile(root_path: root, output_directory: output, target: ADAMAS_GENERIC_SCALAR_TARGET, mode: "debug")
+    product.snapshot.readiness.ready_for_semantic_phase?.should be_true, product.snapshot.diagnostics.first?.try(&.message)
+    yield product, output, compiler
+  end
+end
+
+describe "G4a rigid generic composition" do
+  it "forwards the same rigid parameter and keeps a failing unused scalar body visible" do
+    source = <<-ADAMAS
+      def same(a : type T, b : T) -> T; b; end
+      def relay(x : type U) -> U; same(x, x); end
+      def entry(x : type X) -> X; x; end
+      entry(relay(7_i32))
+      ADAMAS
+    with_adamas_composition(source) do |product, _, _|
+      product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+    end
+    bad = source.sub("same(x, x)", "same(x, 1_i32)").sub("entry(relay(7_i32))", "entry(7_i32)")
+    with_adamas_composition(bad) do |product, output, _|
+      adamas_generic_scalar_expect_no_publication(product, output)
+      error = product.native_result.not_nil!.diagnostic.not_nil!
+      error.message.should eq("relay: same.T requires relay.U, got Int32")
+      error.range.as(AdamasV2::SourceSpan).start_byte.should eq(bad.byte_index("1_i32"))
+    end
+  end
+
+  it "agrees with scalar lowering on literal type and range inside a generic call" do
+    source = <<-ADAMAS
+      def pick(a : type T, b : type U) -> U; b; end
+      def relay(x : type T) -> T; pick(0, pick(0x1_i32, x)); end
+      relay(7_i32)
+      ADAMAS
+    with_adamas_composition(source) do |product, _, _|
+      product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+    end
+    {"7_u64", "1_i64", "2147483648"}.each do |literal|
+      bad = source.sub("0x1_i32", literal)
+      with_adamas_composition(bad) do |product, output, _|
+        adamas_generic_scalar_expect_no_publication(product, output)
+        error = product.native_result.not_nil!.diagnostic.not_nil!
+        error.message.should contain("Int32 or Bool")
+        error.range.as(AdamasV2::SourceSpan).start_byte.should eq(bad.byte_index(literal))
+      end
+    end
+  end
+
+  it "bounds reached generic bodies without rejecting the last legal depth" do
+    {64, 65}.each do |depth|
+      source = String.build do |text|
+        depth.times do |i|
+          value = i + 1 == depth ? "x" : "chain#{i + 1}(x)"
+          text << "def chain#{i}(x : type T) -> T; #{value}; end
+"
+        end
+        text << "chain0(37_i32)
+"
+      end
+      with_adamas_composition(source) do |product, output, _|
+        if depth == 64
+          product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+        else
+          adamas_generic_scalar_expect_no_publication(product, output)
+          product.native_result.not_nil!.diagnostic.not_nil!.code.should eq(AdamasV2::NativeDiagnosticCode::BudgetExceeded)
+        end
+      end
+    end
+  end
+
+  it "preserves the existing forall profile inside an Adamas unit" do
+    with_adamas_composition(ADAMAS_GENERIC_SCALAR_CRYSTAL_CONTROL) do |product, _, _|
+      product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+    end
+  end
+
+  it "projects reordered rigid arguments by owner and ordinal" do
+    source = <<-ADAMAS
+      def last(a : type T, b : type U) -> U; b; end
+      def relay(x : type T, y : type U) -> T; last(y, x); end
+      if relay(true, 1_i32)
+        relay(73_i32, false)
+      else
+        0_i32
+      end
+      ADAMAS
+    with_adamas_composition(source) do |product, _, _|
+      product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+    end
+  end
+
+  it "checks macro admission on the nested call before lowering the selected body" do
+    source = <<-ADAMAS
+      def record(x : type T) -> T; x; end
+      def relay(x : type T) -> T; record(x); end
+      relay(7_i32)
+      ADAMAS
+    with_adamas_composition(source) do |product, output, _|
+      adamas_generic_scalar_expect_no_publication(product, output)
+      error = product.native_result.not_nil!.diagnostic.not_nil!
+      error.message.should contain(AdamasV2::ProjectNativeMacroCallAdmission::REFUSAL_MACRO_SELECTED)
+    end
+  end
+
+  it "checks nested calls once per declaration and executes both specializations of one inner site" do
+    source = <<-ADAMAS
+      def same(a : type T, b : T) -> T
+        a
+      end
+      def pick(a : type T, b : type U) -> U
+        b
+      end
+      def relay(x : type T) -> T
+        return same(pick(true, x), pick(1_i32, x))
+      end
+      if relay(true)
+        relay(73_i32)
+      else
+        relay(0_i32)
+      end
+      ADAMAS
+    with_adamas_composition(source) do |product, output, compiler|
+      product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+      sealed = AdamasV2::ProjectSourceOrigins.seal(product.snapshot, adamas_generic_scalar_index_budget)
+      origins = sealed.as(AdamasV2::ProjectSourceOriginsSealed).origins
+      admission = AdamasV2::ProjectNativeMacroCallAdmission.capture_project(origins, adamas_generic_scalar_index_budget, ADAMAS_GENERIC_SCALAR_TARGET)
+      graph = AdamasV2::ProjectNativeCallGraphBuilder.build(origins, adamas_generic_scalar_index_budget, macro_call_admission: admission)
+      program = graph.as(AdamasV2::ProjectNativeCallGraphReady).program
+      families = program.callables.group_by { |entry| program.bridge.hir_snapshot.resolve(entry.declaration).name }
+      families["relay"].size.should eq(2)
+      families["same"].size.should eq(2)
+      families["pick"].size.should eq(4)
+      validation = AdamasV2::ProjectNativeCallGraphSourceValidator::GenericCalls.new(program.bridge)
+      families["relay"].each do |caller|
+        calls = caller.body.nodes.select(&.kind.function_call?)
+        calls.size.should eq(3)
+        validation.check!(caller)
+        expect_raises(ArgumentError, /symbolic declaration/) do
+          validation.check_target!(calls.first.function_syntax_ref.not_nil!, families["same"].first.declaration)
+        end
+        calls.each do |call|
+          callee = program.callables.find { |item| item.reference == call.call_target.not_nil!.reference }.not_nil!
+          callee.result_type.should eq(caller.result_type)
+          callee.parameter_types.last.should eq(caller.result_type)
+        end
+      end
+      harness = compiler.compile(product.snapshot, output + "-harness", ADAMAS_GENERIC_SCALAR_TARGET, "debug", true)
+      harness.success?.should be_true, harness.diagnostic.try(&.message)
+      stdout = IO::Memory.new
+      Process.run(harness.executable_path.not_nil!, [] of String, output: stdout).success?.should be_true
+      stdout.to_s.should eq("VALUE 73\n")
+    end
+  end
+
+  {
+    "same(x, 1_i32)"     => "1_i32",
+    "same(1_i32, x)"     => "x",
+    "same(x, y)"         => "y",
+    "same(x, id(y))"     => "id(y)",
+    "same(x, id(1_i32))" => "id(1_i32)",
+  }.each do |expression, conflict|
+    it "locates the rigid conflict in #{expression} even with only Int32 consumers" do
+      source = <<-ADAMAS
+        # café
+        def same(a : type T, b : T) -> T; a; end
+        def id(x : type T) -> T; x; end
+        def relay(x : type U, y : type V) -> U
+          #{expression}
+        end
+        relay(1_i32, 2_i32)
+        ADAMAS
+      with_adamas_composition(source) do |product, output, _|
+        adamas_generic_scalar_expect_no_publication(product, output)
+        error = product.native_result.not_nil!.diagnostic.not_nil!
+        error.code.should eq(AdamasV2::NativeDiagnosticCode::InvalidType)
+        error.message.should contain("same")
+        error.message.should contain("relay")
+        span = error.range.as(AdamasV2::SourceSpan)
+        start = source.byte_index(expression).not_nil! + expression.rindex(conflict).not_nil!
+        span.start_byte.should eq(start)
+        span.end_byte.should eq(start + conflict.bytesize)
+      end
+    end
+  end
+
+  {
+    "a projected wrong formal"      => {"def id(x : type T) -> T; x; end", "id(y)", "result"},
+    "a projected literal"           => {"def id(x : type T) -> T; x; end", "id(1_i32)", "result"},
+    "an invalid callee"             => {"def id(x : type T) -> T; 1_i32; end", "id(x)", "result"},
+    "a hidden concrete requirement" => {"def id(x : ::Int32) : ::Int32; x; end", "id(x)", "generic"},
+    "a competing candidate"         => {"def id(x : type T) -> T; x; end\ndef id(x : ::Int32) : ::Int32; x; end", "id(x)", "candidate"},
+    "a direct cycle"                => {"", "relay(x, y)", "recurs"},
+    "an indirect cycle"             => {"def id(x : type T) -> T; relay(x, x); end", "id(x)", "recurs"},
+  }.each do |label, (helper, expression, message)|
+    it "refuses #{label} without publishing an executable" do
+      source = "#{helper}\ndef relay(x : type T, y : type U) -> T; #{expression}; end\nrelay(1_i32, 2_i32)\n"
+      with_adamas_composition(source) do |product, output, _|
+        adamas_generic_scalar_expect_no_publication(product, output)
+        product.native_result.not_nil!.diagnostic.not_nil!.message.should contain(message)
+      end
+    end
+  end
+end
+
 describe "Adamas generic scalar product graph" do
   it "normalizes declaration-owned binders, specializes both primitives, and reuses graph targets" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("adamas-generic-scalar-product") do |project|

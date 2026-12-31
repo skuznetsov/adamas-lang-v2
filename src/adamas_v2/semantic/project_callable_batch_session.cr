@@ -1,11 +1,16 @@
 require "./project_callable_candidate_catalog"
 require "./project_hir/project_hir_type_unifier"
+require "./project_hir/adamas_scalar_generic_body"
 
 module AdamasV2
   # A short-lived declaration-selection session for one immutable callable
-  # index. It does not typecheck bodies or publish a native call graph.
+  # index. Symbolic body applications constrain selection. Executable body
+  # checks and native graph publication belong to the consuming builder.
   class ProjectCallableBatchSession
     getter index : ProjectCallableIndex
+
+    @generic_bodies : AdamasScalarGenericBody?
+    private alias BodySelections = Hash(Array(ProjectCallableScalarType), ProjectCallableBatchSiteSelection)
 
     @candidate_catalog : ProjectCallableCandidateCatalog
     @sites : Array(ProjectDeclarationCallSite)
@@ -47,6 +52,7 @@ module AdamasV2
           @unknowns_by_source_ref[ref] = [unknown]
         end
       end
+      @body_selections = {} of ProjectNominalNodeRef => BodySelections
       @selections = [] of ProjectCallableBatchSiteSelection
       @selection_by_invocation_ref = {} of ProjectNominalNodeRef => ProjectCallableBatchSiteSelection
       @primitive_dispositions = [] of ProjectCallableBatchPrimitiveDisposition
@@ -61,7 +67,7 @@ module AdamasV2
       argument_types : Array(ProjectCallableScalarType),
     ) : ProjectCallableLookupResult
       return invalid_site unless issued_site?(site)
-      if primitive_for(site)
+      if primitive_for(site) || explicit_generic_body_site?(site)
         mark_conflicted(site)
         return unknown_selection
       end
@@ -82,6 +88,54 @@ module AdamasV2
       selection = ProjectCallableBatchSiteSelection.new(site, result, argument_types)
       @selections << selection
       @selection_by_invocation_ref[site.invocation.source_ref] = selection
+      result
+    end
+
+    private def explicit_generic_body_site?(site : ProjectDeclarationCallSite) : Bool
+      owner = site.enclosing_callable
+      return false unless owner && @index.sources.tree_for(owner.source_ref.unit_key).language_profile.experimental_adamas?
+      event = @index.declaration_event(owner.source_ref)
+      !!(event && event.generic_callable? && !event.callable_forall_list)
+    end
+
+    def generic_body(declaration : ProjectHirNodeHandle)
+      (@generic_bodies ||= AdamasScalarGenericBody.new(@index)).check(declaration)
+    end
+
+    # One rigid source edge can be instantiated in several callers. Only a
+    # body-owned checked edge can enter this table. Top-level hooks and
+    # ordinary calls keep their original single-demand conflict semantics.
+    def select_generic_body_call(
+      site : ProjectDeclarationCallSite,
+      argument_types : Array(ProjectCallableScalarType),
+      enclosing_bindings : Array(ProjectCallableScalarType),
+    ) : ProjectCallableLookupResult
+      return invalid_site unless issued_site?(site)
+      owner = site.enclosing_callable
+      return invalid_site unless owner && site.scope.non_declaration_scan? &&
+                                 @index.sources.tree_for(owner.source_ref.unit_key).language_profile.experimental_adamas?
+      proof = generic_body(owner)
+      unless proof.is_a?(AdamasScalarGenericBody::Checked) && proof.formal_count == enclosing_bindings.size &&
+             (edge = proof.edge(site)) && edge.accepts?(argument_types, enclosing_bindings) &&
+             !primitive_for(site) && !selection_for(site) && !conflicted?(site)
+        mark_conflicted(site)
+        return unknown_selection
+      end
+
+      instances = @body_selections[site.invocation.source_ref] ||= BodySelections.new
+      if existing = instances[enclosing_bindings]?
+        return existing.result if existing.argument_types == argument_types
+        mark_conflicted(site)
+        return unknown_selection
+      end
+      result = generic_forall_selection(site, argument_types)
+      unless result.is_a?(ProjectCallableLookupFound) && result.declaration.source_ref == edge.application.candidate_declaration_ref
+        mark_conflicted(site)
+        return result.is_a?(ProjectCallableLookupUnknown) ? result : unknown_selection
+      end
+      selection = ProjectCallableBatchSiteSelection.new(site, result, argument_types, enclosing_bindings)
+      instances[enclosing_bindings.dup] = selection
+      @selections << selection
       result
     end
 
@@ -114,7 +168,7 @@ module AdamasV2
       return ProjectCallableBatchPrimitiveRejected.new(ProjectCallableBatchUnknownReason::ForeignOrStaleCallSite) unless issued_site?(site)
       return ProjectCallableBatchPrimitiveRejected.new(ProjectCallableBatchUnknownReason::ConflictingDemand) if conflicted?(site)
 
-      if selection_for(site)
+      if selection_for(site) || explicit_generic_body_site?(site)
         mark_conflicted(site)
         return ProjectCallableBatchPrimitiveRejected.new(ProjectCallableBatchUnknownReason::ConflictingDemand)
       end

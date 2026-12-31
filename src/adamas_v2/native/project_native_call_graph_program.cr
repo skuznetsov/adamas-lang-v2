@@ -169,6 +169,7 @@ module AdamasV2
       declaration_specializations = {} of Tuple(SourceUnitKey, Int64) => Array(Array(ScalarValueType))
       parent_indexes = ProjectNativeCallGraphSourceValidator.parent_indexes(origins, budget)
 
+      generic_calls = ProjectNativeCallGraphSourceValidator::GenericCalls.new(bridge)
       entries.each_with_index do |entry, entry_index|
         exact!(entry, ProjectNativeCallGraphCallable, "graph entries require exact immutable callable records")
         reference = entry.reference
@@ -182,7 +183,7 @@ module AdamasV2
         raise ArgumentError.new("graph entry origin is not in the sealed source closure") unless origins.owns?(entry.origin)
         parent_index = parent_indexes[entry.origin.unit_key]?
         raise ArgumentError.new("graph entry source origin is outside the exact parent-index closure") unless parent_index
-        ProjectNativeCallGraphSourceValidator.validate_entry_shape!(bridge, entry, definition.node, body.node, parent_index.not_nil!)
+        ProjectNativeCallGraphSourceValidator.validate_entry_shape!(bridge, entry, definition.node, body.node, parent_index.not_nil!, generic_calls)
 
         native_declaration = bridge.to_native(entry.declaration)
         key = {native_declaration.unit_key, native_declaration.node_ref.index}
@@ -223,10 +224,10 @@ module AdamasV2
         reference.validate_for!(method_owner, method_entries.size.to_i64)
       end
 
-      main_edges = validate_tree_calls!(bridge, main_origin, main, function_entries, method_entries, function_indexes, method_indexes, parent_indexes)
+      main_edges = validate_tree_calls!(bridge, main_origin, main, function_entries, method_entries, function_indexes, method_indexes, parent_indexes, generic_calls)
       graph_edges = [] of Array(Int32)
       entries.each do |entry|
-        graph_edges << validate_tree_calls!(bridge, entry.origin, entry.body, function_entries, method_entries, function_indexes, method_indexes, parent_indexes)
+        graph_edges << validate_tree_calls!(bridge, entry.origin, entry.body, function_entries, method_entries, function_indexes, method_indexes, parent_indexes, generic_calls)
       end
 
       reachable = Set(Int32).new
@@ -273,6 +274,7 @@ module AdamasV2
       function_indexes : Hash(FunctionRef, Int32),
       method_indexes : Hash(NominalStaticMethodRef, Int32),
       parent_indexes : Hash(SourceUnitKey, Hash(NodeRef, NodeRef)),
+      generic_calls : ProjectNativeCallGraphSourceValidator::GenericCalls,
     ) : Array(Int32)
       entries = [] of Int32
       tree.nodes.each do |node|
@@ -297,6 +299,7 @@ module AdamasV2
                   nil
                 end
         callable = entry || raise ArgumentError.new("graph FunctionCall target is outside the exact reachable closure")
+        generic_calls.check_target!(call_ref, callable.declaration)
         ProjectNativeCallGraphSourceValidator.validate_call_target!(bridge, origin, call_syntax, callable, parent_indexes)
         argument_refs = node.children
         syntax_children = call_syntax.children

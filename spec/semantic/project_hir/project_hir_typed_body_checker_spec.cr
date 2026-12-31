@@ -467,9 +467,24 @@ describe AdamasV2::ProjectHirTypedBodyChecker do
         def wrong(left: type T, right: type U) -> T
           right
         end
+        def id(x : type T) -> T
+          x
+        end
+        def relay(x : type U, y : type V) -> U
+          same(id(x), x)
+        end
+        def mixed(x : type U, y : type V) -> U
+          same(x, y)
+        end
+        def missing(x : type U, y : type V) -> U
+          absent(x)
+        end
         def probe
           same(1_i32, 2_i32)
           wrong(1_i32, 2_i32)
+          relay(1_i32, 2_i32)
+          mixed(1_i32, 2_i32)
+          missing(1_i32, 2_i32)
         end
         ADAMAS
       source_workspace.write(source)
@@ -516,9 +531,12 @@ describe AdamasV2::ProjectHirTypedBodyChecker do
       int32 = AdamasV2::ProjectHirPrimitiveTypeKey.new(AdamasV2::ProjectHirPrimitiveType::Int32)
       actuals = [int32, int32] of AdamasV2::ProjectHirTypeKey
 
-      {"same", "wrong"}.each do |name|
+      probe = catalog.templates.find { |t| t.event.name == "probe" }.not_nil!
+      {"same", "wrong", "relay", "mixed", "missing"}.each do |name|
         template = catalog.templates.find { |candidate| candidate.event.name == name }.not_nil!
-        site = index.inventory.call_sites.find { |candidate| candidate.name == name }.not_nil!
+        site = index.inventory.call_sites.find do |candidate|
+          candidate.name == name && candidate.enclosing_callable.try(&.source_ref) == probe.event.source_ref
+        end.not_nil!
         formal = AdamasV2::ProjectHirTypeUnifier.match_formals(index, site, template, actuals, snapshot)
           .as(AdamasV2::ProjectHirFormalApplicable)
         key = AdamasV2::ProjectHirProvisionalMethodInstanceKey.new(
@@ -527,8 +545,58 @@ describe AdamasV2::ProjectHirTypedBodyChecker do
           AdamasV2::ProjectHirSemanticOptionsKey.new(AdamasV2::ProjectHirTypedBodyChecker::PROFILE_ID, environment.profile.crystal_version)
         )
         body = AdamasV2::ProjectHirTypedBodyChecker.check(index, snapshot, site, template, formal, key, primitive_authority, environment)
-        if name == "same"
+        case name
+        when "same"
           body.as(AdamasV2::ProjectHirBodyChecked).result_type.should eq(int32)
+        when "relay"
+          requests = body.as(AdamasV2::ProjectHirBodyPending).pending_call_requests
+          requests.map(&.call_site.name).should eq(["id", "same"])
+          rigid = AdamasV2::ProjectHirForallTypeVariableKey.new(template.event.source_ref, 0)
+          requests.each do |request|
+            request.enclosing_instance.should eq(key)
+            application = request.symbolic_application.not_nil!
+            application.call_site.same?(request.call_site).should be_true
+            binding = application.type_bindings.first
+            binding.argument.should eq(rigid)
+            binding.parameter.declaration_ref.should eq(application.candidate_declaration_ref)
+            binding.parameter.should_not eq(rigid)
+          end
+          # A valid ordinal in this snapshot still belongs to a different
+          # declaration. A non-generic caller cannot invent a rigid actual.
+          inner = requests.last.call_site
+          expect_raises(ArgumentError, /exact site/) do
+            AdamasV2::ProjectHirPendingNestedCallRequest.new(inner, requests.first.symbolic_application, key)
+          end
+          expect_raises(ArgumentError, /enclosing instance/) do
+            AdamasV2::ProjectHirPendingNestedCallRequest.new(inner, requests.last.symbolic_application)
+          end
+          same = catalog.templates.find { |t| t.event.name == "same" }.not_nil!
+          foreign = AdamasV2::ProjectHirForallTypeVariableKey.new(same.event.source_ref, 0)
+          AdamasV2::ProjectHirTypeUnifier.match_formals(index, inner, same, [foreign, foreign], snapshot)
+            .should be_a(AdamasV2::ProjectHirFormalApplicabilityUnknown)
+          AdamasV2::ProjectHirTypeUnifier.match_formals(index, site, template, [rigid, rigid], snapshot)
+            .should be_a(AdamasV2::ProjectHirFormalApplicabilityUnknown)
+
+          int = AdamasV2::ProjectCallableScalarType::Int32
+          bool = AdamasV2::ProjectCallableScalarType::Bool
+          unscoped = AdamasV2::ProjectCallableBatchSession.new(index)
+          unscoped.select(inner, [int, int]).should be_a(AdamasV2::ProjectCallableLookupUnknown)
+          unscoped.finish.should be_a(AdamasV2::ProjectCallableBatchBlocked)
+          batch = AdamasV2::ProjectCallableBatchSession.new(index)
+          first = batch.select_generic_body_call(inner, [int, int], [int, int])
+          first.should be_a(AdamasV2::ProjectCallableLookupFound)
+          batch.select_generic_body_call(inner, [int, int], [int, int]).should eq(first)
+          batch.select_generic_body_call(inner, [bool, bool], [bool, int]).should be_a(AdamasV2::ProjectCallableLookupFound)
+          selections = batch.finish.as(AdamasV2::ProjectCallableBatchReconciled).selections
+          selections.map(&.enclosing_bindings).should eq([[int, int], [bool, int]])
+          batch.select_generic_body_call(inner, [bool, bool], [int, int]).should be_a(AdamasV2::ProjectCallableLookupUnknown)
+          batch.finish.should be_a(AdamasV2::ProjectCallableBatchBlocked)
+        when "mixed"
+          diagnostic = body.as(AdamasV2::ProjectHirBodyDiagnostic).diagnostic
+          diagnostic.message.should eq("mixed: same.T requires mixed.U, got mixed.V")
+          snapshot.resolve(snapshot.handle(diagnostic.source_ref)).name.should eq("y")
+        when "missing"
+          body.should be_a(AdamasV2::ProjectHirBodyUnknown)
         else
           diagnostic = body.as(AdamasV2::ProjectHirBodyDiagnostic).diagnostic
           diagnostic.code.should eq("AdamasScalarGenericBody")

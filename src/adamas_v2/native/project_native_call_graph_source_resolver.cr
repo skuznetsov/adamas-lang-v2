@@ -32,6 +32,7 @@ module AdamasV2
       @target_registration : ProjectNativeCallGraphTargetRegistration,
       @macro_call_admission : ProjectNativeMacroCallAdmission? = nil,
       @contract_inventory : ProjectFunctionInventory? = nil,
+      @enclosing_bindings : Array(ProjectCallableScalarType)? = nil,
     )
       unless @bridge.class == ProjectHirNativeSourceBridge &&
              @index.class == ProjectCallableIndex && @session.class == ProjectCallableBatchSession &&
@@ -96,7 +97,12 @@ module AdamasV2
       demand = argument_refs.map_with_index do |ref, index|
         callable_type(argument_types[index], syntax_tree.resolve(ref).span)
       end
-      case selection = @session.select(site, demand)
+      selection = if bindings = @enclosing_bindings
+                    @session.select_generic_body_call(site, demand, bindings)
+                  else
+                    @session.select(site, demand)
+                  end
+      case selection
       when ProjectCallableLookupFound
         resolution = @target_registration.call(selection, site, argument_types)
         expected_parameters = selection.argument_types.map { |type| scalar_type(type, site.call_span) }

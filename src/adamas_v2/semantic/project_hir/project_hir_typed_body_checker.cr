@@ -135,10 +135,22 @@ module AdamasV2
                                                     end
       return unknown([site.call.source_ref]) unless supported_direct_call_site?(sources, site, event, parameter_handles.size)
 
-      if issue = AdamasScalarGenericBody.issue(tree, signature_node, body_node)
-        ref = sources.handle(event.source_ref.unit_key, tree, issue[0].ref).source_ref
-        diagnostic = ProjectHirTypedCallDiagnostic.new("AdamasScalarGenericBody", ref, issue[1])
-        return ProjectHirBodyDiagnostic.new(diagnostic)
+      if tree.language_profile.experimental_adamas? && event.generic_callable? && !event.callable_forall_list
+        proof = AdamasScalarGenericBody.new(index).check(event.declaration)
+        if proof.is_a?(AdamasScalarGenericBody::Issue)
+          return unknown([proof.node.source_ref]) if proof.unsupported
+          diagnostic = ProjectHirTypedCallDiagnostic.new("AdamasScalarGenericBody", proof.node.source_ref, proof.message)
+          return ProjectHirBodyDiagnostic.new(diagnostic)
+        end
+        # Preserve every inner obligation in operand-first order. A rigid
+        # signature match supplies no executable body or macro evidence.
+        requests = proof.calls.map { |call| ProjectHirPendingNestedCallRequest.new(call.call_site, call, key) }
+        unless requests.empty?
+          dependencies = ProjectHirTypedCallDependencySet.new(
+            [] of ProjectHirCandidateSetDependency, [] of ProjectHirNestedCallDependency
+          )
+          return ProjectHirBodyPending.new(dependencies, requests)
+        end
       end
 
       declared_result = source_type_key(sources, authority, result_handle, event.source_ref, type_variable_names)

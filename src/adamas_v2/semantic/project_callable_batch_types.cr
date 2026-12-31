@@ -30,12 +30,20 @@ module AdamasV2
   end
 
   class ProjectCallableBatchSiteSelection < ProjectCallableBatchSelection
+    @enclosing_bindings : Array(ProjectCallableScalarType)?
+
     def initialize(
       call_site : ProjectDeclarationCallSite,
       result : ProjectCallableLookupResult,
       argument_types : Array(ProjectCallableScalarType),
+      enclosing_bindings : Array(ProjectCallableScalarType)? = nil,
     )
       super(call_site, result, argument_types)
+      @enclosing_bindings = enclosing_bindings.try(&.dup)
+    end
+
+    def enclosing_bindings : Array(ProjectCallableScalarType)?
+      @enclosing_bindings.try(&.dup)
     end
   end
 

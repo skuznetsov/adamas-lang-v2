@@ -364,8 +364,23 @@ module AdamasV2
     getter call_site : ProjectDeclarationCallSite
     getter call_ref : ProjectNominalNodeRef
 
-    def initialize(@call_site : ProjectDeclarationCallSite)
+    getter symbolic_application : ProjectHirFormalApplicable?
+    getter enclosing_instance : ProjectHirProvisionalMethodInstanceKey?
+
+    def initialize(
+      @call_site : ProjectDeclarationCallSite,
+      @symbolic_application : ProjectHirFormalApplicable? = nil,
+      @enclosing_instance : ProjectHirProvisionalMethodInstanceKey? = nil,
+    )
       raise ArgumentError.new("pending nested-call request requires an exact source call site") unless @call_site.class == ProjectDeclarationCallSite
+      application = @symbolic_application
+      instance = @enclosing_instance
+      if application || instance
+        unless application && instance && application.call_site.same?(@call_site) &&
+               instance.method_declaration_ref == @call_site.enclosing_callable.try(&.source_ref)
+          raise ArgumentError.new("symbolic nested call requires its exact site and enclosing instance")
+        end
+      end
       @call_ref = @call_site.call.source_ref
     end
   end

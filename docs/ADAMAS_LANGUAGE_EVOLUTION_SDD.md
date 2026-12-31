@@ -9,6 +9,8 @@ internal scalar applicability. G2 exposes explicit type binders in the
 experimental profile, with scalar execution and source-owned Array and
 callback restrictions. G3 checks invariant Array inputs with typed argument
 facts and explains a failed subtype obligation with both authored spans.
+[G4a](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4a-rigid-scalar-composition)
+checks explicit scalar generic bodies under rigid formal types.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.
@@ -557,8 +559,10 @@ exercises the internal scalar matcher with pending argument facts. It shares
 the complete-input Crystal matcher. [G2](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g2-qualify-the-explicit-adamas-binder)
 uses that matcher for `def identity(value: type T) -> T` in an opted-in
 `.adm` root. The first slice binds the formals from positional
-`Int32` and `Bool` arguments. A demanded body must return a parameter
-of the declared result formal. The graph reuses a specialization for
+`Int32` and `Bool` arguments. G4a accepts a parameter or nested direct
+generic calls projecting the declared result formal. Uncalled eligible
+declarations also undergo the symbolic check in the selected root graph.
+The graph reuses a specialization for
 repeated calls with the same checked types. The source profile also
 admits `Array of type Item`, `Array(Item)`, and `Item -> type Result`
 in explicit input restrictions. Those declarations retain their ordered

@@ -20,6 +20,31 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Rigid scalar generic calls
+
+**Step 96 · 2026-12-31.** The first [G4a implementation](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4a-rigid-scalar-composition)
+checks generic calls inside an explicit scalar `.adm` definition. At
+`895db467` a bare parameter could be returned but `same(x, x)` was refused.
+Checking only concrete specializations would hide the error in
+`same(x, 1_i32)` when every consumer passed `Int32`. The
+[declaration checker](../src/adamas_v2/semantic/project_hir/adamas_scalar_generic_body.cr)
+uses the enclosing declaration and formal ordinal before native demand
+traversal, including uncalled eligible definitions in the selected graph.
+The cold checker keeps the inner calls pending. The native builder must
+reconcile each instance, authenticate macros and check the callee bodies.
+Publication independently verifies the ordered calls and their targets.
+
+[Product tests](../spec/native/adamas_generic_scalar_spec.cr) exercise a
+single body at `Bool` and `Int32` with a repeated `Int32` demand, exact
+conflict spans and refused publication. The
+[semantic tests](../spec/semantic/project_hir/project_hir_typed_body_checker_spec.cr)
+distinguish a rigid outer variable from another declaration's formal
+and a second instance from a contradictory demand. The profile remains
+one result expression with direct, unique scalar callees. Generic imports,
+callbacks, ownership, allocation effects and recursive execution each
+need separate evidence. Next, G4b tests empty literals with and without
+an independent invariant witness.
+
 ## Processing unbounded records in fragments
 
 **Step 95 · 2026-12-31.** At `6b2622c5` a whole-row reader had to
@@ -9128,9 +9153,9 @@ The [local generic inference SDD](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md)
 defines the language and solver proposal. The
 [implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md)
 lists ordered gates and scoped rollback for the design slices. The `.adm`
-result annotation guard is implemented. The next language gate is G3
-invariant matching and diagnostic evidence, followed by the hosted frame
-decoder.
+result annotation guard, G3 invariant HIR matching and
+[G4a scalar composition](#rigid-scalar-generic-calls) are implemented.
+The next generic inference gate is G4b contextual literals and results.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).
 

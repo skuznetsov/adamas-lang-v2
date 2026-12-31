@@ -7,7 +7,8 @@ and the experimental infix words `and` and `or`, with bounded closed-union
 flow in HIR. G1 has an internal scalar implementation. G2 qualifies
 explicit scalar binders through execution and nested Array and callback
 restrictions through declaration inventory. G3 checks invariant restrictions
-and closed class ancestry on typed HIR inputs. The experimental definition
+and closed class ancestry on typed HIR inputs. G4a checks scalar
+compositions before concrete specialization. The experimental definition
 result guard reports a separated same-line `or` at the header boundary.
 The Boolean formatter API canonicalizes the two symbolic operator spellings
 in experimental source revisions.
@@ -20,7 +21,7 @@ The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md) separates the target langua
 
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
-| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. | G4 checks callbacks with context. G5 adds bounded declaration inference after the explicit contract is exercised. |
+| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. | G4b adds bounded literal context, G4c checks callbacks and G4d adds named constraints. G5 adds bounded declaration inference after the explicit contract is exercised. |
 | English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in` and `not in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
@@ -870,24 +871,55 @@ target contract changes.
 
 ### G4. Add bounded context and nominal constraints
 
-First add an empty literal with a known element type alongside an
+The first slice is [G4a](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g4a-rigid-scalar-composition).
+The declaration check must distinguish `same(x, x)` from `same(x, 1_i32)`
+at an `Int32`-only caller. Test equal concrete types with distinct formals,
+one inner site under both scalar specializations, ambiguous and invalid
+callees and cycles. Check HIR pending requests and native execution.
+Roll back this slice by restoring the direct-parameter body restriction
+and the original single-demand recording at all consumers together.
+
+#### G4a verification
+
+Run under the pinned Crystal source and target manifest. Recheck after
+changes to binder layout, lookup, source ownership, macro admission,
+instance identity or native graph validation.
+
+```sh
+crystal spec spec/native/adamas_generic_scalar_spec.cr \
+  spec/semantic/project_hir/project_hir_typed_body_checker_spec.cr \
+  spec/semantic/project_callable_batch_session_spec.cr \
+  spec/semantic/project_hir_type_unifier_spec.cr \
+  spec/native/native_generic_free_function_spec.cr \
+  spec/native/project_native_call_graph_program_spec.cr
+```
+
+At `895db467` the direct-return rule rejected the positive forwarder.
+During implementation an uncalled conflicting body escaped demand-only
+checking, and applying the new rule to every generic broke Crystal
+`forall` in an Adamas source unit. Keep both regression controls.
+The native harness must print `VALUE 73`, with two `relay`, two `same`
+and four `pick` instances. Check the exact conflict span, no output on
+refusal, a 64-body chain and the first excessive demand at 65. The cold
+checker must retain both inner requests for `same(id(x), x)` and refuse
+a foreign formal even in the same snapshot.
+
+#### G4b through G4d
+
+For G4b add an empty literal with a known element type alongside an
 unconstrained empty literal. Compare a bare declared result `T` with an
 invariant result application whose expected type can supply equality for
 an unbound formal. Confirm the invariant result context preserves a
-mixed-input conflict. Then add a callback typed from a known input and
-whose result supplies a still-unbound formal. Follow with a nominal
+mixed-input conflict. In G4c add a callback typed from a known input and
+whose result supplies a still-unbound formal. In G4d add a nominal
 `where T is Comparable` witness. Reuse the G3 semantic focus and add new
 `spec/semantic/adamas_generic_constraints_spec.cr`. Require an annotation
 at the unresolved literal, stable ordered bindings for the callback and
 nominal identity for the constraint. Complete the callback and input
 obligations in both orders. Compare the recorded source and type
 dependencies as well as the result. Include an untyped callback cycle and
-a type that provides the method under another contract. Check a public
-`relay(x: type T) -> T` forwarding to `same(x, x)`. Its inner substitution
-contains the outer rigid formal. Change the body to `same(x, 1_i32)` and
-require the diagnostic in the declaration before specialization, including
-when its only consumer passes `Int32`. With the bounded multi-candidate
-fixture, reverse two concrete array overloads of `decode`. Require the
+a type that provides the method under another contract. With the bounded
+multi-candidate fixture, reverse two concrete array overloads of `decode`. Require the
 same ambiguity and authored annotation site for `decode([])`, and select
 the `Int32` overload for `decode([] of Int32)`. Test a public
 generic body whose hidden requirement only looks valid for a richer

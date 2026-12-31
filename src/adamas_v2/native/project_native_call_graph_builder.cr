@@ -162,6 +162,18 @@ module AdamasV2
           unsupported_span,
         )
       end
+      # Check declarations independently of reachability. Composite binders
+      # remain syntax-only and still fail if demanded by this scalar graph.
+      if main_origin.tree.language_profile.experimental_adamas?
+        @index.inventory.events.each do |event|
+          next unless event.generic_callable? && !event.callable_forall_list && event.callable_owner_category.root? &&
+                      event.visibility.public? && event.receiver_category.none? &&
+                      @index.sources.tree_for(event.source_ref.unit_key).language_profile.experimental_adamas?
+          @budget.consume!(@index.sources.resolve(event.declaration).span)
+          next unless ProjectHirFormalShape.from_callable_type_formals(event, @index.sources).try(&.result_position)
+          check_generic_body!(event.declaration)
+        end
+      end
       root_refs = expression_roots(main_origin)
       resolver = source_resolver(main_origin)
       root_span = sequence_span(main_origin, root_refs)
@@ -232,11 +244,11 @@ module AdamasV2
       ))
     end
 
-    private def source_resolver(origin : ProjectSourceOrigin) : ProjectNativeCallGraphSourceResolver
+    private def source_resolver(origin : ProjectSourceOrigin, enclosing_bindings : Array(ProjectCallableScalarType)? = nil) : ProjectNativeCallGraphSourceResolver
       registration = ->(found : ProjectCallableLookupFound, site : ProjectDeclarationCallSite, argument_types : Array(ScalarValueType)) do
         register_target(found, site, argument_types)
       end
-      ProjectNativeCallGraphSourceResolver.new(@bridge, @index, @session, origin, registration, @macro_call_admission, @contract_inventory)
+      ProjectNativeCallGraphSourceResolver.new(@bridge, @index, @session, origin, registration, @macro_call_admission, @contract_inventory, enclosing_bindings)
     end
 
     private def register_target(
@@ -308,6 +320,14 @@ module AdamasV2
       end
     end
 
+    private def check_generic_body!(declaration : ProjectHirNodeHandle) : Nil
+      proof = @session.generic_body(declaration)
+      if proof.is_a?(AdamasScalarGenericBody::Issue)
+        code = proof.unsupported ? NativeDiagnosticCode::UnsupportedSyntax : NativeDiagnosticCode::InvalidType
+        abort!(code, proof.message, @index.sources.resolve(proof.node).span)
+      end
+    end
+
     private def checked_signature(
       shape : ProjectNativeCallGraphSourceShape,
       found : ProjectCallableLookupFound,
@@ -316,11 +336,7 @@ module AdamasV2
     ) : Tuple(Array(ScalarParameter), Array(ScalarValueType), ScalarValueType?)
       tree = shape.origin.tree
       if !shape.type_formal_names.empty?
-        signature = tree.resolve(shape.signature_ref)
-        body = tree.resolve(shape.body_ref)
-        if issue = AdamasScalarGenericBody.issue(tree, signature, body)
-          abort!(NativeDiagnosticCode::InvalidType, issue[1], issue[0].span)
-        end
+        check_generic_body!(found.declaration) if tree.language_profile.experimental_adamas? && !shape.forall_ref
         bindings = generic_binding_types(shape, found, site, actual_types)
         unless shape.parameter_refs.size == found.argument_types.size && actual_types == found.argument_types.map { |type| scalar_type(type, site.call_span) }
           abort!(NativeDiagnosticCode::InvalidType, "generic graph formals differ from checked scalar actuals", site.call_span)
@@ -492,7 +508,21 @@ module AdamasV2
       origin = shape.origin
       body_node = origin.tree.resolve(shape.body_ref)
       roots = body_expression_roots(origin, body_node)
-      resolver = source_resolver(origin)
+      enclosing_bindings = nil
+      if origin.tree.language_profile.experimental_adamas? && !shape.forall_ref && !shape.type_formal_names.empty?
+        # The scalar profile binds every formal at its first parameter.
+        enclosing_bindings = [] of ProjectCallableScalarType
+        shape.parameter_refs.each_with_index do |ref, i|
+          parameter = origin.tree.resolve(ref)
+          enclosing_bindings << callable_type(parameter_types[i], parameter.span) if CallableTypeFormals.inline_binder?(parameter)
+        end
+        # A checked single final return has no intervening control flow.
+        expression = origin.tree.resolve(roots.first)
+        if roots.size == 1 && expression.kind.return? && ScalarScopeSyntax.return_value?(origin.tree, expression)
+          roots = expression.children
+        end
+      end
+      resolver = source_resolver(origin, enclosing_bindings)
       lowered = ScalarLowerer.new(origin.revision, macro_call_admission: @macro_call_admission).lower_roots(
         origin.tree,
         roots,

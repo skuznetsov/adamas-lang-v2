@@ -27,12 +27,43 @@ module AdamasV2
       indexes
     end
 
+    # Rebuild symbolic evidence independently of the selection session.
+    # Ordinary graphs need no second callable index. A source call has one
+    # declaration target even when it occurs in multiple concrete bodies.
+    class GenericCalls
+      @checker : AdamasScalarGenericBody?
+
+      def initialize(@bridge : ProjectHirNativeSourceBridge)
+        @targets = {} of NodeRef => ProjectNominalNodeRef
+      end
+
+      def check!(entry : ProjectNativeCallGraphCallable) : Nil
+        checker = @checker ||= AdamasScalarGenericBody.new(ProjectCallableIndex.from_snapshot(@bridge.hir_snapshot))
+        proof = checker.check(entry.declaration)
+        raise ArgumentError.new(proof.message) if proof.is_a?(AdamasScalarGenericBody::Issue)
+        expected = proof.calls.map do |application|
+          ref = application.call_site.call.source_ref.node_ref
+          @targets[ref] = application.candidate_declaration_ref
+          ref
+        end
+        actual = entry.body.nodes.select(&.kind.function_call?).map(&.function_syntax_ref)
+        raise ArgumentError.new("graph generic body differs from its symbolic calls") unless expected == actual
+      end
+
+      def check_target!(call : NodeRef, declaration : ProjectHirNodeHandle) : Nil
+        if target = @targets[call]?
+          raise ArgumentError.new("graph generic target differs from its symbolic declaration") unless target == declaration.source_ref
+        end
+      end
+    end
+
     def self.validate_entry_shape!(
       bridge : ProjectHirNativeSourceBridge,
       entry : ProjectNativeCallGraphCallable,
       definition : SyntaxNode,
       body : SyntaxNode,
       parents : Hash(NodeRef, NodeRef),
+      generic_calls : GenericCalls = GenericCalls.new(bridge),
     ) : Nil
       tree = entry.origin.tree
       case entry.reference
@@ -78,8 +109,8 @@ module AdamasV2
           raise ArgumentError.new("graph root MethodDef signature differs from checked parameter count") unless params.size == entry.parameter_count
           if forall_node || !CallableTypeFormals.refs(tree, signature).empty?
             validate_generic_root_signature!(tree, entry, params, result, signature, forall_node)
-            if issue = AdamasScalarGenericBody.issue(tree, signature, body)
-              raise ArgumentError.new(issue[1])
+            if tree.language_profile.experimental_adamas? && !forall_node
+              generic_calls.check!(entry)
             end
           else
             params.each_with_index do |parameter, index|

@@ -39,7 +39,7 @@ module AdamasV2
 
       unless index.class == ProjectCallableIndex && sources.class == ProjectHirSourceSnapshot &&
              index.sources.same?(sources) && index.owns_call_site?(site) &&
-             index.inventory.events.any? { |candidate| candidate.same?(event) }
+             index.declaration_event(candidate_ref).try(&.same?(event))
         return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::CandidateVisibilityUnknown)
       end
 
@@ -75,7 +75,7 @@ module AdamasV2
 
       actual_type_keys = if type_input.is_a?(Array(ProjectHirArgumentTypeFact))
                            ProjectHirCallArguments.ordered_types(arguments, type_input, sources, local_types)
-                         elsif type_input.size == arguments.size && type_input.all? { |key| valid_type_key?(key, index, sources) }
+                         elsif type_input.size == arguments.size && type_input.all? { |key| valid_type_key?(key, index, sources, site) }
                            type_input
                          end
       return applicability_unknown(site, candidate_ref, ProjectHirFormalUnknownReason::UnsupportedBindingForm) unless actual_type_keys
@@ -166,7 +166,7 @@ module AdamasV2
 
       if enclosing = site.enclosing_callable
         return false unless site.enclosing_callable_category.root?
-        owner_event = index.inventory.events.find { |event| event.declaration.source_ref == enclosing.source_ref }
+        owner_event = index.declaration_event(enclosing.source_ref)
         return false unless owner_event && owner_event.not_nil!.callable_owner_category.root? &&
                             root_function_or_method?(owner_event.not_nil!) &&
                             owner_event.not_nil!.lexical_owner.nil? && owner_event.not_nil!.receiver.nil? &&
@@ -198,12 +198,18 @@ module AdamasV2
       key : ProjectHirTypeKey,
       index : ProjectCallableIndex,
       sources : ProjectHirSourceSnapshot,
+      site : ProjectDeclarationCallSite,
     ) : Bool
       return true if key.class == ProjectHirPrimitiveTypeKey
       variable = key.as?(ProjectHirForallTypeVariableKey)
       return false unless variable
       variable = variable.not_nil!
-      event = index.inventory.events.find { |candidate| candidate.source_ref == variable.declaration_ref }
+      # A valid ordinal elsewhere in the same capture does not put that
+      # formal in scope at an Adamas call. Preserve Crystal's supplied-key API.
+      if sources.tree_for(site.call.source_ref.unit_key).language_profile.experimental_adamas?
+        return false unless site.enclosing_callable.try(&.source_ref) == variable.declaration_ref
+      end
+      event = index.declaration_event(variable.declaration_ref)
       return false unless event && event.not_nil!.generic_callable?
       ProjectHirFormalShape.valid_formal_ordinal?(event.not_nil!, sources, variable.position)
     rescue ArgumentError | IndexError

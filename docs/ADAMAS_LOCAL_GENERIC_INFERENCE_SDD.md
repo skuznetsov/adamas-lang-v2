@@ -5,8 +5,10 @@ argument types in the internal HIR path. G2 adds explicit binders to the
 experimental `.adm` profile and preserves them through declaration
 inventory in bare, Array, and callback restrictions. G3 checks invariant
 Array restrictions and closed root-class ancestry in the local HIR matcher.
+G4a checks rigid scalar composition in the selected Adamas root graph.
+G4b–G5 and generic aggregates remain proposals.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g3-bind-invariant-applications-and-check-subtyping).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g4-add-bounded-context-and-nominal-constraints).
 
 ## Goal and starting point
 
@@ -23,6 +25,113 @@ native lane checks and executes eligible `Int32`/`Bool` specializations
 for calls with a single admitted candidate. The source inventory, macro disposition, candidate
 reconciliation and body checks still govern admission. The explicit Adamas
 spelling shares this scalar input matcher with Crystal `forall`.
+
+## G4a. Rigid scalar composition
+
+The first question is whether a declaration is valid for every type allowed
+by its signature. The two versions of `relay` below give the same answer
+for the call `relay(1_i32)`. Only the first is valid for `Bool` as well.
+
+```text
+def same(a : type T, b : T) -> T
+  a
+end
+
+def relay(x : type U) -> U
+  same(x, x)
+end
+```
+
+Replace the last expression with `same(x, 1_i32)`. Even if the only call
+is `relay(7_i32)`, the second operand conflicts with rigid `U`. Renaming
+`U` to `T` changes neither outcome. Passing a second independent `V` in
+place of the literal fails even if both concrete arguments have equal types.
+
+1. **Declaration.** Before native demand traversal, check every direct
+   public `.adm` root definition with a supported explicit scalar signature
+   in the selected graph, including uncalled definitions. Map each
+   parameter to its declaration and formal ordinal. A single expression may project a
+   parameter or compose direct parenthesized scalar generic calls. Check
+   operand expressions in authored order. A `Bool` or checked `Int32`
+   literal has a concrete type. Reuse scalar lowering's integer payload
+   check, including range and suffix. No operand can borrow type evidence
+   from the consumer.
+2. **Call.** Query the exact nested site under its enclosing declaration.
+   Require a unique eligible generic candidate. Use a fresh application of
+   the existing formal matcher and project the callee result through its
+   ordered bindings. Compare the final symbolic type to the declared
+   result. Preserve the first conflicting operand span. Unsupported lookup,
+   ambiguity or exhausted budgets block completion. A valid symbolic edge
+   still needs a checked callee body, concrete selection and macro admission.
+3. **Instance.** The same source site in `relay(Bool)` and `relay(Int32)`
+   has two concrete argument vectors but one selected declaration.
+   Distinguish the enclosing instances. Reject conflicting demands in
+   one instance. Reconcile the selected target against the symbolic edge,
+   check the concrete result, and keep recursion and depth guards in force.
+   Repeat the source check at graph publication. The cold body checker
+   keeps unresolved calls pending. No symbolic result authorizes code.
+4. **Reuse.** Cache the check by declaration within one captured selection
+   session. Publication independently reconstructs the source evidence. The
+   concrete memo remains local to that graph. Neither a name, an ordinal
+   alone nor a prior snapshot can establish identity. A callee edit with
+   the same signature must still recheck the callee before publication.
+
+### Review and limits
+
+* **Scope.** A formal from a different declaration in the same snapshot
+  is out of scope even when its name and ordinal agree. Derive actuals
+  from the authored expressions. Keep the Crystal `forall` path distinct.
+  The candidate catalog supplies possibilities only. A successful
+  application records the selected declaration and the inner substitution
+  for the subsequent concrete checks.
+* **Progress.** One fresh binding map per application suffices because
+  each result projects a rigid input or a known primitive. No growing
+  type terms can be built. Direct self calls are unsupported. Active
+  concrete demands catch reachable indirect cycles. Expression nesting
+  and active demands each have a separate limit of 64. Revisit distinct
+  instance budgets, fresh variables and the occurs check before admitting
+  open recursive applications.
+* **Evidence.** The cold checker records a pending request per inner call
+  in operand-first order, with its symbolic match and enclosing instance.
+  A successful declaration check alone says nothing about executable
+  macro disposition, primitive authority or callee completion.
+  Unused bodies get the symbolic check only. No general module or
+  whole-program validation is implied.
+* **Counterexamples.** Remove all calls to the invalid `relay`, swap
+  `same` operands, introduce a second independent formal, reorder two
+  binders at the call, substitute a wrong callee body without changing
+  its signature, or introduce a competing declaration. The first invalid
+  operand must remain visible and an invalid demand must publish nothing.
+  [Native cases](../spec/native/adamas_generic_scalar_spec.cr) and
+  [HIR checks](../spec/semantic/project_hir/project_hir_typed_body_checker_spec.cr)
+  exercise these boundaries.
+
+The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md#construct-decisions)
+prefers `def relay(x : type U) : U` and `Array(T)`. The executable generic
+grammar for explicit binders still requires `-> U`. The parser accepts
+both Array input spellings and records their formals.
+Qualify the preferred result syntax separately, with callback arrows and
+non-generic signatures as controls. Keep the explicit binder unambiguous.
+
+### Order after G4a
+
+| Step | New evidence required before admission |
+| --- | --- |
+| G4b · contextual literals and application results | Recover an empty literal from an independent witness. Reverse argument order. Preserve invariant conflicts under result context. |
+| G4c · callbacks | Distinguish a synthesized result from a circular assumption. Check captures, lifetime, call count and effects including an allocating callback under `no alloc`. |
+| G4d · named constraints | Freeze ordinary resolution at the declaration. Admit only a declared capability with owner-authorized conformance. Exercise a richer concrete overload and a foreign competing implementation. |
+| G5 · private inference | Derive a direct forwarder from its body alone. Adding a caller cannot change an interface. |
+| Generic data and modules | Separate type and constant arguments such as `StaticArray(T, N)`. Check layout, ABI, borrow escape, move, drop, success and error channels per instance. Change an imported field layout with unchanged consumer bytes. |
+
+Do not infer duplication rights from type equality. `same(x, x)` is legal
+here because both scalar types are copyable. Before admitting owners, two
+consuming uses require an explicit copy capability or a different borrowing
+signature. Validate reclamation and effects on success, failure and
+cancellation. Keep `no alloc`, `no raise` and typed failure evidence
+separate. Bound the number of distinct instances as well as active depth
+before growing types enter this path. Future `explain` output should name
+the selected declaration, substitution, failed obligation and the source
+of each effect. No generic effect contract or exported ABI is admitted here.
 
 ## Three ways to express a generic signature
 
@@ -94,11 +203,10 @@ currently admitted explicit form.
    Nominal, labelled, defaulted, constrained, and concrete input
    restrictions require their own qualification. Import lookup and
    qualified concrete references belong to the type-lookup slice.
-   A demanded body can return a parameter whose restriction denotes the
-   result formal. That check uses the declaration's formals before
-   specialization. Equal actual types cannot justify a return from a
-   different formal. G4 extends the declaration check to expressions and
-   calls under formal types and declared capabilities.
+   G4a permits a parameter or a composition of scalar generic calls
+   whose projected result denotes the declared formal. Equal concrete
+   types cannot justify a return from another formal. G4d will check
+   operations that require a declared capability.
 
 3. **Name a constraint when the body needs a capability.**
 
@@ -375,7 +483,7 @@ Claims about execution additionally require the normal product compilation path.
 | `append(dogs, animal)` under both evidence traversal orders | The structured refusal records `T = Dog` from the invariant array and `Animal` failing the resulting subtype check, with the same two source spans in both orders. |
 | Nested `Array(Array(T))` matched against a typed array; a differing inner constructor or mutable alias | Ordered structural equalities solve the nested formal. Constructor mismatch and the unsafe dog-array alias are refused. |
 | `same([], [1_i32])` in either solver order; `same([], [])` with declared result `T`; an unbound `T` in a declared result `Array of T` with an invariant expected array | The known literal can type the first empty input. The two empty inputs need an annotation even if `T` has an expected assignability bound. The invariant expected array can bind `T` in the third case. |
-| In `relay(x: type T) -> T`, `same(x, x)` and `same(x, 1_i32)` with only an `Int32` caller | The first call binds the inner formal to the outer rigid one. The second conflicts in the declaration body before specialization. |
+| [G4a relay](../spec/native/adamas_generic_scalar_spec.cr) with `same(x, x)` and `same(x, 1_i32)`, then no caller for the invalid body | The first call binds the inner formal to the outer rigid one. The second conflicts at `1_i32` even when no consumer demands that body in the selected graph. |
 | Two closed array overloads with `decode([])` and `decode([] of Int32)` in both candidate orders | The first call is ambiguous at the same authored span. The annotated call chooses the `Int32` overload. |
 | Callback result depends on a known parameter type; repeat with a callback input and result both depending on the same unresolved formal | The first lambda can determine a distinct `Result`. The cyclic dependency needs an explicit type. |
 | A second candidate with a different binding, an unresolved competitor, and a selected wrong-result body | Candidate-local bindings cannot leak. Ambiguity or relevant unknowns refuse. A body error leaves the selected declaration identifiable and produces no artifact. |

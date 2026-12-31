@@ -72,6 +72,11 @@ module AdamasV2
       new(sources, ProjectDeclarationInventory.from_snapshot(sources))
     end
 
+    # A source reference includes its capture identity and source unit.
+    def declaration_event(ref : ProjectNominalNodeRef) : ProjectDeclarationEvent?
+      @events_by_source_ref[ref]?
+    end
+
     # Confirms that a site is the exact object issued by this inventory. The
     # source-ref bucket avoids scanning the full captured project on each call.
     def owns_call_site?(site : ProjectDeclarationCallSite) : Bool
