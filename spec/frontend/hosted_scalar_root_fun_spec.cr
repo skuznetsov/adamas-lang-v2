@@ -164,6 +164,30 @@ describe "hosted scalar root fun frontend admission" do
     commented.tree.not_nil!.root_c_exports.map(&.name).should eq(["exported"])
   end
 
+  it "reads a keyword after fun as the name of the export" do
+    names = AdamasV2::Lexer::KEYWORDS.to_a - ["as", "as?", "is_a?", "responds_to?", "nil?"]
+    names.should contain("elsif")
+    names.size.should be > 40
+    # The body has its own chain, loop and named call, and a second export
+    # follows, so a name that opens or closes a scope would move their ends.
+    body = "  if x > 1\n    foo(a: 2)\n  elsif x > 0\n    foo(\"a\#{foo(a: 3)}\")\n  else\n    foo(4)\n  end\n" \
+           "  while x > 9\n    foo(5)\n  end\n  x\nend\n"
+    names.each do |name|
+      result = hosted_scalar_root_fun_parse("fun #{name}(x : Int32) : Int32\n#{body}fun after() : Int32 no alloc\n  foo(a: 6)\nend\n")
+
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{name}: #{result.issue.try(&.message)}"
+      exports = result.tree.not_nil!.nodes.select(&.kind.function_def?)
+      exports.map(&.name).should eq([name, "after"])
+    end
+
+    names.each do |name|
+      hosted_scalar_root_fun_parse("fun #{name}(x : Int32) : Int32\n  foo(a: 2)\n")
+        .issue.not_nil!.message.should eq("expected 'end' to close fun")
+      hosted_scalar_root_fun_parse("fun #{name}(x : Int32) : Int32\n  foo(a: 2)\nend\nend\n")
+        .issue.not_nil!.message.should eq("unexpected token end")
+    end
+  end
+
   it "does not admit root fun in Crystal or nested fun in an experimental body" do
     crystal = hosted_scalar_root_fun_parse(
       "fun exported() : Int32\n  1\nend\n",

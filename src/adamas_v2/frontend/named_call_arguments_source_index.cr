@@ -1929,12 +1929,12 @@ module AdamasV2
       following = tokens[index + 1]?
       return false if following && following.text == ":" && token.end_byte == following.start_byte
       return false if index > 0 && tokens[index - 1].text.in?(".", "&.", "::")
-      if index > 0 && tokens[index - 1].text == "def"
+      if index > 0 && tokens[index - 1].text.in?("def", "fun")
         def_index = index - 1
         # The spelling `def` can itself be a contextual receiver member or
-        # symbol name. Only suppress the following identifier when this token
-        # was a declaration keyword, not when it is selected by `receiver.def`
-        # or immediately follows a symbol colon as in `:def`.
+        # symbol name, and so can `fun`. Only suppress the following identifier
+        # when this token was a declaration keyword, not when it is selected by
+        # `receiver.def` or immediately follows a symbol colon as in `:def`.
         declaration_keyword = def_index == 0
         if def_index > 0
           previous = tokens[def_index - 1]

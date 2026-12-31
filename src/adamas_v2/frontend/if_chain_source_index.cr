@@ -436,6 +436,8 @@ module AdamasV2
               if {"if", "unless", "while", "until", "case", "def", "class", "module", "struct", "enum", "begin"}.includes?(word)
                 statement_open_kind = word
                 definition_name_pending = word == "def"
+              elsif word == "fun"
+                definition_name_pending = true
               elsif word == "do"
                 statement_open_kind = "do"
               elsif word.in?("elsif", "else", "end")

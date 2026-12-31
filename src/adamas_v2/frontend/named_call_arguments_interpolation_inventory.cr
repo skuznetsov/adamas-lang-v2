@@ -736,7 +736,7 @@ module AdamasV2
       return false unless token && token.identifier && token.text == spelling
       following = tokens[index + 1]?
       return false if following && following.text == ":" && token.end_byte == following.start_byte
-      return false if index > 0 && tokens[index - 1].text == "def" && !member_or_symbol_name?(tokens, index - 1)
+      return false if index > 0 && tokens[index - 1].text.in?("def", "fun") && !member_or_symbol_name?(tokens, index - 1)
 
       !member_or_symbol_name?(tokens, index)
     end
