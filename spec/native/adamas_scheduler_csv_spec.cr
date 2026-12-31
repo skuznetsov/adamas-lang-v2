@@ -1,0 +1,85 @@
+require "../support/hosted_cleanup"
+
+private alias CsvContract = AdamasV2::SpecSupport::HostedCleanup
+private CSV_FIXTURES = File.join(__DIR__, "fixtures/hosted_scheduler")
+
+private def csv_program : String
+  <<-ADM
+    async def count_csv(feed : BorrowedInt32) : Int32 fails CsvError
+      buffer = StaticArray(UInt8, 12).uninitialized
+      count = 0
+      try await feed.each_csv_row(buffer) do |row|
+        row.each do |field|
+          count += field.size + 1
+        end
+      end
+      count
+    end
+
+    fun csv_count(feed : BorrowedInt32) : Int32
+      scope do
+        match await count_csv(feed)
+        when ok(n) then n
+        when CsvError::TooLong(limit) then 0 - limit
+        when CsvError::Failed(code, got) then 0 - code - got
+        when CsvError::Invalid(offset) then 0 - 100 - offset
+        when CsvError::Unclosed(offset) then 0 - 200 - offset
+        end
+      end
+    end
+    ADM
+end
+
+describe "bounded streaming CSV" do
+  {"debug", "release"}.each do |mode|
+    {1, 5, 12}.each do |capacity|
+      it "decodes complete rows on native pipes and replay partitions in #{mode} with #{capacity} bytes" do
+        CsvContract.check(mode, "c", File.read(File.join(CSV_FIXTURES, "csv_stream.adm")).sub("UInt8, 12", "UInt8, #{capacity}"),
+          File.read(File.join(CSV_FIXTURES, "csv_stream.c")).sub("#define CAPACITY 12", "#define CAPACITY #{capacity}"), scheduler_selectors: [] of Int32,
+          replay: true, compare_native: true, interposer: File.join(CSV_FIXTURES, "heap_observe.c"))
+      end
+    end
+
+    it "keeps CSV errors, cancellation and relocation observable in #{mode}" do
+      CsvContract.check(mode, "c", File.read(File.join(CSV_FIXTURES, "csv_resume.adm")),
+        File.read(File.join(CSV_FIXTURES, "csv_resume.c")), scheduler_selectors: [] of Int32,
+        replay: true, interposer: File.join(CSV_FIXTURES, "heap_observe.c"))
+    end
+  end
+
+  {
+    {"return field", "cannot escape"},
+    {"return row", "cannot escape"},
+    {"saved = row", "cannot escape"},
+    {"row = field", "read-only"},
+    {"field[0] = 1", "read-only"},
+    {"other = spawn do\nrow.each do |part|\npart.size\nend\n1\nend\nother.join", "CSV row cannot be captured"},
+    {"task = spawn do\nfield.size\nend\ntask.join", "cannot be captured"},
+    {"await feed.read_into(buffer)", "while a byte slice is borrowed"},
+    {"feed.await_bytes(1)", "cannot read the descriptor"},
+    {"count += buffer.size", "reserved read buffer"},
+    {"try await feed.each_csv_row(buffer) do |next_row|\n1\nend", "while a byte slice is borrowed"},
+  }.each do |body, reason|
+    it "refuses #{body.lines.first} inside a CSV loan" do
+      CsvContract.refuse_descriptor(csv_program.sub("count += field.size + 1", body), reason)
+    end
+  end
+
+  {
+    {"try await", "await", "try await statement"},
+    {"each_csv_row(buffer)", "each_csv_row(buffer.slice)", "one fixed read buffer"},
+    {"|row|", "|row, extra|", "one row parameter"},
+    {"row.each do", "row.each(1) do", "no arguments"},
+    {"|field|", "|field, extra|", "one byte slice parameter"},
+    {"count = 0", "held = buffer.slice\ncount = 0", "while a byte slice is borrowed"},
+  }.each do |from, to, reason|
+    it "rejects invalid CSV syntax or loans when replacing #{from} with #{to}" do
+      CsvContract.refuse_descriptor(csv_program.sub(from, to), reason)
+    end
+  end
+
+  it "requires the intrinsic CSV error domain" do
+    shadow = "enum CsvError\nTooLong(limit : Int32)\nFailed(code : Int32, got : Int32)\nInvalid(i : Int32)\nUnclosed(i : Int32)\nend\n"
+    CsvContract.refuse_descriptor(shadow + csv_program, "built-in CsvError")
+  end
+end

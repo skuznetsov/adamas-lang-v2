@@ -1,0 +1,71 @@
+async def sum_csv(feed : BorrowedInt32, gate : Channel(Int32), mode : Int32) : Int32 fails (CsvError | ParseError) no alloc
+  buffer = StaticArray(UInt8, 12).uninitialized
+  total = 0
+  first = true
+  try await feed.each_csv_row(buffer) do |row|
+    # A malformed row must fail before even this early return.
+    if mode == 6
+      return 600
+    end
+    row.each do |field|
+      if first
+        first = false
+        gate.receive
+      end
+      if field.size == 3 && field[1] == 34
+        total += field[0] + field[2]
+      elsif field.size > 0
+        total += try parse_int(field)
+      end
+      break
+    end
+    # A second pass starts at the next field, including a trailing empty field.
+    row.each do |rest|
+      if rest.size == 0
+        next
+      end
+      total += try parse_int(rest)
+    end
+    row.each do |extra|
+      return 999
+    end
+  end
+  total + buffer.slice.size * 10000
+end
+
+fun csv_resume(older : BorrowedInt32, feed : BorrowedInt32, mode : Int32) : Int32 no alloc
+  scope do
+    entered = Channel(Int32).new
+    gate = Channel(Int32).new(1)
+    previous = spawn do
+      held = StaticArray(UInt8, 5).uninitialized
+      count = await older.read_into(held)
+      entered.send(count)
+      gate.receive
+      held[0]
+    end
+    entered.receive
+    job = sum_csv(feed, gate, mode)
+    sleep_ms(2)
+    # Force pool compaction while a field or partial row is live.
+    previous.cancel
+    if mode == 1
+      job.cancel
+      return 77
+    end
+    gate.send(1)
+    if mode == 2
+      0
+    else
+      match await job
+      when ok(n) then n
+      when CsvError::TooLong(limit) then 0 - limit
+      when CsvError::Failed(code, got) then 0 - 1000 - code * 10 - got
+      when CsvError::Invalid(i) then 0 - 200 - i
+      when CsvError::Unclosed(i) then 0 - 300 - i
+      when ParseError::Invalid(i) then 0 - 100 - i
+      else -1
+      end
+    end
+  end
+end

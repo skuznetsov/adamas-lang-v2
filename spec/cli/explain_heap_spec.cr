@@ -399,15 +399,20 @@ describe "adamas explain heap limits" do
       report["memory"]["heap"]["sites"].as_a.should be_empty
       report["memory"]["heap_peak_bytes"].as_i.should eq(0)
 
-      File.write(main, File.read(File.join(__DIR__, "../native/fixtures/hosted_scheduler/record_stream.adm")))
-      proof, _ = invoke.call(scratch, %w(--check main.adm --require-no-alloc --max-heap-bytes 0 --json), 0)
-      report = JSON.parse(proof)["report"]
-      %w(source ir object).each { |key| report["no_alloc"][key].as_bool.should be_true }
-      report["memory"]["heap"]["sites"].as_a.should be_empty
-      report["memory"]["heap_peak_bytes"].as_i.should eq(0)
-      sites = report["awaits"].as_a.select { |site| site["decision"] == "io" }
-      sites.map(&.["callee"].as_s).sort.should eq(%w(each_line each_record))
-      sites.each { |site| site["error_type"].as_s.should eq("RecordError") }
+      {
+        {"record_stream", %w(each_line each_record), "RecordError"},
+        {"csv_stream", %w(each_csv_row), "CsvError"},
+      }.each do |fixture, expected, error|
+        File.write(main, File.read(File.join(__DIR__, "../native/fixtures/hosted_scheduler", "#{fixture}.adm")))
+        proof, _ = invoke.call(scratch, %w(--check main.adm --require-no-alloc --max-heap-bytes 0 --json), 0)
+        report = JSON.parse(proof)["report"]
+        %w(source ir object).each { |key| report["no_alloc"][key].as_bool.should be_true }
+        report["memory"]["heap"]["sites"].as_a.should be_empty
+        report["memory"]["heap_peak_bytes"].as_i.should eq(0)
+        sites = report["awaits"].as_a.select { |site| site["decision"] == "io" }
+        sites.map(&.["callee"].as_s).sort.should eq(expected)
+        sites.each { |site| site["error_type"].as_s.should eq(error) }
+      end
 
       ["not-a-number", "9223372036854775808"].each do |value|
         usage_json, err = invoke.call(scratch, [

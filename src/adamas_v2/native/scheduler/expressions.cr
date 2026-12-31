@@ -9,6 +9,7 @@ module AdamasV2
       end
       reject(node, "a task-local read buffer cannot be copied or captured") if binding.kind == Kind::ReadBuffer
       reject(node, "a byte slice cannot escape or be copied as a value") if binding.kind == Kind::ByteSlice
+      reject(node, "a CSV row cursor cannot escape or be copied, use row.each") if binding.kind == Kind::CsvRow
       slot = binding.slot if binding.kind.descriptor?
       if slot && @frame.moved.includes?(slot)
         reject(node, "a moved descriptor cannot be used again")
@@ -93,7 +94,7 @@ module AdamasV2
         return Value.new("t->v[#{dst}]", Kind::Bool)
       when .call_with_block?
         call, block = args
-        if awaited_record_call(call) || (call.kind.call? && call.name.in?("each_line", "each_record") &&
+        if awaited_record_call(call) || (call.kind.call? && call.name.in?(RECORD_LOOPS) &&
            call.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized))
           reject(call, "a record loop requires a try await statement with a block")
         end
@@ -347,7 +348,7 @@ module AdamasV2
         end
         return effect("ad_cancel(r, t, #{id});") if node.name == "cancel" && args.empty?
       when .descriptor?
-        if node.name.in?("each_line", "each_record")
+        if node.name.in?(RECORD_LOOPS)
           reject(node, "a record loop requires a try await statement with a block")
         end
         write = node.name == "await_write" && args.size == 2

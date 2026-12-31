@@ -1384,6 +1384,9 @@ enum { AD_READ_PREFIX = 0, AD_READ_EXACT = 1,
 
 #if AD_HAS_RECORD_READ
 enum { AD_RECORD_ITEM, AD_RECORD_ERROR, AD_RECORD_END };
+#if AD_HAS_CSV
+#include "csv.c"
+#endif
 
 /* The success payload is a borrowed (offset, length). The fourth word
  * points past the delimiter, or marks a final unterminated record. Scan
@@ -1391,6 +1394,9 @@ enum { AD_RECORD_ITEM, AD_RECORD_ERROR, AD_RECORD_END };
 static int ad_record_find(const uint8_t *data, int base, int scan, int size,
                           int separator, int32_t *out)
 {
+#if AD_HAS_CSV
+    if (separator == AD_CSV) return ad_csv_scan(data, base, scan, size, out);
+#endif
     int stop = separator < 0 ? 10 : separator;
     while (scan < size && data[scan] != stop) ++scan;
     if (scan == size) return 0;
@@ -1416,6 +1422,10 @@ static void ad_record_result(ad_run *r, ad_task *t, const uint8_t *data, int n, 
     } else if (n && have < capacity) {
         t->read_count = t->have = have + n;
         if (!ad_record_find(data - have, 0, have, have + n, separator, out)) return;
+#if AD_HAS_CSV
+    } else if (separator == AD_CSV) {
+        if (!ad_csv_tail(t, data, n, out)) return;
+#endif
     } else if (n && *data == (separator < 0 ? 10 : separator)) {
         const uint8_t *p = ad_slice_data(r, t, 0, capacity);
         if (!p) return;
@@ -1757,7 +1767,12 @@ static void ad_read_into(ad_run *r, ad_task *t, int id, int dst, int limit, int 
  * once, just before a refill, after the previous block's loan ends. */
 static void ad_record_next(ad_run *r, ad_task *t, int id, int dst, int separator)
 {
-    if (!ad_local(dst) || dst > AD_LOCALS - 4 || separator < -1 || separator > 255 ||
+    if (!ad_local(dst) || dst > AD_LOCALS - 4 || separator > 255 ||
+#if AD_HAS_CSV
+        separator < AD_CSV ||
+#else
+        separator < -1 ||
+#endif
         t->read_capacity < 1 || t->read_capacity > 4096
 #if AD_HAS_OWNED_BUFFER
         || t->owned_buffer

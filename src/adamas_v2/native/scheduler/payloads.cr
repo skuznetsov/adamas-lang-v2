@@ -34,6 +34,7 @@ module AdamasV2
     # Only the borrow-specific lowering can construct this type. Keeping it
     # out of @types prevents general aggregate, union and message layouts.
     ByteSlice = SchedulerValueType.new("Slice(UInt8)", 2)
+    CsvRow    = SchedulerValueType.new("<CSV row cursor>", 2)
     Unit      = SchedulerValueType.new("Unit")
 
     # Ordinals and payload positions must agree with ad_exact_result.
@@ -47,6 +48,14 @@ module AdamasV2
     RecordError = SchedulerValueType.new("RecordError", 3, variants: {
       "TooLong" => [Int],
       "Failed"  => [Int, Int],
+    })
+
+    # The first two variants share the record reader's error layout.
+    CsvError = SchedulerValueType.new("CsvError", 3, variants: {
+      "TooLong"  => [Int],
+      "Failed"   => [Int, Int],
+      "Invalid"  => [Int],
+      "Unclosed" => [Int],
     })
 
     # Failed(code, sent) follows the tag in ad_write_result.
@@ -71,7 +80,7 @@ module AdamasV2
       "Overflow"  => [Int],
       "Underflow" => [Int],
     })
-    BUILTIN_ERRORS = {ExactReadError, RecordError, WriteError, ReadError, AllocationError, BufferError, ParseError}
+    BUILTIN_ERRORS = {ExactReadError, RecordError, CsvError, WriteError, ReadError, AllocationError, BufferError, ParseError}
 
     def int? : ::Bool
       self == Int

@@ -14,11 +14,35 @@ bootstrap a way to split implementation files without global name lookup.
 | Priority | Direction | Evidence for the next decision |
 | --- | --- | --- |
 | P0 | [`adamas explain`](#explaining-scheduled-programs) for memory, effects and optimization choices | Compare target layout, retained awaits and allocation proof across changes. Current reports cover scheduled programs. Expand effect explanations as new library operations land. |
-| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. [Complete output](#complete-writes-from-a-borrowed-view) drains a view. [Owned reads](#checked-ownership-of-stream-bytes) pair with fixed-storage input. [Heap budgets](#live-byte-buffer-budgets) account for parallel owners. [Encoding and copying](#encoding-strings-and-copying-byte-values) pair caller storage with owned results. [Formatting](#formatting-one-value) applies both contracts to numbers and strings. [Decimal parsing](#parsing-decimal-numbers) consumes text or a borrowed view in place. [Field and line iteration](#iterating-borrowed-byte-fields-and-lines) yields scoped views from a complete input range. [Streaming records](#streaming-records) span multiple reads. |
+| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. [Complete output](#complete-writes-from-a-borrowed-view) drains a view. [Owned reads](#checked-ownership-of-stream-bytes) pair with fixed-storage input. [Heap budgets](#live-byte-buffer-budgets) account for parallel owners. [Encoding and copying](#encoding-strings-and-copying-byte-values) pair caller storage with owned results. [Formatting](#formatting-one-value) applies both contracts to numbers and strings. [Decimal parsing](#parsing-decimal-numbers) consumes text or a borrowed view in place. [Field and line iteration](#iterating-borrowed-byte-fields-and-lines) yields scoped views from a complete input range. [Streaming records](#streaming-records) span multiple reads. [Streaming CSV](#streaming-csv) respects quoted row boundaries. |
 | P1 | Checked `derive` and code generation | Show expanded code, source locations, imported dependencies and inferred effects. Refuse a hidden allocation under `no alloc`. |
 | P1 | Executable guide for AI agents | Compile and run the documented examples, and check the expected diagnostics of invalid examples. |
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
+
+## Streaming CSV
+
+**Step 92 · 2026-12-31.** At `5f7410c2` a newline inside quotes
+ended a line and a quoted comma started another field. Use
+`try await feed.each_csv_row(buffer) do |row|` with a single-pass
+`row.each do |field|` cursor over decoded, borrowed bytes. Validate
+the complete logical row before running user code. Accept comma,
+doubled quotes, LF and CRLF, preserving newlines inside quotes. Reject
+malformed quoting and lone CR outside quotes. Bound raw row size by
+the caller's fixed buffer, excluding the terminator.
+
+The reader stores the quote state across refills in the existing
+four-word record outcome. The field cursor decodes doubled quotes in
+place after validation. The [whole-input oracle](../spec/native/fixtures/hosted_scheduler/csv_stream.c)
+compares every partition through four bytes over five symbols and
+longer targeted examples at capacities 1, 5 and 12. The [scheduler
+fixture](../spec/native/fixtures/hosted_scheduler/csv_resume.c) challenges
+cancellation, relocation, typed failures and partial delivery. Refresh
+these checks on changes to scanning, loan scope or frame layout. Require
+the [Linux proof tests](../spec/native/adamas_scheduler_linux_spec.cr)
+to reject an allocation injected into each of the three CSV helpers.
+The [public contract](ADAMAS_STDLIB_SDD.md#streaming-csv) covers the
+accepted dialect and error offsets.
 
 ## Streaming records
 

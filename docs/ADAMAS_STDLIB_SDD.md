@@ -12,6 +12,52 @@ Apply the
 [language rules](ADAMAS_LANGUAGE_DESIGN_SDD.md) and
 [hybrid memory model](MEMORY_SDD.md) to both borrowed and owned forms.
 
+## Streaming CSV
+
+**Step 92 · 2026-12-31.** Use `each_csv_row` when delimiters or newlines
+can occur inside fields. The worker below accepts decimal fields with
+or without surrounding quotes. Its caller can distinguish malformed
+rows, read errors and invalid numbers.
+
+```crystal
+async def sum_csv(feed : BorrowedInt32) : Int32 fails (CsvError | ParseError) no alloc
+  buffer = StaticArray(UInt8, 256).uninitialized
+  total = 0
+  try await feed.each_csv_row(buffer) do |row|
+    row.each do |field|
+      total += try parse_int(field)
+    end
+  end
+  total
+end
+```
+
+- Comma separates fields. A quote may open only at the start of a field.
+  Inside quotes, `""` decodes to one quote. Commas, CR and LF are data.
+  After a closing quote only comma, LF, CRLF or EOF is valid.
+- LF and CRLF terminate an unquoted row. Empty input yields no rows.
+  A blank line has one empty field. A trailing comma adds an empty field.
+  A final complete row without a terminator is delivered once.
+- The reader validates the entire row before entering the block.
+  `row.each` advances a single cursor before each yield. After an inner
+  `break`, another `row.each` resumes at the next field. A field is a
+  read-only `Slice(UInt8)` over the same task-local storage. Decoding
+  doubled quotes compacts only that field. Neither binding can escape.
+- The byte limit includes raw quotes, escapes, commas and embedded line
+  breaks. It excludes the outer terminator. No character conversion,
+  header handling, whitespace trimming or column-count checks are implied.
+
+| Failure | Meaning |
+| --- | --- |
+| `CsvError::TooLong(limit)` | The raw row exceeds the buffer. |
+| `CsvError::Failed(code, got)` | An I/O error occurred after `got` raw bytes in this row, including any pending CR. |
+| `CsvError::Invalid(offset)` | Invalid quote, byte after a closing quote, or lone CR outside quotes. |
+| `CsvError::Unclosed(offset)` | EOF while inside a quoted field. |
+
+Offsets count bytes from zero at the start of the current logical row.
+The EOF offset equals its raw length. See the [complete example](../spec/native/fixtures/hosted_scheduler/csv_resume.adm)
+and [implementation checks](FRONTIER_SDD.md#streaming-csv).
+
 ## Streaming records
 
 **Step 91 · 2026-12-31.** Use an awaited block when a record can span

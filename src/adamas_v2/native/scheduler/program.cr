@@ -101,6 +101,7 @@ module AdamasV2
     @has_owned_buffer = false
     @has_exact_read = false
     @has_record_read = false
+    @has_csv = false
     @has_write_all = false
     @has_write = false
     @root_tree : SyntaxTree
@@ -618,6 +619,7 @@ module AdamasV2
     private def loop_handler(block : SyntaxNode, offset : Int32, fields : Array(Kind), start : Int32, label : String) : Nil
       params = block.block_parameters
       unless params.size == fields.size
+        reject(block, "each_csv_row requires one row parameter") if fields.first? == Kind::CsvRow
         reject(block, label == "on" ? "on block parameter count must match the event payload" : "each requires one byte slice parameter")
       end
       locals = @frame.locals.dup
@@ -630,7 +632,7 @@ module AdamasV2
         field = fields[i]
         unless param.discard?
           reject(block, "duplicate #{label} block parameter") unless names.add?(param.name)
-          @frame.locals[param.name] = Local.new(offset, field, field == Kind::ByteSlice ? @frame : nil)
+          @frame.locals[param.name] = Local.new(offset, field, field.in?(Kind::ByteSlice, Kind::CsvRow) ? @frame : nil)
         end
         offset += field.width
       end
@@ -666,6 +668,9 @@ module AdamasV2
       end
       if node.kind.call_with_block?
         call, block = parts
+        if cursor = csv_cursor(call)
+          return iterate_csv_fields(call, block, cursor, tail)
+        end
         if self.class.byte_iteration?(@tree, call)
           return iterate_bytes(call, block, tail)
         end

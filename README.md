@@ -295,6 +295,24 @@ project=spec/native/fixtures/hosted_scheduler
 ./adamas explain --check record_stream.adm --project-root "$project" --mode release --require-no-alloc --max-heap-bytes 0
 ```
 
+### Read quoted CSV fields
+
+A worker with `fails CsvError` can process one validated row at a time.
+Escaped quotes decode in place. A line break inside quotes stays in the field.
+
+```crystal
+buffer = StaticArray(UInt8, 1024).uninitialized
+fields = 0
+try await feed.each_csv_row(buffer) do |row|
+  row.each do |field|
+    fields += 1
+  end
+end
+```
+
+See the [CSV rules and error offsets](docs/ADAMAS_STDLIB_SDD.md#streaming-csv)
+and the [complete no-alloc example](spec/native/fixtures/hosted_scheduler/csv_stream.adm).
+
 ### Keep a scheduler baseline in Git
 
 Save a known-good build once, then commit `scheduler.json` with the
