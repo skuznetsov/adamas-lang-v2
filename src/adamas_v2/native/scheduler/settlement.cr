@@ -80,15 +80,16 @@ module AdamasV2
     end
 
     private def settlement_array?(kind : Kind) : Bool
-      kind.indexed? && kind.name.starts_with?("StaticArray(") && kind.fields.first.settled?
+      kind.static_array.try(&.element.settled?) == true
     end
 
     private def settlement_index(node : SyntaxNode, list : Value, index : SyntaxNode) : Value
       offset = integer(index)
-      row = list.kind.fields.first
+      layout = list.kind.static_array.not_nil!
+      row = layout.element
       output(node, row) do |dst|
-        "int i = #{offset}; if (i < 0 || i >= #{list.kind.fields.size}) { ad_fail(r, AD_INVALID, i); return; } " \
-        "#{pack(list)}ad_copy(&t->v[#{dst}], &buffer[i * #{row.width}], #{row.width});"
+        "int i = #{offset}; if (i < 0 || i >= #{layout.length}) { ad_fail(r, AD_INVALID, i); return; } " \
+        "#{pack(list)}ad_copy(&t->v[#{dst}], &buffer[i * #{layout.stride_words}], #{row.width});"
       end
     end
   end

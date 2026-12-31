@@ -1,0 +1,16 @@
+struct Tile(T, N, M)
+  getter rows : StaticArray(StaticArray(T, N), M)
+  def initialize(@rows : StaticArray(T[N], M))
+  end
+end
+
+fun batches(x : Int32) : Int32 no alloc
+  source = Channel(Int32).new(1)
+  source.send(x)
+  line = StaticArray(Int32, 2).new(source.receive)
+  tile = Tile(Int32, 2, 3).new(StaticArray(StaticArray(Int32, 2), 3).new(line))
+  if tile.rows.size != 3 || tile.rows[2].size != 2
+    return -1
+  end
+  tile.rows[2][1] + tile.rows[0][0]
+end

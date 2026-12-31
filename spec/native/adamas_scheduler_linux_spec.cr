@@ -169,6 +169,7 @@ end
 describe "Linux scheduler no alloc publication" do
   {"aarch64", "x86_64"}.each do |arch|
     {
+      {"static array specializations", {"static_tile"}},
       {"streaming records", {"record_stream", "record_resume", "record_position"}},
       {"streaming CSV", {"csv_stream", "csv_resume", "csv_capacity"}},
       {"streaming fragments", {"record_fragments", "csv_fragments", "long_fragments"}},

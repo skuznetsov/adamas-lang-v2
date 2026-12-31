@@ -11,9 +11,10 @@ G4c checks contextual unary callbacks, scalar captures and synchronous use
 in local HIR. G4d checks named constraints, direct conformance and
 declaration-bound calls in that same HIR profile. G5 derives the signature
 of a private parameter forwarder and executes its scalar instances.
-Generic aggregates remain a proposal.
+G6a checks concrete static array keys in HIR and specializes scheduled
+value structs with stored array extents.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g5-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6a-verification).
 
 ## Goal and starting point
 
@@ -445,11 +446,81 @@ Re-run [G5 verification](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g5-ver
 when changing declaration ownership, literal typing, scalar lowering or
 publication. A changed source snapshot requires a fresh proof.
 
-### Order after G5
+## G6a. StaticArray specializations
+
+A static array has two ordered arguments. The first is a type. The second
+is a positive constant with an exact `Int32` value. In type annotations
+`T[3]` and `StaticArray(T, 0x3)` describe the same specialization. An
+element substitution or a different extent changes its identity even
+when both representations occupy the same number of words.
+
+```text
+struct Batch(T, N)
+  getter values : StaticArray(T, N)
+
+  def initialize(@values : StaticArray(T, N))
+  end
+end
+
+batch = Batch(Int32, 3).new(StaticArray(Int32, 3).new(7))
+```
+
+### What each check establishes
+
+* **Local HIR.** A concrete array key preserves the exact element and the
+  numeric extent. Validation recurses into the element in the current
+  source context. A G5 identity call can preserve that key. The key
+  grants no storage, copying or ABI permission.
+* **Scheduled declarations.** A direct array extent in a stored field
+  binds the corresponding struct parameter as a constant before any
+  specialization. This includes arrays nested inside field types.
+  For `Envelope(N, T)` storing `Batch(T, N)`, the second parameter of
+  `Batch` determines the role of the first parameter of `Envelope`.
+  Propagate these roles backwards through stored fields once per
+  declaration parameter, regardless of source order. A cycle alone
+  supplies no length. A getter must agree with the stored field. Using
+  a length as a type, a type as a length or an undeclared length fails.
+  Callers and getters cannot introduce a constant parameter.
+* **Layout.** Intern by the resolved element and normalized length in one
+  captured program. Require a positive element width and check
+  `N <= 64 // element_words` before multiplication or field expansion.
+  Nested elements include their complete value layout. The limit applies
+  to the entire containing value as well. Live locals share a 64-word
+  frame and a fallible result reserves a word for its tag. A value
+  that fits in isolation can still exceed either bound.
+* **Ownership and lifetime.** An initialized array evaluates its fill once
+  and copies a complete value. Replacing the source leaves a spawned
+  worker or buffered message unchanged. Task and channel handles are
+  scoped references. Their presence propagates through nested fields,
+  variants and unions. Reject escape through worker results, exported
+  value types and outer bindings. Check the destination group before
+  publishing a handle-bearing message. Descriptors, slice loans, owned
+  buffers, read cursors and uninitialized storage have no array copy
+  rule. Admitted elements require no per-element drop.
+* **Target ABI.** The [scheduler](ADAMAS_SCHEDULER_CHANNELS_SDD.md)
+  represents each value in aligned 32-bit words. A `UInt8` occupies
+  one word and a `UInt64` occupies two. The generated C checks the
+  type, extent and alignment of task locals, messages and the pool.
+  It checks element stride, total bytes and alignment for each array
+  layout on the target. These compile-time assertions add no runtime
+  allocation. `.size` returns the element count. Constant projection
+  and checked indexing of settlement rows use the same stride.
+  The [layout contexts](LAYOUT_ABI_SDD.md#layout-contexts-and-one-authority)
+  for a packed byte buffer and an external C signature remain separate.
+
+Rebuild on a new capture, including an unchanged consumer with a
+changed imported alias. Revalidate after a change to the target, runtime
+carriers, ownership classification or lowering. The
+[verification probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6a-verification)
+exercise these boundaries. Public array parameters and results in C,
+arbitrary constant expressions, exported generic templates and native
+execution of general HIR aggregate functions remain outside this slice.
+
+### Order after G6a
 
 | Step | New evidence required before admission |
 | --- | --- |
-| Generic data and modules | Separate type and constant arguments such as `StaticArray(T, N)`. Check layout, ABI, borrow escape, move, drop, success and error channels per instance. Change an imported field layout with unchanged consumer bytes. |
+| Generic data and modules | Check imported template identity, layout and substitution order on each demand. Prove moves and drops on success, failure and cancellation before admitting noncopyable elements. |
 
 ### Decisions for the next gates
 
@@ -825,6 +896,8 @@ Claims about execution additionally require the normal product compilation path.
 | Probe | Required observation |
 |---|---|
 | [Explicit scalar identity](../spec/native/adamas_generic_scalar_spec.cr) at `Int32`, `Bool`, and `Int32` again | Fresh substitutions at all calls. Two distinct completed monomorphic bodies. The repeated `Int32` call reuses its instance in the same sealed graph. |
+| [Static array type keys](../spec/semantic/adamas_static_array_type_spec.cr) across bracket and constructor forms | The G5 binding retains the exact element and length. Shadowing or an element from another source capture prevents admission. |
+| [Scheduled array specialization](../spec/native/adamas_static_array_specialization_spec.cr) with reordered wrapper parameters, equal-width shapes and changed imports | Only a stored extent seeds a constant. Scope escape and local-only elements fail. A changed element or length invalidates the transfer. The target rejects a mismatched carrier. |
 | [G5 private forwarder](../spec/semantic/adamas_private_generic_signature_spec.cr) with consumers before and after the declaration, all six orders of three distinct arguments, no uses and an invalid use | The normalized signature is byte-identical. A changed body that returns a constant requires explicit annotations even with zero callers. |
 | [G1 scalar facts](../spec/semantic/adamas_local_generic_inference_spec.cr) from two interleaved calls, in either completion order, plus a duplicate and two foreign-capture cases | Missing slots are explicit. Each call completes independently. The conflicting argument span is stable. Invalid evidence yields `Unknown` and cannot complete a call. |
 | `same(1_i32, true)` and its reversed restriction traversal | One repeated-variable conflict. No substituted instance or artifact. An expected bare result does not change eligibility. |

@@ -19,6 +19,8 @@ checks unary callback chains and their local lifetime and effect obligations.
 checks named constraints against direct implementing owners in local HIR.
 [G5](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g5-private-declaration-inference)
 infers the signature of a private parameter forwarder from its body.
+[G6a](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6a-staticarray-specializations)
+checks concrete static array keys and specializes scheduled value structs.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.

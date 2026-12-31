@@ -70,7 +70,8 @@ module AdamasV2
       raise ArgumentError.new("type binding parameter has an unsupported class") unless @parameter.class == ProjectHirForallTypeVariableKey
       unless ProjectHirTypeKey.supported?(@argument) ||
              (@argument.class == ProjectHirPrimitiveTypeKey && @argument.as?(ProjectHirPrimitiveTypeKey).try(&.kind.u_int8?)) ||
-             @argument.class == ProjectHirSourceRootTypeKey || @argument.class == ProjectHirApplicationTypeKey
+             @argument.class == ProjectHirSourceRootTypeKey || @argument.class == ProjectHirApplicationTypeKey ||
+             @argument.class == ProjectHirStaticArrayTypeKey
         raise ArgumentError.new("type binding argument has an unsupported class")
       end
     end

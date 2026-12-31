@@ -113,8 +113,8 @@ module AdamasV2
       check_other_headers(named) if @covered && named
     end
 
-    # Resolves only a checked single-segment root path or a bounded unary
-    # application rooted at one such path. All other type syntax is Unknown.
+    # Resolves checked root paths, bounded unary applications and fixed arrays
+    # whose element type and literal count have exact source evidence.
     def resolve_root_annotation(handle : ProjectHirNodeHandle) : ProjectHirTypeKey?
       return nil unless ready_source?
       root_unit = root_unit_key
@@ -133,7 +133,8 @@ module AdamasV2
       return false unless ready_source? && key.class.in?(
                             ProjectHirPrimitiveTypeKey,
                             ProjectHirSourceRootTypeKey,
-                            ProjectHirApplicationTypeKey
+                            ProjectHirApplicationTypeKey,
+                            ProjectHirStaticArrayTypeKey
                           )
       valid_type?(key, 0)
     rescue ArgumentError | IndexError | TypeCastError
@@ -142,6 +143,12 @@ module AdamasV2
 
     def unshadowed_array? : Bool
       ready_source? && intrinsic_name_clear?("Array")
+    rescue ArgumentError | IndexError | TypeCastError
+      false
+    end
+
+    def unshadowed_static_array? : Bool
+      ready_source? && intrinsic_name_clear?("StaticArray")
     rescue ArgumentError | IndexError | TypeCastError
       false
     end
@@ -176,11 +183,22 @@ module AdamasV2
         return nil unless name
         return resolve_root_name(name.not_nil!)
       end
-      return nil unless node.kind.generic_type? && node.children.size == 2
+      if node.kind.static_array_type?
+        return nil unless node.children.size == 2
+        return normalize_static_array(tree, node.children.first, node.children.last, depth)
+      end
+      return nil unless node.kind.generic_type?
 
       base = tree.resolve(node.children.first)
       name = single_path_name(tree, base)
       return nil unless name
+
+      if name == "StaticArray"
+        return nil unless node.children.size == 3
+        return normalize_static_array(tree, node.children[1], node.children[2], depth)
+      end
+      return nil unless node.children.size == 2
+
       argument = normalize_type(tree, node.children.last, depth + 1)
       return nil unless argument
 
@@ -197,10 +215,32 @@ module AdamasV2
       end
     end
 
+    private def normalize_static_array(
+      tree : SyntaxTree,
+      element_ref : NodeRef,
+      length_ref : NodeRef,
+      depth : Int32,
+    ) : ProjectHirStaticArrayTypeKey?
+      return nil unless unshadowed_static_array?
+      element = normalize_type(tree, element_ref, depth + 1)
+      length = static_array_length(tree, length_ref)
+      return nil unless element && length
+      ProjectHirStaticArrayTypeKey.new(element.not_nil!, length.not_nil!)
+    end
+
+    # A non-type generic argument is admitted only when the checked literal
+    # payload itself supplies a positive Int32 value.
+    private def static_array_length(tree : SyntaxTree, ref : NodeRef) : Int32?
+      node = tree.resolve(ref)
+      return nil unless node.kind.number_literal? && node.children.empty?
+      length = node.integer_literal.try(&.int32_value)
+      length if length && length > 0
+    end
+
     private def resolve_root_name(name : String) : ProjectHirTypeKey?
       if intrinsic_name?(name)
         return nil unless intrinsic_name_clear?(name)
-        return nil if name == "Array"
+        return nil if name.in?("Array", "StaticArray")
         return ProjectHirPrimitiveTypeKey.new(ProjectHirPrimitiveType.parse(name))
       end
       return nil if name == "Object"
@@ -245,6 +285,9 @@ module AdamasV2
                               false
                             end
         constructor_valid && valid_type?(key.argument, depth + 1)
+      when ProjectHirStaticArrayTypeKey
+        key.class == ProjectHirStaticArrayTypeKey && key.length > 0 && unshadowed_static_array? &&
+          valid_type?(key.element, depth + 1)
       else
         false
       end
@@ -414,7 +457,7 @@ module AdamasV2
     end
 
     private def intrinsic_name?(name : String) : Bool
-      name.in?("Array", "Int32", "Bool", "UInt8")
+      name.in?("Array", "StaticArray", "Int32", "Bool", "UInt8")
     end
 
     private def root_name_footprints(name : String) : Array(ProjectNominalUncertaintyFootprint)

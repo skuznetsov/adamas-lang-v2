@@ -238,6 +238,7 @@ module AdamasV2
       end
       @facts = candidate.facts
       @storage = candidate.storage
+      @static_arrays = candidate.static_arrays
       @cases = candidate.cases
       @strings = candidate.strings
       @float_spellings = candidate.float_spellings

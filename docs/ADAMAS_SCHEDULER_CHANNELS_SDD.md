@@ -43,8 +43,14 @@ A struct supplies a single empty initializer with typed instance field
 parameters. Closed generic instantiations substitute their own arguments.
 A typed `getter field : T` or a typed method that reads one stored field
 must agree with the initializer. Tuples support `Tuple(T, U)` and `{T, U}`.
-A `StaticArray(T, N).new(value)` evaluates the fill once. Indices are
-constant and checked. Enum tags follow declaration order. Guarded match
+A `StaticArray(T, N).new(value)` evaluates the fill once. A stored
+`T[N]` or `StaticArray(T, N)` binds a struct's length parameter. The
+[checked layout](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6a-staticarray-specializations)
+supplies the element count for `.size` and the stride for projection.
+Indices are constant and checked, except for checked dynamic access to
+settlement rows. A handle-bearing array retains its group restriction.
+The private word layout cannot substitute for a packed byte buffer.
+Enum tags follow declaration order. Guarded match
 arms contribute no unconditional coverage. Nested variant and Bool fields
 participate in exhaustiveness checks. Bindings are read-only.
 

@@ -25,7 +25,7 @@ The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md) separates the target langua
 
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
-| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. | Check ownership and layout before admitting generic data or imported specializations. |
+| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. G6a checks static array keys and scheduled value layouts. | Check moves, drops and cross-module template identity before widening the element domain. |
 | English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in` and `not in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
@@ -1025,6 +1025,40 @@ private function and check that no failed build publishes an artifact.
 Rollback removes the private proof, its matcher and graph consumers,
 admission guards and publication checks together. Keep the existing
 explicit binder, named constraints and Crystal profiles unchanged.
+
+### G6a. Specialize static arrays
+
+[G6a](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6a-staticarray-specializations)
+separates type and constant arguments. At `b155ae9c` a scheduled worker
+could take `StaticArray(Int32, 3)` but rejected `Batch(Int32, 3)` because
+the resolver treated the second argument as a type. Read the roles from
+stored fields, then specialize each demand in the declaring scope.
+
+#### G6a verification
+
+Run with the pinned compiler and matching target manifests.
+
+```sh
+crystal spec spec/semantic/adamas_static_array_type_spec.cr \
+  spec/semantic/adamas_private_generic_signature_spec.cr \
+  spec/native/adamas_static_array_specialization_spec.cr \
+  spec/native/adamas_scheduler_{payload,results,settlement,module_types}_spec.cr
+crystal spec spec/native/adamas_scheduler_linux_spec.cr \
+  -e "static array specializations"
+```
+
+Compare bracket and constructor annotations. Reorder forwarded lengths
+through two later declarations and try an ungrounded cycle. Change the
+element and extent without changing the word count. Change an imported
+alias with the consumer held fixed. Check the original capture separately. Exercise
+a suspending fill once, spawn snapshots, typed outcomes, scope exit and
+the word budget. Break the C carrier and size checks independently.
+Require clean refusal before publication. Check both Linux object
+architectures and the zero-byte heap report separately from host execution.
+
+Rollback removes constant substitution, the HIR key and its binding
+admission, the scheduler layout and its projection and ABI consumers
+together. Preserve literal array and task-local read-buffer behavior.
 
 ## Iteration and additional language candidates
 

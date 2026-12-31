@@ -1,3 +1,5 @@
+require "./static_array"
+
 module AdamasV2
   # Types are interned per program. Layout equality alone never licenses a
   # transfer. Only compiler-created, invocation-local channels carry handles.
@@ -11,6 +13,8 @@ module AdamasV2
     getter alternatives : Array(SchedulerValueType)
     getter? indexed : ::Bool
     getter? handles : ::Bool
+    getter? local_only : ::Bool
+    getter static_array : SchedulerStaticArrayLayout?
     getter failure : SchedulerValueType?
     getter success : SchedulerValueType?
     getter outcome : SchedulerValueType?
@@ -20,7 +24,14 @@ module AdamasV2
     def initialize(@name : String, @width = 1, *, @element = nil, @fields = [] of SchedulerValueType,
                    @variants = {} of String => Array(SchedulerValueType), @indexed = false,
                    @alternatives = [] of SchedulerValueType, @failure = nil, @success = nil, @outcome = nil, @settled = false,
-                   @completion_row = nil)
+                   @completion_row = nil, @local_only = false, @static_array = nil)
+      if layout = @static_array
+        @width = layout.words
+        @fields = Array.new(layout.length, layout.element)
+        @indexed = true
+      end
+      @local_only ||= @fields.any?(&.local_only?) ||
+                      @variants.any? { |_, fields| fields.any?(&.local_only?) } || @alternatives.any?(&.local_only?)
       @handles = task? || !@element.nil? || !@completion_row.nil? ||
                  @fields.any?(&.handles?) ||
                  @variants.any? { |_, fields| fields.any?(&.handles?) } || @alternatives.any?(&.handles?)
@@ -29,15 +40,15 @@ module AdamasV2
     Int        = SchedulerValueType.new("Int32")
     Bool       = SchedulerValueType.new("Bool")
     Task       = SchedulerValueType.new("Task")
-    Descriptor = SchedulerValueType.new("BorrowedInt32")
-    ReadBuffer = SchedulerValueType.new("<read buffer>", 0) # Task metadata and pool storage only.
+    Descriptor = SchedulerValueType.new("BorrowedInt32", local_only: true)
+    ReadBuffer = SchedulerValueType.new("<read buffer>", 0, local_only: true) # Task metadata and pool storage only.
     # Only the borrow-specific lowering can construct this type. Keeping it
     # out of @types prevents general aggregate, union and message layouts.
-    ByteSlice        = SchedulerValueType.new("Slice(UInt8)", 2)
-    RecordPosition   = SchedulerValueType.new("RecordPosition", 2)
-    FragmentPosition = SchedulerValueType.new("FragmentPosition", 5)
-    CsvRow           = SchedulerValueType.new("<CSV row cursor>", 2)
-    Unit             = SchedulerValueType.new("Unit")
+    ByteSlice        = SchedulerValueType.new("Slice(UInt8)", 2, local_only: true)
+    RecordPosition   = SchedulerValueType.new("RecordPosition", 2, local_only: true)
+    FragmentPosition = SchedulerValueType.new("FragmentPosition", 5, local_only: true)
+    CsvRow           = SchedulerValueType.new("<CSV row cursor>", 2, local_only: true)
+    Unit             = SchedulerValueType.new("Unit", local_only: true)
 
     # Ordinals and payload positions must agree with ad_exact_result.
     ExactReadError = SchedulerValueType.new("ExactReadError", 3, variants: {
@@ -66,7 +77,7 @@ module AdamasV2
     })
     # Only a count travels in the outcome. The task retains the pointer.
     # This capability has no general message or aggregate layout.
-    OwnedBytes      = SchedulerValueType.new("<owned bytes>")
+    OwnedBytes      = SchedulerValueType.new("<owned bytes>", local_only: true)
     AllocationError = SchedulerValueType.new("AllocationError", 2, variants: {
       "InvalidSize" => [Int],
       "OutOfMemory" => [Int],
@@ -126,7 +137,11 @@ module AdamasV2
   private class SchedulerProgram
     private alias Kind = SchedulerValueType
 
-    private record Declaration, node : SyntaxNode, parameters : Array(String),
+    # A numeric argument never enters the type table. The positions are
+    # determined by stored declarations before any constructor is resolved.
+    private alias TypeArgument = Kind | Int32
+    private alias Bindings = Hash(String, TypeArgument)
+    private record Declaration, node : SyntaxNode, parameters : Array(String), lengths : Set(String),
       fields : Hash(String, SyntaxNode), readers : Hash(String, Tuple(String, SyntaxNode))
 
     @types : Hash(String, Kind) = {
@@ -140,6 +155,7 @@ module AdamasV2
     @passive = {} of NodeRef => SyntaxTree
     @building = Set(String).new
     @tags = {} of Kind => Int32
+    protected getter static_arrays = {} of Tuple(Kind, Int32) => Kind
     protected getter strings = {} of String => Int32
 
     def declaration?(tree : SyntaxTree, ref : NodeRef) : Bool
@@ -201,11 +217,12 @@ module AdamasV2
           children(parts.first).each { |member| record_member(member, fields, readers) }
           reject(node, "scheduled structs require a typed field initializer") if fields.empty?
         end
-        @declarations[key] = Declaration.new(node, params, fields, readers)
+        @declarations[key] = Declaration.new(node, params, Set(String).new, fields, readers)
       end
     end
 
     private def resolve_declarations : Nil
+      bind_array_lengths
       # A previously declared type of the same name stays nominally distinct.
       Kind::BUILTIN_ERRORS.each do |error|
         name = error.name
@@ -213,7 +230,7 @@ module AdamasV2
       end
       @aliases.each { |key, type| check_export_layout(key, resolve_alias(type, key)) }
       @declarations.each do |key, decl|
-        check_export_layout(key, nominal(decl.node, key, [] of Kind)) if decl.parameters.empty?
+        check_export_layout(key, nominal(decl.node, key, [] of TypeArgument)) if decl.parameters.empty?
       end
     end
 
@@ -260,12 +277,13 @@ module AdamasV2
       children(node).first.name.not_nil!
     end
 
-    private def resolve_type(node : SyntaxNode, vars = {} of String => Kind, depth = 0) : Kind
+    private def resolve_type(node : SyntaxNode, vars = Bindings.new, depth = 0) : Kind
       reject(node, "scheduled type exceeds 32 levels") if depth >= 32
       reject(node, "too many distinct scheduled types") if @types.size >= 4096
       if node.kind.path?
         name = simple_name(node)
         if parameter = vars[name]?
+          reject(node, "length parameter '#{name}' cannot be used as a type") if parameter.is_a?(Int32)
           return parameter
         end
         name = type_key(node, name)
@@ -273,7 +291,7 @@ module AdamasV2
           return kind
         end
         return resolve_alias(node, name) if @aliases.has_key?(name)
-        return nominal(node, name, [] of Kind)
+        return nominal(node, name, [] of TypeArgument)
       end
       if node.kind.tuple_type? || node.kind.union_type? || node.kind.nilable_type?
         args = children(node).map { |part| resolve_type(part, vars, depth + 1) }
@@ -282,16 +300,37 @@ module AdamasV2
         return union_type(node, args)
       end
       if node.kind.static_array_type?
-        parts = children(node)
-        return fixed_array(node, resolve_type(parts.first, vars, depth + 1), parts.last)
+        element, size = children(node)
+        return fixed_array(size, resolve_type(element, vars, depth + 1), array_length(size, vars))
       end
       unless (node.kind.generic_type? || node.kind.generic_application?) && node.child_count >= 2
         reject(node, "expected a finite scheduled value type")
       end
       parts = children(node)
       name = simple_name(parts.shift)
-      if name == "StaticArray" && parts.size == 2
-        return fixed_array(node, resolve_type(parts.first, vars, depth + 1), parts.last)
+      if vars.has_key?(name)
+        reject(node, "a scheduled parameter cannot be a type constructor")
+      end
+      if name == "StaticArray"
+        reject(node, "StaticArray requires an element type and a length") unless parts.size == 2
+        return fixed_array(parts.last, resolve_type(parts.first, vars, depth + 1), array_length(parts.last, vars))
+      end
+      unless name.in?("Tuple", "Task", "Channel")
+        key = type_key(node, name)
+        decl = @declarations[key]?
+        if decl && parts.size != decl.parameters.size
+          reject(node, "wrong number of type arguments for '#{name}'")
+        end
+        actuals = [] of TypeArgument
+        parts.each_with_index do |part, i|
+          if decl && decl.lengths.includes?(decl.parameters[i])
+            actuals << array_length(part, vars)
+          else
+            reject(part, "expected a type argument, received a length") if part.kind.number_literal?
+            actuals << resolve_type(part, vars, depth + 1)
+          end
+        end
+        return nominal(node, key, actuals)
       end
       args = parts.map { |part| resolve_type(part, vars, depth + 1) }
       case name
@@ -300,18 +339,16 @@ module AdamasV2
       when "Task"
         reject(node, "expected Task(E) with one failure type") unless args.size == 1
         task_type(node, args.first)
-      when "Channel"
+      else
         reject(node, "expected Channel(T) with one element type") unless args.size == 1
         key = application(node, name, args)
         @types[key] ||= Kind.new(key, element: args.first)
-      else
-        nominal(node, type_key(node, name), args)
       end
     end
 
-    private def application(node : SyntaxNode, name : String, args : Array(Kind)) : String
+    private def application(node : SyntaxNode, name : String, args : Array(Kind) | Array(TypeArgument)) : String
       return name if args.empty?
-      reject(node, "scheduled type expression is too large") if args.size > 64 || args.sum(&.name.bytesize) > 4096
+      reject(node, "scheduled type expression is too large") if args.size > 64 || args.sum(&.to_s.bytesize) > 4096
       "#{name}(#{args.join(",")})"
     end
 
@@ -332,19 +369,86 @@ module AdamasV2
       @types[key] ||= Kind.new(key, words(node, args), fields: args, indexed: true)
     end
 
-    private def fixed_array(node : SyntaxNode, element : Kind, size : SyntaxNode) : Kind
-      n = size.integer_literal.try(&.int32_value)
-      reject(size, "a static message array requires 1..64 words") unless n
-      fixed_array(size, element, n)
+    private alias ParameterRef = Tuple(String, String)
+
+    # Only a stored array extent can introduce a length. A field of type
+    # Inner(T, N) relays the role of Inner's second parameter to N. Follow
+    # those edges backwards once per parameter, independent of declaration
+    # order. A recursive reference alone supplies no evidence.
+    private def bind_array_lengths : Nil
+      pending = [] of ParameterRef
+      edges = Hash(ParameterRef, Array(ParameterRef)).new { |h, ref| h[ref] = [] of ParameterRef }
+      @declarations.each do |key, decl|
+        next if decl.parameters.empty?
+        in_type_tree(key) { collect_array_lengths(key, decl, edges, pending) }
+      end
+      while ref = pending.pop?
+        owner, name = ref
+        next unless @declarations[owner].lengths.add?(name)
+        if uses = edges[ref]?
+          pending.concat(uses)
+        end
+      end
+    end
+
+    private def collect_array_lengths(key : String, decl : Declaration,
+                                      edges : Hash(ParameterRef, Array(ParameterRef)), pending : Array(ParameterRef)) : Nil
+      fields = decl.fields.values
+      while node = fields.pop?
+        parts = children(node)
+        application = node.kind.generic_type? || node.kind.generic_application?
+        if node.kind.static_array_type? || (application && parts.size == 3 && path?(parts.first, "StaticArray"))
+          size = parts.pop
+          if size.kind.path?
+            name = simple_name(size)
+            reject(size, "undeclared array length '#{name}'") unless decl.parameters.includes?(name)
+            pending << {key, name}
+          end
+        elsif application && parts.size >= 2
+          base = simple_name(parts.shift)
+          unless decl.parameters.includes?(base)
+            target = type_key(node, base)
+            if (inner = @declarations[target]?) && inner.parameters.size == parts.size
+              parts.each_with_index do |part, index|
+                next unless part.kind.path?
+                name = simple_name(part)
+                next unless decl.parameters.includes?(name)
+                edges[{target, inner.parameters[index]}] << {key, name}
+              end
+            end
+          end
+        end
+        fields.concat(parts)
+      end
+    end
+
+    private def array_length(node : SyntaxNode, vars : Bindings) : Int32
+      if node.kind.path?
+        name = simple_name(node)
+        length = vars[name]?
+        reject(node, "expected a constant length, received type '#{name}'") unless length.is_a?(Int32)
+        return length
+      end
+      length = node.integer_literal.try(&.int32_value)
+      reject(node, "a static message array requires 1..64 words and a positive Int32 length") unless length && length.in?(1..64)
+      length
     end
 
     private def fixed_array(node : SyntaxNode, element : Kind, n : Int32) : Kind
-      reject(node, "a static message array requires 1..64 words") unless n.in?(1..(64 // element.width))
+      if known = @static_arrays[{element, n}]?
+        return known
+      end
+      layout = SchedulerStaticArrayLayout.checked?(element, n)
+      reject(node, "a static message array requires 1..64 words of copyable elements") unless layout
+      reject(node, "scheduled type expression is too large") if element.name.bytesize > 4096
       key = "StaticArray(#{element},#{n})"
-      @types[key] ||= Kind.new(key, element.width * n, fields: Array.new(n, element), indexed: true)
+      reject(node, "conflicting static array identity") if @types.has_key?(key)
+      kind = Kind.new(key, static_array: layout)
+      @types[key] = kind
+      @static_arrays[{element, n}] = kind
     end
 
-    private def nominal(node : SyntaxNode, name : String, args : Array(Kind)) : Kind
+    private def nominal(node : SyntaxNode, name : String, args : Array(TypeArgument)) : Kind
       decl = @declarations[name]?
       unless decl
         unproven(node, "'#{name}' lacks a proven by-value layout") if @no_alloc
@@ -361,7 +465,7 @@ module AdamasV2
       @types[key] = kind
     end
 
-    private def build_nominal(decl : Declaration, key : String, args : Array(Kind)) : Kind
+    private def build_nominal(decl : Declaration, key : String, args : Array(TypeArgument)) : Kind
       node = decl.node
       vars = decl.parameters.zip(args).to_h
       if node.kind.enum_def?
@@ -411,7 +515,11 @@ module AdamasV2
     private def project_field(node : SyntaxNode, object : Value, index : Int32) : Value
       fields = object.kind.fields
       reject(node, "index outside scheduled value") unless index >= 0 && index < fields.size
-      offset = fields.first(index).sum(&.width)
+      offset = if layout = object.kind.static_array
+                 index * layout.stride_words
+               else
+                 fields.first(index).sum(&.width)
+               end
       kind = fields[index]
       Value.new(object.words[offset, kind.width], kind)
     end

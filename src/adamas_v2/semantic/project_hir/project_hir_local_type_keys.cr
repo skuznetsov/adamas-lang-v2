@@ -67,7 +67,12 @@ module AdamasV2
       unless @constructor.class == ProjectHirBuiltinTypeConstructor || @constructor.class == ProjectHirSourceRootTypeKey
         raise ArgumentError.new("application type constructor has an unsupported class")
       end
-      unless @argument.class.in?(ProjectHirPrimitiveTypeKey, ProjectHirSourceRootTypeKey, ProjectHirApplicationTypeKey)
+      unless @argument.class.in?(
+               ProjectHirPrimitiveTypeKey,
+               ProjectHirSourceRootTypeKey,
+               ProjectHirApplicationTypeKey,
+               ProjectHirStaticArrayTypeKey
+             )
         raise ArgumentError.new("application type argument has an unsupported class")
       end
     end
@@ -89,6 +94,41 @@ module AdamasV2
       self.class.hash(hasher)
       @constructor.hash(hasher)
       @argument.hash(hasher)
+    end
+  end
+
+  # StaticArray keeps its element type and positive Int32 count as separate
+  # identity components. The count is not another type argument.
+  class ProjectHirStaticArrayTypeKey < ProjectHirTypeKey
+    getter element : ProjectHirTypeKey
+    getter length : Int32
+
+    def initialize(@element : ProjectHirTypeKey, @length : Int32)
+      unless @element.class.in?(
+               ProjectHirPrimitiveTypeKey,
+               ProjectHirSourceRootTypeKey,
+               ProjectHirApplicationTypeKey,
+               ProjectHirStaticArrayTypeKey
+             )
+        raise ArgumentError.new("static array element has an unsupported class")
+      end
+      raise ArgumentError.new("static array length must be positive") unless @length > 0
+    end
+
+    def to_s(io : IO) : Nil
+      io << "StaticArray(" << @element << ", " << @length << ')'
+    end
+
+    def ==(other : ProjectHirTypeKey) : Bool
+      other.class == ProjectHirStaticArrayTypeKey &&
+        @element == other.as?(ProjectHirStaticArrayTypeKey).not_nil!.@element &&
+        @length == other.as?(ProjectHirStaticArrayTypeKey).not_nil!.@length
+    end
+
+    def hash(hasher)
+      self.class.hash(hasher)
+      @element.hash(hasher)
+      @length.hash(hasher)
     end
   end
 end

@@ -114,6 +114,10 @@ module AdamasV2
         io << "#define AD_IO_SPAN 1\n" if quantum && (@has_read || @has_write)
         @storage.emit(io, admission_fds, @has_mux) if no_alloc?
         io << RUNTIME << "\n"
+        unless @static_arrays.empty?
+          SchedulerStaticArrayLayout.emit_carriers(io)
+          @static_arrays.each_value { |kind| kind.static_array.not_nil!.emit_abi(io) }
+        end
         emit_parsers(io)
         emit_encoder(io) if @has_encoder
         @float_formats.each { |name| emit_float_formatter(io, name) }

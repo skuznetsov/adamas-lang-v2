@@ -264,9 +264,9 @@ module AdamasV2
           @storage.body.channel(@cases.size, element.width, count)
           return output(node, kind) { |dst| "ad_channel_new(r, t, #{capacity}, #{transport(element)}, #{dst});" }
         end
-        if kind.indexed? && kind.name.starts_with?("StaticArray(") && args.size == 1
-          fill = typed_value(args.first, kind.fields.first)
-          return Value.new(fill.words * kind.fields.size, kind)
+        if args.size == 1 && (layout = kind.static_array)
+          fill = typed_value(args.first, layout.element)
+          return Value.new(fill.words * layout.length, kind)
         end
         reject(node, "expected a scheduled field constructor") if kind.indexed? || kind.fields.empty?
         value = Value.new(arguments(node, kind.fields, args), kind)
@@ -301,8 +301,8 @@ module AdamasV2
       if row = object.kind.completion_row
         return completion_read(node, receiver, object, row, args)
       end
-      if node.name == "size" && args.empty? && settlement_array?(object.kind)
-        return Value.new(object.kind.fields.size.to_s, Kind::Int)
+      if node.name == "size" && args.empty? && (layout = object.kind.static_array)
+        return Value.new(layout.length.to_s, Kind::Int)
       end
       id = object.code
       if args.empty? && (index = object.kind.readers[node.name]?)

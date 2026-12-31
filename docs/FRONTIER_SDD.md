@@ -20,6 +20,20 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Static array specializations
+
+**Step 101 · 2026-12-31.** [G6a](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6a-staticarray-specializations)
+keeps an invariant element and constant length in local HIR. A scheduled
+struct can bind a length through a stored field such as `StaticArray(T, N)`.
+The [tile](../spec/native/fixtures/hosted_scheduler/static_tile.adm)
+uses two extents and a channel receive as its fill. Each specialization
+checks the word budget, copy and scope rules and the target's private
+carrier. An initialized `UInt8` element occupies one word. A task-local
+read buffer retains its packed byte representation and cannot be copied.
+Re-run the [G6a checks](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6a-verification)
+when changing declaration identity, storage, transport or target layout.
+Exported generic templates and noncopyable elements remain open.
+
 ## Private generic signatures
 
 **Step 100 · 2026-12-31.** [G5](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g5-private-declaration-inference)
@@ -9222,10 +9236,11 @@ result annotation guard, G3 invariant HIR matching,
 [G4a scalar composition](#rigid-scalar-generic-calls),
 [G4b contextual literals](#contextual-generic-literals),
 [G4c contextual callbacks](#contextual-generic-callbacks),
-[G4d named constraints](#named-generic-constraints) and
-[G5 private inference](#private-generic-signatures) are implemented
-within their stated profiles. Generic data and module specialization
-still require layout and ownership evidence.
+[G4d named constraints](#named-generic-constraints),
+[G5 private inference](#private-generic-signatures) and
+[G6a static arrays](#static-array-specializations) are implemented
+within their stated profiles. More general data and module specialization
+still need ownership and layout evidence.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).
 
