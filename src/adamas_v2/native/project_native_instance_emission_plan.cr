@@ -368,7 +368,7 @@ module AdamasV2
                               op.initializer_scalar.nil? && call && call.target.inventory.same?(@program.inventory) &&
                               call.argument_count.times.all? { |index| valid_scalar_argument?(call.argument_at(index), formals) } &&
                               (call.reference_id || call.argument_count == call.target.method.parameters.size) &&
-                              (call.several.nil? || (call.projection.nil? && call.reference_id.nil? &&
+                              (call.several.nil? || (call.reference_id.nil? &&
                               (call.target.allocation || call.target.int32_body?))) &&
                               (target_index = @program.method_index?(call.target.method)) != nil
           if call.target.allocation

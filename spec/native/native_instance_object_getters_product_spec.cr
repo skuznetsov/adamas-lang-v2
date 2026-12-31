@@ -89,10 +89,7 @@ describe "native object getters without parameters" do
   end
 
   it "refuses the forms that are not compiled yet" do
-    use = "def use(x : ::Int32) : ::Int32\n  made = ::Item.new(x)\n  other = ::Holder.new(made)\n  other.item.value\nend"
-    {
-      {"def made : ::Item\n  other = ::Item.new(1)\n  other\nend", "puts(holder.made.value)", "reference field result requires a direct read"},
-      {"#{GETTER}\n#{use}", "puts(holder.use(1))", "expected a scalar method call on the constructed local"},
-    }.each { |definition, statements, message| refuse_getter(definition, statements, message, pinned: true) }
+    refuse_getter("def made : ::Item\n  other = ::Item.new(1)\n  other\nend", "puts(holder.made.value)",
+      "reference field result requires a direct read", pinned: true)
   end
 end

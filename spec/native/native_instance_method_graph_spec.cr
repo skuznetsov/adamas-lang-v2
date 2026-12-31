@@ -197,7 +197,7 @@ describe "bounded method-local graph placement" do
     {
       {"holder.local(first, 13)", "holder.local(owner, 13)", /reference argument must name an object of ::Payload/},
       {"::Holder.new(value, child)", "::Holder.new(child, value)", /constructor argument requires the exact typed parameter/},
-      {"alias_item.link(0).read(1)", "alias_item.link(0).step(1)", /projected scalar method must be a pure checked arithmetic leaf/},
+      {"alias_item.link(0).read(1)", "alias_item.link(0).step(1)", /a method called on a linked object must compute its result from one field read/},
     }.each do |from, to, message|
       changed = links.sub(from, to)
       changed.should_not eq(links)

@@ -302,7 +302,7 @@ describe "ProductCompiler nested calls of allocating methods" do
       nested_refusal(scratch, "cross-class", source.sub("leaf = ::Leaf.new(value)\n    own = ::Cell.new(9)\n    leaf.pair(3)", "leaf = ::Leaf.new(value)\n    own = ::Cell.new(9)\n    node = ::Node.new(value)\n    node.deep(3)"))
         .should contain("cannot reenter its allocating method")
       nested_refusal(scratch, "projected", source.sub("first.next(0).read(100)", "first.next(0).work(100)"))
-        .should contain("projected scalar method must be a pure checked arithmetic leaf")
+        .should contain("a method called on a linked object must compute its result from one field read")
       factory = "  def build(value : ::Int32) : ::Leaf\n    made = ::Leaf.new(value)\n    made\n  end\n\n  # Main and other"
       nested_refusal(scratch, "factory", source.sub("  # Main and other", factory).sub("leaf.pair(3)", "leaf.build(3)"))
         .should contain("the local allocation call requires an exact scalar method of the object's class")

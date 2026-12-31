@@ -302,7 +302,7 @@ describe "ProductCompiler factories that call allocating methods" do
       {
         {"factory", "    leaf.build(11)\n", "the local allocation call requires an exact scalar method of the object's class"},
         {"itself", "    made.grow(leaf, 11)\n", "expected an exact local reference setter"},
-        {"projected", "    made.leaf(0).churn(11)\n", "projected scalar method must be a pure checked arithmetic leaf"},
+        {"projected", "    made.leaf(0).churn(11)\n", "a method called on a linked object must compute its result from one field read"},
       }.each do |label, changed, message|
         project = factory_call_project(scratch, label, source.sub(call, changed))
         output = File.join(scratch, "#{label}-out")

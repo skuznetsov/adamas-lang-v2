@@ -692,7 +692,7 @@ module AdamasV2
             end
           else
             return unless !call.choice && target.method.result_type.kind.int32? && !target.reference_tail &&
-                          call.argument_count == target.method.parameters.size && (call.several.nil? || !call.projection)
+                          call.argument_count == target.method.parameters.size
             projected_owner = owner
             if path = call.projection
               return unless target.projected_scalar_read

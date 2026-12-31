@@ -1798,8 +1798,7 @@ source argument and distinct SSA result for every scalar call, even if
 its result is discarded.
 
 A [linked read](../spec/native/fixtures/instance-bridge-local-links/main.cr)
-can use a finite path of direct strong-field getters before a checked
-scalar leaf. Seal each getter, its source and its literal argument, if it
+can use a finite path of direct strong-field getters before a scalar leaf. Seal each getter, its source and its literal argument, if it
 has one, in receiver evaluation order. The path starts at a fresh local or
 a factory result. Resolve each getter in the declared class of the previous field. A
 repeated allocation or declaration still consumes a step. The path can pass
@@ -1810,9 +1809,13 @@ parameter. Intermediate pointers need no new root slots because these
 getters cannot allocate, publish or invoke other methods. The original
 local roots and strong stores remain live.
 
-Resolve the leaf against the declared type of the last field. Admit only
-a field read, checked Int32 addition and return. Reject computed getter
-arguments and writes through projections.
+Resolve the leaf against the declared type of the last field. It takes one
+Int32 argument or none and
+[computes its result from one field read](../spec/native/fixtures/instance-linked-values/main.cr)
+with Int32 arithmetic and constants. Refuse a leaf that reads twice or not
+at all, writes, branches or calls another method, since the plan counts one
+access for each such call. Reject computed getter arguments and writes
+through projections.
 Both proof budgets must cover every repeated getter or the whole method
 retains direct emission.
 

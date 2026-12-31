@@ -112,7 +112,7 @@ describe "ProductCompiler links from method-local objects to a caller object" do
         {"scalar", put, "branch.put(value, 0)\n    own.add(1)", "requires a fresh local receiver and a fresh local object or a reference parameter"},
         {"receiver", "item.link(other, 0)", "other.link(item, 0)", "requires a fresh local receiver"},
         {"self", "item.link(other, 0)", "item.link(self, 0)", "requires a fresh local receiver"},
-        {"update", "branch.leaf(0).read(100)", "branch.leaf(0).add(100)", "projected scalar method must be a pure checked arithmetic leaf"},
+        {"update", "branch.leaf(0).read(100)", "branch.leaf(0).add(100)", "a method called on a linked object must compute its result from one field read"},
         {"arm-class", put, "own.add(1)\n    later = ::Node.new(1)\n" + arms.call("later.link(leaf, 0)", "later.link(later, 0)"), "requires an object of its parameter's class"},
         {"arm-scalar", "branch.put(second, 0)", "branch.put(value, 0)", "requires a fresh local receiver and a fresh local object or a reference parameter"},
         {"arm-receiver", "item.link(other, 0)", arms.call("item.link(other, 0)", "other.link(item, 0)"), "requires a fresh local receiver"},
