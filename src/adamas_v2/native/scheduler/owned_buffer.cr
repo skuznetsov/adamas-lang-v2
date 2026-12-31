@@ -54,6 +54,7 @@ module AdamasV2
       prepare_owned(node, allow_outcome)
       reject(node, "ByteBuffer.new requires one Int32 capacity") unless args.size == 1
       capacity = integer(args.first)
+      heap_allocation(node, args.first, "ByteBuffer.new")
       output(node, outcome_type(Kind::AllocationError, Kind::OwnedBytes)) do |dst|
         "ad_owned_new(r, t, #{capacity}, #{dst});"
       end
@@ -66,6 +67,7 @@ module AdamasV2
       object = expression(args.first)
       reject(args.first, "await #{node.name} requires a descriptor") unless object.kind.descriptor?
       limit = integer(args.last)
+      heap_allocation(site, args.last, node.name.not_nil!)
       descriptor_access(args.first, object.descriptor_slot.not_nil!, false)
       exact = node.name == "read_exactly"
       io_error = exact ? Kind::ExactReadError : Kind::ReadError

@@ -13,7 +13,7 @@ module AdamasV2
       if slot && @frame.moved.includes?(slot)
         reject(node, "a moved descriptor cannot be used again")
       end
-      frame_value(binding.slot, binding.kind)
+      frame_value(binding.slot, binding.kind).copy_with(launch: binding.launch)
     end
 
     private def typed_value(node : SyntaxNode, kind : Kind) : Value
@@ -222,6 +222,7 @@ module AdamasV2
     # step. The evaluated operand may itself have suspended (e.g. receive).
     private def await_task(node : SyntaxNode, task : Value, allow_outcome : Bool) : Value
       reject(node, "await requires a task handle") unless task.kind.task?
+      heap_join(task)
       if failure = task.kind.failure
         reject(node, "a fallible #{node.name} requires match or try") unless allow_outcome
         return join_outcome(node, task.code, failure, task.kind.result_type)
@@ -389,7 +390,9 @@ module AdamasV2
       parent = @frame
       entry = reserve
       @storage.body.launch(entry)
+      launch = heap_launch(entry, block.ref)
       @frame = Frame.new(parent.locals.dup, parent.slots)
+      @frame.heap = @heap_analysis.try(&.body(block.ref))
       @frame.moved = parent.moved.dup
       if source
         # Registration snapshots the receiver and all captures once. Only
@@ -410,7 +413,7 @@ module AdamasV2
       mask = move_mask(block, transfer)
       dst = allocate(block)
       @cases[entry] = "t->pc = #{@cases.size}; ad_spawn(r, t, #{entry + 1}, #{dst}, #{mask});"
-      Value.new("t->v[#{dst}]", source.try(&.kind) || Kind::Task)
+      Value.new("t->v[#{dst}]", source.try(&.kind) || Kind::Task).copy_with(launch: launch)
     end
 
     private def spawn_worker(call : SyntaxNode, *, direct = false) : Value
@@ -453,13 +456,15 @@ module AdamasV2
       end.flatten
       mask = move_mask(call, transfer)
       @storage.body.launch(@cases.size, worker.node.ref)
-      output(call, worker.task) do |dst|
+      launch = heap_launch(@cases.size, worker.node.ref, call, moves_buffer)
+      result = output(call, worker.task) do |dst|
         setup = args.map_with_index { |arg, index| "r->tasks[t->v[#{dst}]].v[#{index}] = #{arg};" }.join(" ")
         # Keep ownership in the parent until the launch succeeds. No
         # dispatch can intervene between admission and this handoff.
         setup += " ad_owned_move(r, t, t->v[#{dst}]);" if moves_buffer
         "ad_spawn(r, t, #{worker.entry}, #{dst}, #{mask}); if (!r->error) { #{setup} }"
       end
+      result.copy_with(launch: launch)
     end
   end
 end

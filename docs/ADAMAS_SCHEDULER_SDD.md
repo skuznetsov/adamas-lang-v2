@@ -1202,13 +1202,17 @@ The host still supplies nonblocking descriptors and owns `SIGPIPE` policy.
 - `bytes.release` ends ownership early. Otherwise the defining block,
   task completion, failure, cancellation or run teardown releases it.
   The compiler permits consumption only in the owning block. Acquire
-  inside the scope that will transfer the buffer. A task may use a
+  inside the scope that will transfer the buffer. A worker receiving
+  an owned parameter cannot forward it into a nested async scope. The
+  parameter belongs to the worker's outer block. A task may use a
   static store or owned storage, with at most one live owner at a time.
   Other tasks choose independently. Captures, copies, channel payloads,
   task results and C exports of the owner are outside this profile.
 - [`adamas explain`](FRONTIER_SDD.md#explaining-scheduled-programs)
   reports the allocating read, its success type and its error union.
-  `run_bytes` covers scheduler state. Heap payloads are additional.
+  `run_bytes` covers scheduler state. [Heap budgets](FRONTIER_SDD.md#live-byte-buffer-budgets)
+  charge requested capacity through a read, a handoff and the new
+  owner's lifetime. A short read can leave most of that storage unused.
   Use caller-supplied storage for `no alloc`, modules, Linux and replay.
   No allocating fallback is permitted when the fixed pool is exhausted.
 

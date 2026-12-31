@@ -91,9 +91,11 @@ module AdamasV2
     --suggest explains retained awaits. With --scheduler-replay it also measures the native layout.
     --baseline creates a new file. With --diff or --check it reads the saved reference instead.
     Use the same project-relative entry, target, mode and scheduler variant. REF.json is relative to the working directory.
-    Rules: --max-run-bytes N, --max-task-bytes N, --max-pool-bytes N, --max-frame-words N,
+    Rules: --max-run-bytes N, --max-heap-bytes N, --max-total-bytes N,
+           --max-task-bytes N, --max-pool-bytes N, --max-frame-words N,
            --min-elided-awaits N (positive, fully elided source sites), --require-no-alloc.
     Limits are inclusive. Memory caps use nonnegative decimal integers (4 bytes per frame word).
+    Heap limits cover requested ByteBuffer payloads. Total limits add ad_run. Unknown peaks fail either rule.
     Checked comparisons also protect baseline elisions and a proved no alloc contract.
     Exit codes: 0 success, 1 build or baseline refused, 2 invalid arguments, 3 CI rule failed.
     Compare two sources with shared flags, or compare native scheduling with the selected variant.
@@ -215,7 +217,7 @@ module AdamasV2
     private def parse_options(arguments : Array(String)) : Tuple(CompileCommandOptions, CompileCommandOptions?, ExplainPolicy?, BaselineRequest?, Bool)?
       values = {} of Symbol => String
       seen = Set(Symbol).new
-      limits = {} of Symbol => Int32
+      limits = {} of Symbol => Int64
       experimental_adamas = false
       scheduler_replay = false
       scheduler_profile = false
@@ -233,7 +235,11 @@ module AdamasV2
           return nil unless seen.add?(field)
           raw = arguments[index + 1]? || return nil
           return nil unless raw.matches?(/\A[0-9]+\z/)
-          value = raw.to_i32? || return nil
+          value = if field.in?(:heap_peak_bytes, :total_peak_bytes)
+                    raw.to_i64? || return nil
+                  else
+                    (raw.to_i32? || return nil).to_i64
+                  end
           return nil if field == :elided_awaits && value == 0
           limits[field] = value
           index += 2

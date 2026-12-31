@@ -41,6 +41,16 @@ module AdamasV2
       "#{path}:#{site.line}:#{site.column}"
     end
 
+    def heap_peak_bytes : Int64?
+      @report.heap.try(&.peak_bytes)
+    end
+
+    # The static run allocation and dynamic payload estimate are disjoint.
+    def total_peak_bytes : Int64?
+      peak = heap_peak_bytes
+      peak ? @report.memory.run_bytes.to_i64 + peak : nil
+    end
+
     private def words(count : Int32) : String
       count == 1 ? "1 word" : "#{count} words"
     end
@@ -75,6 +85,8 @@ module AdamasV2
       io << "  Largest assigned frame  #{@report.frame_words}/#{memory.frame_capacity_words} words (4 bytes each)"
       @report.frame_peak.try { |peak| io << " at #{location(peak)}" }
       io << '\n'
+      io.puts
+      write_dynamic_memory_text(io)
       io.puts "\nWhole-invocation no alloc"
       if @report.no_alloc?
         io.puts "  proved for #{@report.units} source #{@report.units == 1 ? "unit" : "units"}"
@@ -86,6 +98,28 @@ module AdamasV2
         io.puts "  #{object_format}  checked the final object against the allowed host effects"
       else
         io.puts "  not requested (IR and object allocation checks skipped)"
+      end
+    end
+
+    def write_dynamic_memory_text(io : IO) : Nil
+      io.puts "Dynamic heap (requested ByteBuffer payload, allocator metadata excluded)"
+      if heap = @report.heap
+        if peak = heap.peak_bytes
+          io.puts "  Heap payload peak bound  #{peak} bytes"
+          io.puts "  Total peak bound  #{total_peak_bytes} bytes (static run plus payload)"
+        else
+          io.puts "  Heap payload peak bound  unknown"
+          io.puts "  Total peak bound  unknown"
+        end
+        io.puts "  Static transfer sites  #{heap.transfers}"
+        io.puts "  #{heap.reason}"
+        heap.sites.each do |site|
+          io << "    " << location(site.location) << "  " << site.operation << "  requested ByteBuffer capacity bound "
+          io << (site.capacity_bytes ? "#{site.capacity_bytes} bytes" : "unknown") << '\n'
+        end
+      else
+        io.puts "  Heap payload peak bound  unavailable in legacy report"
+        io.puts "  Total peak bound  unavailable in legacy report"
       end
     end
 
@@ -109,6 +143,33 @@ module AdamasV2
 
     def payload(portable = false)
       memory = @report.memory
+      layout = {
+        run_bytes: memory.run_bytes, task_bytes: memory.task_bytes, task_capacity: memory.task_capacity,
+        pool_bytes: memory.pool_bytes, frame_capacity_words: memory.frame_capacity_words,
+        frame_words: @report.frame_words, frame_peak: coordinates(@report.frame_peak, portable), word_bytes: 4,
+      }
+      memory_payload = if heap = @report.heap
+                         layout.merge({
+                           heap_peak_bytes:  heap.peak_bytes,
+                           total_peak_bytes: total_peak_bytes,
+                           heap:             {
+                             scope:              "requested_bytebuffer_payload_bytes",
+                             allocator_metadata: "excluded",
+                             reason:             heap.reason,
+                             transfers:          heap.transfers,
+                             sites:              heap.sites.map do |site|
+                               {
+                                 location:       coordinates(site.location, portable),
+                                 operation:      site.operation,
+                                 capacity_bytes: site.capacity_bytes,
+                               }
+                             end,
+                           },
+                         })
+                       else
+                         # Keep legacy v1 baselines byte-for-byte canonical.
+                         layout
+                       end
       {
         schema_version: 1, status: "explained", entry: @report.entry, target: @target,
         mode: @mode, variant: variant, source_units: @report.units,
@@ -121,11 +182,7 @@ module AdamasV2
             separate_observation: site.separate_observation?,
           }
         end,
-        memory: {
-          run_bytes: memory.run_bytes, task_bytes: memory.task_bytes, task_capacity: memory.task_capacity,
-          pool_bytes: memory.pool_bytes, frame_capacity_words: memory.frame_capacity_words,
-          frame_words: @report.frame_words, frame_peak: coordinates(@report.frame_peak, portable), word_bytes: 4,
-        },
+        memory: memory_payload,
         no_alloc: proof,
       }
     end

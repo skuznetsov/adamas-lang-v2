@@ -1,0 +1,190 @@
+module AdamasV2
+  record SchedulerHeapSite, location : SchedulerLocation, operation : String, capacity_bytes : Int64?
+
+  record SchedulerHeapExplanation, peak_bytes : Int64?, reason : String, transfers : Int32, sites : Array(SchedulerHeapSite) do
+    def self.empty : self
+      new(0_i64, "no reachable ByteBuffer allocation", 0, [] of SchedulerHeapSite)
+    end
+  end
+
+  private class SchedulerProgram
+    # A worker can be invoked with different capacities. Keep the operand
+    # symbolic until the caller and (for a move) the incoming owner are known.
+    private record HeapCapacity, literal : Int32? = nil, parameter : Int32? = nil, incoming : Bool = false do
+      def resolve(args : Array(Int64?), owner : Int64?) : Int64?
+        return owner if incoming
+        if slot = parameter
+          return args[slot]?
+        end
+        literal.try { |n| Math.max(0_i64, n.to_i64) }
+      end
+    end
+
+    private record HeapAllocation, location : SchedulerLocation, operation : String, capacity : HeapCapacity
+
+    # Values and locals retain only a reference to the launch they name.
+    private class HeapLaunch
+      getter pc : Int32, target : NodeRef, args : Array(HeapCapacity)?, owner : HeapCapacity?
+      getter move : Bool, depth : Int32, scopes : Int32
+
+      def initialize(@pc, @target, @args, @owner, @move, @depth, @scopes)
+      end
+    end
+
+    private record HeapJoin, pc : Int32
+    private record HeapDrain, start : Int32
+    private record HeapLoop, start : Int32
+
+    private class HeapBody
+      getter events = [] of HeapAllocation | HeapLaunch | HeapJoin | HeapDrain | HeapLoop
+      property owner : HeapCapacity?
+      property pending = HeapCapacity.new
+    end
+
+    @heap_analysis : HeapAnalysis?
+
+    private def heap_capacity(node : SyntaxNode) : HeapCapacity
+      if node.kind.var?
+        return @frame.locals[node.name]?.try(&.capacity) || HeapCapacity.new
+      end
+      HeapCapacity.new(node.integer_literal.try(&.int32_value))
+    end
+
+    private def heap_allocation(node : SyntaxNode, size : SyntaxNode, operation : String) : Nil
+      return unless heap = @frame.heap
+      heap.pending = heap_capacity(size)
+      heap.events << HeapAllocation.new(@facts.not_nil!.location(node), operation, heap.pending)
+    end
+
+    private def heap_launch(pc : Int32, target : NodeRef, call : SyntaxNode? = nil, move = false) : HeapLaunch?
+      return unless heap = @frame.heap
+      args = call.try { |node| children(node).map { |arg| heap_capacity(arg) } }
+      launch = HeapLaunch.new(pc, target, args, heap.owner, move, @frame.depth, @frame.scopes.size)
+      heap.events << launch
+      heap.owner = nil if move
+      launch
+    end
+
+    private def heap_join(task : Value) : Nil
+      return unless launch = task.launch
+      return unless launch.depth == @frame.depth && launch.scopes == @frame.scopes.size
+      # A back edge can skip a later join. The immediate successor of
+      # a worker launch has no intervening branch, break or next.
+      return if @frame.loop_head && @cases.size != launch.pc + 1
+      @frame.heap.try(&.events.push(HeapJoin.new(launch.pc)))
+    end
+
+    # These events describe only admitted lowering operations. They never
+    # alter the dispatcher, the frame layout or the no-alloc proof.
+    private class HeapAnalysis
+      getter root = HeapBody.new
+      getter writes = Hash(Tuple(NodeRef?, String), Int32).new(0)
+      @bodies = {} of NodeRef => HeapBody
+      @sites = {} of SchedulerLocation => SchedulerHeapSite
+      @moves = Set(Int32).new
+      @largest = 0_i64
+      @repeated = false
+      @unknown = false
+      # Bound analysis independently of the amount of work a program
+      # can launch over time. A truncated traversal cannot prove a cap.
+      MAX_EVENTS = 65_536
+      @remaining = MAX_EVENTS
+
+      def initialize(tree : SyntaxTree)
+        # Assignments invalidate facts across branches and loop iterations.
+        # Inline tasks can capture locals. Named workers have separate bindings.
+        entry = tree.root_c_exports.first?.try(&.ref)
+        pending = [{tree.root, nil.as(NodeRef?)}]
+        while item = pending.pop?
+          ref, worker = item
+          node = tree.resolve(ref)
+          if node.kind.function_def? || node.kind.method_def?
+            worker = ref unless ref == entry
+          elsif node.kind.assign? || node.kind.op_assign?
+            target = tree.resolve(node.children.first)
+            @writes[{worker, target.name.not_nil!}] += 1 if target.kind.var?
+          end
+          node.children.each { |child| pending << {child, worker} }
+        end
+      end
+
+      def body(ref : NodeRef) : HeapBody
+        @bodies[ref] = HeapBody.new
+      end
+
+      def explanation(slots : Int32) : SchedulerHeapExplanation
+        @remaining = MAX_EVENTS
+        result = evaluate(root, [] of Int64?, nil, 0)
+        sites = @sites.values.sort_by { |site| {site.location.path, site.location.start_byte} }
+        if @remaining < 0
+          return SchedulerHeapExplanation.new(nil, "task expansion limit reached, allocation and transfer sites may be incomplete", @moves.size, sites)
+        end
+        return SchedulerHeapExplanation.empty if sites.empty?
+        if @unknown
+          return SchedulerHeapExplanation.new(nil, "ByteBuffer capacity depends on a runtime value", @moves.size, sites)
+        end
+        # Every live owner uses a distinct slot. Repeated launches that
+        # survive a back edge can fill every slot with the largest payload.
+        limit = slots.to_i64 * @largest
+        peak = @repeated ? limit : Math.min(result.peak, limit)
+        reason = @repeated ? "repeated launches bounded by task slots and largest capacity" : "upper bound on overlapping ByteBuffer capacities"
+        SchedulerHeapExplanation.new(peak, reason, @moves.size, sites)
+      end
+
+      private record Usage, peak : Int64, residual : Int64
+
+      private def allocation(event : HeapAllocation, args : Array(Int64?), incoming : Int64?) : Int64
+        size = event.capacity.resolve(args, incoming)
+        @unknown = true unless size
+        request = size || 0_i64
+        @largest = Math.max(@largest, request)
+        if previous = @sites[event.location]?
+          old = previous.capacity_bytes
+          size = old && size ? Math.max(old, size) : nil
+        end
+        @sites[event.location] = SchedulerHeapSite.new(event.location, event.operation, size)
+        request
+      end
+
+      private def evaluate(body : HeapBody, args : Array(Int64?), incoming : Int64?, depth : Int32) : Usage
+        @remaining -= body.events.size + 1
+        if depth > 64 || @remaining < 0
+          @remaining = -1
+          return Usage.new(0_i64, 0_i64)
+        end
+        peak = incoming || 0_i64
+        active = {} of Int32 => Usage
+        live = residual = 0_i64
+        body.events.each do |event|
+          case event
+          when HeapAllocation
+            peak = Math.max(peak, live + allocation(event, args, incoming))
+          when HeapLaunch
+            held = event.owner.try(&.resolve(args, incoming)) || 0_i64
+            @moves << event.pc if event.move
+            # An inline block copies scalar bindings from this activation.
+            actual = event.args.try(&.map(&.resolve(args, incoming))) || args
+            child = evaluate(@bodies[event.target], actual, event.move ? held : nil, depth + 1)
+            return Usage.new(0_i64, 0_i64) if @remaining < 0
+            active[event.pc] = child
+            live += child.peak
+            peak = Math.max(peak, live + (event.move ? 0_i64 : held))
+            # An early return before a join can leave unscoped children alive.
+            residual += child.peak if event.scopes == 0
+          when HeapJoin
+            if child = active[event.pc]?
+              live -= child.peak - child.residual
+              active[event.pc] = Usage.new(child.residual, child.residual)
+            end
+          when HeapDrain
+            active.reject! { |pc, _| pc >= event.start }
+            live = active.each_value.sum(0_i64, &.peak)
+          when HeapLoop
+            @repeated = true if active.any? { |pc, usage| pc >= event.start && usage.peak > 0 }
+          end
+        end
+        Usage.new(peak, Math.min(peak, residual))
+      end
+    end
+  end
+end

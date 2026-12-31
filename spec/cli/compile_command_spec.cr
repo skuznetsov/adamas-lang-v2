@@ -60,7 +60,7 @@ private def split_await_command(checked = false, calls = [] of String)
       rows = [row.copy_with(instances: 2), row.copy_with(location: second, instances: 2)]
     end
     explanation = AdamasV2::SchedulerExplanation.new("answer", rows,
-      AdamasV2::SchedulerMemoryLayout.new(64, 32, 1, 2, 0), 0, nil, 1, checked, false, [] of String)
+      AdamasV2::SchedulerMemoryLayout.new(64, 32, 1, 2, 0), 0, nil, 1, checked, false, [] of String, AdamasV2::SchedulerHeapExplanation.empty)
     AdamasV2::ProductCompileResult.new(snapshot, AdamasV2::NativeCompileResult.new(nil, nil, explanation: explanation))
   })
 end
@@ -516,7 +516,8 @@ describe AdamasV2::CompileCommand do
       snapshots = [product_cli_test_snapshot("same"), product_cli_test_snapshot("same", "def answer() : Int32\n  43\nend\n")]
       command = AdamasV2::CompileCommand.new(compile: ->(options : AdamasV2::CompileCommandOptions) {
         explanation = AdamasV2::SchedulerExplanation.new("answer", [] of AdamasV2::SchedulerAwaitExplanation,
-          AdamasV2::SchedulerMemoryLayout.new(64, 32, 1, 2, 0), 0, nil, 1, true, options.scheduler_replay, [] of String)
+          AdamasV2::SchedulerMemoryLayout.new(64, 32, 1, 2, 0), 0, nil, 1, true, options.scheduler_replay, [] of String,
+          AdamasV2::SchedulerHeapExplanation.empty)
         native = AdamasV2::NativeCompileResult.new(nil, nil, explanation: explanation)
         AdamasV2::ProductCompileResult.new(snapshots.shift, native)
       })
@@ -559,7 +560,7 @@ describe AdamasV2::CompileCommand do
         else
           explanation = AdamasV2::SchedulerExplanation.new("answer", [] of AdamasV2::SchedulerAwaitExplanation,
             AdamasV2::SchedulerMemoryLayout.new(64, 32, 1, 2, 0), 0, nil, 1,
-            replay || failure != "unchecked", replay || failure == "mismatch", [] of String)
+            replay || failure != "unchecked", replay || failure == "mismatch", [] of String, AdamasV2::SchedulerHeapExplanation.empty)
           native = AdamasV2::NativeCompileResult.new(nil, nil, explanation: explanation)
         end
         AdamasV2::ProductCompileResult.new(snapshot, native)
@@ -634,6 +635,8 @@ describe AdamasV2::CompileCommand do
       JSON.parse(saved)["identities"].as_a.size.should eq(2)
       diff = run.call("original", %w(--diff), 0)
       diff["before"]["baseline_sha256"].should eq(digest)
+      diff["heap_delta"]["status"].as_s.should eq("comparable")
+      diff["memory_delta"]["heap_peak_bytes"].as_i.should eq(0)
       diff["awaits"]["sites"][0]["before"].as_a.map(&.as_i).should eq([0, 1])
       diff["changed"].as_bool.should be_false
       moved = run.call("moved", %w(--check), 3)

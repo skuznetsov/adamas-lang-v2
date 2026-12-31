@@ -1,0 +1,44 @@
+async def park(bytes : ByteBuffer, entered : Channel(Int32), release : Channel(Int32)) : Int32
+  entered.send(bytes.capacity)
+  release.receive
+  bytes.capacity
+end
+
+fun heap_peak() : Int32
+  scope do
+    entered = Channel(Int32).new
+    release = Channel(Int32).new
+    match ByteBuffer.new(37)
+    when ok(bytes)
+      child = park(bytes.move, entered, release)
+      observed = entered.receive
+      if observed != 37
+        release.send(1)
+        await child
+        -1
+      else
+        match ByteBuffer.new(19)
+        when ok(parent)
+          release.send(1)
+          child_size = await child
+          parent_size = parent.capacity
+          parent.release
+          match ByteBuffer.new(7)
+          when ok(reused)
+            total = child_size + parent_size + reused.capacity
+            reused.release
+            total
+          else
+            -4
+          end
+        else
+          release.send(1)
+          await child
+          -3
+        end
+      end
+    else
+      -2
+    end
+  end
+end

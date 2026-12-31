@@ -1,3 +1,5 @@
+require "./heap_analysis"
+
 module AdamasV2
   record SchedulerLocation, path : String, line : Int32, column : Int32, start_byte : Int64, end_byte : Int64
 
@@ -18,7 +20,8 @@ module AdamasV2
 
   record SchedulerExplanation, entry : String?, awaits : Array(SchedulerAwaitExplanation),
     memory : SchedulerMemoryLayout, frame_words : Int32, frame_peak : SchedulerLocation?,
-    units : Int32, no_alloc : Bool, replay : Bool, ir_kernel_helpers : Array(String) do
+    units : Int32, no_alloc : Bool, replay : Bool, ir_kernel_helpers : Array(String),
+    heap : SchedulerHeapExplanation? do
     def no_alloc? : Bool
       no_alloc
     end
@@ -123,7 +126,8 @@ module AdamasV2
       end
       sites.sort_by! { |site| {site.path, site.location.start_byte, site.decision} }
       SchedulerExplanation.new(name, sites, layout, facts.frame_words, facts.frame_peak, facts.origins.origin_count, no_alloc?, replay?,
-        @verified_ir.try(&.to_a.sort!) || [] of String)
+        @verified_ir.try(&.to_a.sort!) || [] of String,
+        @has_owned_buffer ? @heap_analysis.not_nil!.explanation(layout.task_capacity) : SchedulerHeapExplanation.empty)
     end
 
     private def explain_await(node : SyntaxNode, operand : SyntaxNode, task : Kind, decision : String, error : Kind? = task.failure, success : Kind = task.result_type) : Nil

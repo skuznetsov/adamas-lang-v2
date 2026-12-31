@@ -1,7 +1,9 @@
 module AdamasV2
-  private record ExplainPolicy, limits : Hash(Symbol, Int32), require_no_alloc : Bool do
+  private record ExplainPolicy, limits : Hash(Symbol, Int64), require_no_alloc : Bool do
     LIMITS = {
       "--max-run-bytes"     => :run_bytes,
+      "--max-heap-bytes"    => :heap_peak_bytes,
+      "--max-total-bytes"   => :total_peak_bytes,
       "--max-task-bytes"    => :task_bytes,
       "--max-pool-bytes"    => :pool_bytes,
       "--max-frame-words"   => :frame_words,
@@ -13,7 +15,7 @@ module AdamasV2
   # state, source identity or copy counts from rendered diagnostics.
   private class ExplainCheck
     private record Violation, code : String, message : String, field : Symbol? = nil,
-      actual : Int32? = nil, limit : Int32? = nil, site : Int32? = nil do
+      actual : Int64? = nil, limit : Int64? = nil, site : Int32? = nil do
       include JSON::Serializable
     end
 
@@ -45,6 +47,8 @@ module AdamasV2
         io.puts "  Baseline  #{diff.before.baseline_sha256 ? "(saved)  " : ""}#{diff.before.source_label}  #{diff.before.variant}" if diff
         io.puts "  no alloc  #{@candidate.proof[:status]}  |  #{elided} fully elided await sites"
         io.puts "  Static scheduler layout  #{memory.run_bytes} run bytes, #{memory.task_bytes} bytes per task, #{memory.pool_bytes} pool bytes, #{report.frame_words} peak frame words"
+        io.puts
+        @candidate.write_dynamic_memory_text(io)
         @violations.each { |v| io.puts "  #{v.code}  #{v.message}" }
       else
         {
@@ -68,12 +72,27 @@ module AdamasV2
       measures.each do |field, actual|
         next unless limit = @policy.limits[field]?
         if field == :elided_awaits
-          next if actual >= limit
-          @violations << Violation.new("TooFewElidedAwaits", "#{actual} fully elided await sites, minimum #{limit}", field, actual, limit)
-        elsif actual > limit
-          @violations << Violation.new("MemoryLimitExceeded", "#{field} is #{actual}, maximum #{limit}", field, actual, limit)
+          next if actual.to_i64 >= limit
+          @violations << Violation.new("TooFewElidedAwaits", "#{actual} fully elided await sites, minimum #{limit}", field, actual.to_i64, limit)
+        elsif actual.to_i64 > limit
+          @violations << Violation.new("MemoryLimitExceeded", "#{field} is #{actual}, maximum #{limit}", field, actual.to_i64, limit)
         end
       end
+      if limit = @policy.limits[:heap_peak_bytes]?
+        check_heap_limit(:heap_peak_bytes, @candidate.heap_peak_bytes, limit)
+      end
+      if limit = @policy.limits[:total_peak_bytes]?
+        check_heap_limit(:total_peak_bytes, @candidate.total_peak_bytes, limit)
+      end
+    end
+
+    private def check_heap_limit(field : Symbol, actual : Int64?, limit : Int64) : Nil
+      unless actual
+        @violations << Violation.new("HeapPeakUnknown", "#{field} is unknown, maximum #{limit}", field, nil, limit)
+        return
+      end
+      return if actual <= limit
+      @violations << Violation.new("MemoryLimitExceeded", "#{field} is #{actual}, maximum #{limit}", field, actual, limit)
     end
 
     # A location may have split decisions. Compare all copies, including

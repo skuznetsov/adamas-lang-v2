@@ -4,8 +4,9 @@ module AdamasV2
   # The program is minted only from the sealed Adamas source graph.
   # Neither task entry points nor C expressions are supplied by callers.
   private class SchedulerProgram
-    record Local, slot : Int32, kind : Kind, owner : Frame? = nil
-    record Value, words : Array(String), kind : Kind, descriptor_slot : Int32? = nil do
+    record Local, slot : Int32, kind : Kind, owner : Frame? = nil,
+      capacity : HeapCapacity? = nil, launch : HeapLaunch? = nil
+    record Value, words : Array(String), kind : Kind, descriptor_slot : Int32? = nil, launch : HeapLaunch? = nil do
       def initialize(code : String, @kind : Kind, @descriptor_slot : Int32? = nil)
         @words = [code]
       end
@@ -36,6 +37,7 @@ module AdamasV2
       property read_buffer : String?
       property? uses_owned_buffer = false
       property owned : OwnedRegion?
+      property heap : HeapBody?
       property? borrowed = false
       property helper_return : HelperReturn?
       property failure : Kind?
@@ -196,6 +198,7 @@ module AdamasV2
       # Module programs always use the whole-run IR and object proof,
       # including when the only authored promise lives in a dependency.
       @no_alloc = !!modules || @tree.nodes.any?(&.kind.no_alloc_restriction?)
+      @heap_analysis = HeapAnalysis.new(@tree) if @facts && !@no_alloc
       statements = sequence(root)
       if modules
         register_project_types(modules)
@@ -365,13 +368,20 @@ module AdamasV2
     private def frame_for(params : Array(Tuple(String, Kind)), declaration : SyntaxNode?) : Frame
       @frame = Frame.new
       @frame.typed_result = true if declaration
-      params.each do |name, kind|
+      if analysis = @heap_analysis
+        @frame.heap = @worker_ref.try { |ref| analysis.body(ref) } || analysis.root
+      end
+      params.each_with_index do |(name, kind), index|
         slot = allocate(declaration || @tree.resolve(@tree.root), kind)
         if kind == Kind::OwnedBytes
           @frame.uses_owned_buffer = true
           bind_owned(name)
+          @frame.heap.try { |heap| heap.owner = HeapCapacity.new(incoming: true) }
         end
-        @frame.locals[name] = Local.new(slot, kind, kind.in?(Kind::ByteSlice, Kind::OwnedBytes) ? @frame : nil)
+        capacity = if kind == Kind::Int && @heap_analysis.try(&.writes[{@worker_ref, name}]) == 0
+                     HeapCapacity.new(parameter: index)
+                   end
+        @frame.locals[name] = Local.new(slot, kind, kind.in?(Kind::ByteSlice, Kind::OwnedBytes) ? @frame : nil, capacity)
       end
       @frame
     end
@@ -475,9 +485,11 @@ module AdamasV2
       locals = @frame.locals.dup
       scope = TaskScope.new(@frame.slots, tail, [] of Int32)
       @frame.scopes << scope
-      @storage.body.scope(@cases.size)
+      first = @cases.size
+      @storage.body.scope(first)
       emit("ad_scope_enter(r, t);")
       statements(children(block).flat_map { |part| sequence(part) }, tail, block)
+      @frame.heap.try(&.events.push(HeapDrain.new(first)))
       @frame.scopes.pop
       @frame.locals = locals
       @frame.slots = scope.base
@@ -508,6 +520,7 @@ module AdamasV2
         # Terminal paths release through task cleanup.
         emit("ad_buffer_release(r, t);") unless tail
         @frame.owned = nil
+        @frame.heap.try { |heap| heap.owner = nil }
       end
       @frame.borrowed = borrowed
     end
@@ -552,6 +565,7 @@ module AdamasV2
       yield
       done = @cases.size
       @storage.body.loop_from(start)
+      @frame.heap.try(&.events.push(HeapLoop.new(start)))
       @frame.breaks.each { |pc| jump(pc, done) }
       @frame.loop_head, @frame.breaks = previous_head, previous_breaks
       @frame.loop_scopes = previous_scopes
@@ -566,6 +580,7 @@ module AdamasV2
       if owned_operation?(node, "release")
         reject(node, "release requires a following result") if tail
         consume_owned(parts.first)
+        @frame.heap.try { |heap| heap.owner = nil }
         emit("ad_buffer_release(r, t);")
         return
       end
@@ -700,6 +715,7 @@ module AdamasV2
             @frame.slots = base
             @frame.locals[name] = Local.new(base, Kind::OwnedBytes, @frame)
             bind_owned(name)
+            @frame.heap.try { |heap| heap.owner = heap.pending }
             return
           end
           value = coerce(rhs, value, previous.kind) if previous && !previous.kind.alternatives.empty?
@@ -712,7 +728,9 @@ module AdamasV2
           reject(node, "cannot assign a handle-bearing value outside its task scope")
         end
         slot = previous.try(&.slot) || allocate(target, value.kind)
-        @frame.locals[name] = Local.new(slot, value.kind)
+        immutable = !previous && @heap_analysis.try(&.writes[{@worker_ref, name}]) == 1
+        bound = heap_capacity(rhs) if immutable && value.kind.int?
+        @frame.locals[name] = Local.new(slot, value.kind, capacity: bound, launch: immutable ? value.launch : nil)
         # A multiword result may already occupy its final frame range.
         # Keep the private turn and its full write mask. Only an exact
         # word-for-word identity can skip the overlapping-copy snapshot.

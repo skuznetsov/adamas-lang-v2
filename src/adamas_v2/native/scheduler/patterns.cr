@@ -139,6 +139,7 @@ module AdamasV2
       reject(node, "scheduled match requires at least one arm") if node.value != "match" || parts.size < 2
       base = @frame.slots
       value = expression(parts.first, allow_outcome: true)
+      pending_capacity = @frame.heap.try(&.pending)
       unless value.kind == Kind::Int || value.kind == Kind::Bool || !value.kind.variants.empty?
         reject(parts.first, "scheduled match requires an integer, boolean or enum value")
       end
@@ -196,6 +197,7 @@ module AdamasV2
           if value.kind.outcome && value.kind.variants["ok"].first == Kind::OwnedBytes && parsed.first.key == 0
             reject(header, "an owned result requires an unguarded ok(name) arm") if guard || bindings.size != 1
             owned_name = bindings.first.name
+            @frame.heap.try { |heap| heap.owner = pending_capacity }
             reject(header, "a buffer requires a fresh local") if locals.has_key?(owned_name)
           end
           bindings.each do |binding|

@@ -104,12 +104,47 @@ module AdamasV2
 
     private def memory_delta
       a, b = @before.report.memory, @after.report.memory
+      left_heap, right_heap = @before.report.heap, @after.report.heap
       {
         run_bytes: b.run_bytes - a.run_bytes, task_bytes: b.task_bytes - a.task_bytes,
         task_capacity: b.task_capacity - a.task_capacity, pool_bytes: b.pool_bytes - a.pool_bytes,
         frame_capacity_words: b.frame_capacity_words - a.frame_capacity_words,
         frame_words: @after.report.frame_words - @before.report.frame_words,
+        heap_peak_bytes: numeric_delta(left_heap.try(&.peak_bytes), right_heap.try(&.peak_bytes)),
+        total_peak_bytes: numeric_delta(@before.total_peak_bytes, @after.total_peak_bytes),
+        heap_transfers: left_heap && right_heap ? right_heap.transfers.to_i64 - left_heap.transfers.to_i64 : nil,
+        heap_sites: left_heap && right_heap ? right_heap.sites.size.to_i64 - left_heap.sites.size.to_i64 : nil,
       }
+    end
+
+    private def heap_comparison
+      left_heap, right_heap = @before.report.heap, @after.report.heap
+      status = if left_heap.nil? || right_heap.nil?
+                 "unavailable"
+               elsif left_heap.peak_bytes.nil? || right_heap.peak_bytes.nil?
+                 "unknown"
+               else
+                 "comparable"
+               end
+      heap_changed = if left_heap.nil? || right_heap.nil?
+                       nil
+                     elsif heap_site_facts(@before, left_heap) != heap_site_facts(@after, right_heap) || left_heap.transfers != right_heap.transfers
+                       true
+                     elsif left_heap.peak_bytes && right_heap.peak_bytes
+                       left_heap.peak_bytes != right_heap.peak_bytes
+                     elsif left_heap.peak_bytes.nil? != right_heap.peak_bytes.nil?
+                       true
+                     end
+      {status: status, changed: heap_changed}
+    end
+
+    private def numeric_delta(before : Int64?, after : Int64?) : Int64?
+      return unless before && after
+      after - before
+    end
+
+    private def heap_site_facts(output : ExplainReport, heap : SchedulerHeapExplanation)
+      heap.sites.map { |site| {output.unit_name(site.location.path), site.operation, site.capacity_bytes} }.tally
     end
 
     private def proof_delta
@@ -126,10 +161,14 @@ module AdamasV2
 
     def payload
       summary = counts
-      memory, proof = memory_delta, proof_delta
-      complete = summary[:ambiguous] == 0
+      memory, heap, proof = memory_delta, heap_comparison, proof_delta
+      complete = summary[:ambiguous] == 0 && heap[:status] == "comparable"
+      static_memory_changed = {
+        memory[:run_bytes], memory[:task_bytes], memory[:task_capacity], memory[:pool_bytes],
+        memory[:frame_capacity_words], memory[:frame_words],
+      }.any? { |value| value != 0 }
       difference = @sites.any? { |s| s.group_changed || !s.status.in?("unchanged", "ambiguous") } ||
-                   memory.values.any? { |v| v != 0 } || proof[:changed]
+                   static_memory_changed || heap[:changed] == true || proof[:changed]
       before = @before.payload.merge({source: @before.source})
       if checksum = @before.baseline_sha256
         before = before.merge({baseline_sha256: checksum})
@@ -139,7 +178,7 @@ module AdamasV2
         before: before,
         after: @after.payload.merge({source: @after.source}),
         awaits: summary.merge({sites: @sites.map { |s| {status: s.status, before: s.before, after: s.after, group_changed: s.group_changed} }}),
-        memory_delta: memory, no_alloc_delta: proof,
+        memory_delta: memory, heap_delta: heap, no_alloc_delta: proof,
       }
     end
 
@@ -205,6 +244,17 @@ module AdamasV2
       measure(io, "Frame capacity", x.frame_capacity_words, y.frame_capacity_words, "words")
       a.frame_peak.try { |p| io.puts "    before  #{@before.location(p)}" }
       b.frame_peak.try { |p| io.puts "    after   #{@after.location(p)}" }
+      io.puts "
+Dynamic heap (requested ByteBuffer payload, allocator metadata excluded)"
+      heap_numbers, heap_state = memory_delta, heap_comparison
+      write_heap(io, "before", @before)
+      write_heap(io, "after ", @after)
+      if heap_state[:status] == "comparable"
+        io.puts "  Heap payload peak bound  #{@before.heap_peak_bytes} -> #{@after.heap_peak_bytes} bytes (#{signed(heap_numbers[:heap_peak_bytes].not_nil!)} bytes)"
+        io.puts "  Total peak bound  #{@before.total_peak_bytes} -> #{@after.total_peak_bytes} bytes (#{signed(heap_numbers[:total_peak_bytes].not_nil!)} bytes)"
+      else
+        io.puts "  Heap payload and total deltas  unavailable (#{heap_state[:status]})"
+      end
 
       io.puts "\nWhole-invocation no alloc"
       left, right = @before.proof, @after.proof
@@ -214,6 +264,25 @@ module AdamasV2
       io.puts "  IR helpers cannot be compared without two checked builds" unless delta[:helpers_comparable]
       delta[:helpers_added].each { |name| io.puts "  + IR helper #{name}" }
       delta[:helpers_removed].each { |name| io.puts "  - IR helper #{name}" }
+    end
+
+    private def signed(value : Int64) : String
+      value > 0 ? "+#{value}" : value.to_s
+    end
+
+    private def write_heap(io : IO, label : String, output : ExplainReport) : Nil
+      heap = output.report.heap
+      unless heap
+        io.puts "    #{label}  heap payload peak unavailable (legacy report)"
+        return
+      end
+      peak = heap.peak_bytes ? "#{heap.peak_bytes} bytes" : "unknown"
+      io.puts "    #{label}  heap payload peak bound #{peak}, #{heap.transfers} static transfer sites"
+      io.puts "      #{heap.reason}"
+      heap.sites.each do |site|
+        io << "      " << output.location(site.location) << "  " << site.operation << "  requested ByteBuffer capacity bound "
+        io << (site.capacity_bytes ? "#{site.capacity_bytes} bytes" : "unknown") << '\n'
+      end
     end
   end
 end

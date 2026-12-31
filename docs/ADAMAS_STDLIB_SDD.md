@@ -200,8 +200,9 @@ A write from an existing view needs no owned twin. Distinguish a partial
    exact-read failure retains the count and releases partial storage.
    [Lifetime checks](../spec/native/adamas_scheduler_owned_lifetime_spec.cr)
    cover cancellation, worker transfer, failed admission and slot reuse.
-   A future extension needs a way to account for dynamic heap demand
-   separately from the static scheduler layout in `explain --check`.
+   [Heap budgets](FRONTIER_SDD.md#live-byte-buffer-budgets) account for
+   simultaneous requested capacities separately from `ad_run`. Any new
+   owning API must expose its allocation and release points to this check.
 
 ### Why revisit the view name
 

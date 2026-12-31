@@ -167,7 +167,51 @@ module AdamasV2
           a["error_type"].as_s?, a["error_words"].as_i, a["instances"].as_i, a["handle"].as_s?)
       end
       peak = location(memory["frame_peak"]) unless memory["frame_peak"].raw.nil?
-      SchedulerExplanation.new(r["entry"].as_s?, rows, layout, words, peak, units, proved, variant == "replay", helpers)
+      heap = nil
+      heap_keys = %w(heap_peak_bytes total_peak_bytes heap)
+      heap_key_count = heap_keys.count { |key| memory.has_key?(key) }
+      if heap_key_count > 0
+        invalid!("incomplete heap memory report") unless heap_key_count == heap_keys.size
+        heap_peak = memory["heap_peak_bytes"].as_i64? unless memory["heap_peak_bytes"].raw.nil?
+        total_peak = memory["total_peak_bytes"].as_i64? unless memory["total_peak_bytes"].raw.nil?
+        if heap_peak
+          invalid!("heap peak exceeds analysis bound") unless 0 <= heap_peak <= layout.task_capacity.to_i64 * Int32::MAX
+          expected_total = layout.run_bytes.to_i64 + heap_peak
+          unless total_peak == expected_total
+            invalid!("inconsistent total heap peak")
+          end
+        elsif total_peak
+          invalid!("total heap peak requires a known heap peak")
+        end
+        h = memory["heap"].as_h
+        unless h["scope"].as_s == "requested_bytebuffer_payload_bytes" && h["allocator_metadata"].as_s == "excluded"
+          invalid!("inconsistent heap payload scope")
+        end
+        heap_sites = h["sites"].as_a.map do |item|
+          site = item.as_h
+          capacity = site["capacity_bytes"].as_i64? unless site["capacity_bytes"].raw.nil?
+          invalid!("invalid heap capacity") if capacity && !(0 <= capacity <= Int32::MAX)
+          operation = site["operation"].as_s
+          unless operation.in?("ByteBuffer.new", "read", "read_exactly")
+            invalid!("invalid heap operation")
+          end
+          SchedulerHeapSite.new(location(site["location"]), operation, capacity)
+        end
+        reason = h["reason"].as_s
+        transfers = h["transfers"].as_i
+        if heap_peak
+          largest = heap_sites.max_of? { |site| site.capacity_bytes || invalid!("unknown capacity with a known peak") } || 0_i64
+          unless largest <= heap_peak <= largest * layout.task_capacity
+            invalid!("heap peak inconsistent with request sizes and task slots")
+          end
+        end
+        unless transfers >= 0 && !reason.empty? &&
+               (!proved || (heap_peak == 0 && transfers == 0 && heap_sites.empty?))
+          invalid!("inconsistent heap explanation")
+        end
+        heap = SchedulerHeapExplanation.new(heap_peak, reason, transfers, heap_sites)
+      end
+      SchedulerExplanation.new(r["entry"].as_s?, rows, layout, words, peak, units, proved, variant == "replay", helpers, heap)
     end
 
     private def self.validate_sites(report, identities) : Nil
@@ -187,6 +231,15 @@ module AdamasV2
           end
           if row.decision.in?("serial", "private") && (!report.no_alloc? || report.replay || !row.callee || !row.declaration)
             invalid!("invalid elided await")
+          end
+        end
+      end
+      report.heap.try do |heap|
+        locations = heap.sites.map(&.location)
+        invalid!("duplicate heap site location") unless locations.uniq.size == locations.size
+        locations.each do |location|
+          unless location.line > 0 && location.column > 0 && location.start_byte >= 0 && location.end_byte > location.start_byte
+            invalid!("invalid heap source location")
           end
         end
       end

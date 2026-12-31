@@ -14,11 +14,72 @@ bootstrap a way to split implementation files without global name lookup.
 | Priority | Direction | Evidence for the next decision |
 | --- | --- | --- |
 | P0 | [`adamas explain`](#explaining-scheduled-programs) for memory, effects and optimization choices | Compare target layout, retained awaits and allocation proof across changes. Current reports cover scheduled programs. Expand effect explanations as new library operations land. |
-| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. [Complete output](#complete-writes-from-a-borrowed-view) drains a view. [Owned reads](#checked-ownership-of-stream-bytes) pair with fixed-storage input. Next separate dynamic heap demand from scheduler state in CI budgets. |
+| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. [Complete output](#complete-writes-from-a-borrowed-view) drains a view. [Owned reads](#checked-ownership-of-stream-bytes) pair with fixed-storage input. [Heap budgets](#live-byte-buffer-budgets) account for parallel owners. |
 | P1 | Checked `derive` and code generation | Show expanded code, source locations, imported dependencies and inferred effects. Refuse a hidden allocation under `no alloc`. |
 | P1 | Executable guide for AI agents | Compile and run the documented examples, and check the expected diagnostics of invalid examples. |
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
+
+## Live byte buffer budgets
+
+**Step 85 · 2026-12-30.** At `a463d690`, explaining `owned_transfer`
+reported 62,832 bytes for `ad_run` on Darwin ARM64. A live child could
+still hold two bytes when the parent acquired another five. Keep
+`--max-run-bytes` stable. Bound the live requested payload separately
+with `--max-heap-bytes` and its sum with `ad_run` with `--max-total-bytes`.
+A move changes the owner once. A failed admission leaves the caller
+responsible. An unbounded input must never turn into a zero-byte pass.
+Check the bound against overlapping allocation lifetimes and a later
+serial allocation before accepting it as a CI gate.
+
+The [analysis](../src/adamas_v2/native/scheduler/heap_analysis.cr) follows
+allocation, launch, wait and scope boundaries in the selected lowering.
+Resolve literal capacities through immutable locals, worker arguments
+and inline captures. Analyze each invocation of a worker with its own
+arguments. Charge requests for `ByteBuffer.new`, `read` and `read_exactly`
+at full capacity even during suspension. A failed allocation adds no
+live bytes. A failed read releases its storage before publishing the error.
+
+- A task can own one buffer at a time. Maximize across sequential
+  allocations. Sum potentially overlapping child peaks and the parent's
+  retained capacity. Passing an owner moves that charge to the child.
+  A local rename makes no new request.
+- An unconditional untimed join on a known launch retires its owner.
+  Preserve possible unscoped descendants until the enclosing group
+  drains. Conditional waits, aliases, branches and independent child
+  maxima can make the bound conservative. For a launch that can survive
+  a loop iteration, use the target slot count times the largest resolved
+  capacity. A draining scope per iteration or a join immediately after
+  its launch can reuse storage. A `next` before a later wait can skip it.
+- JSON `memory.heap_peak_bytes` and `memory.total_peak_bytes` are
+  inclusive upper bounds. `memory.heap` gives the reason, static
+  inter-task transfer site count and source locations with the largest
+  request per allocation site. Both peaks are null for an unresolved
+  size or an exhausted task analysis budget. Stop beyond depth 64 or
+  65,536 events including body entries. A truncated report labels
+  its site list as potentially incomplete. `--check` fails either
+  requested dynamic limit with `HeapPeakUnknown`. Static limits remain
+  usable. A zero bound is independent of the source, IR and object
+  checks behind `--require-no-alloc`.
+- The bound covers requested live payload bytes in one scheduler
+  invocation. Exclude allocator metadata, fragmentation, other stack
+  frames, concurrent host calls and kernel storage.
+  [The gated client](../spec/native/fixtures/hosted_scheduler/heap_peak.adm)
+  holds 37 bytes in a child alongside 19 in the parent, then uses seven
+  after both releases. The [native witness](../spec/native/adamas_scheduler_heap_peak_spec.cr)
+  compares the 56-byte bound with observed requests and frees. Refresh
+  after changing ownership, scheduler lifetimes or allocation lowering.
+
+Run the following with the pinned Darwin toolchain. The debug and
+release clients must each see three allocations, three frees, no live
+bytes on return and the same 56-byte peak as the compiler. The CLI
+must accept equality, fail one byte below it, and keep a legacy v1
+baseline with no heap fields distinct from a known zero.
+
+```sh
+crystal spec spec/native/adamas_scheduler_heap_analysis_spec.cr \
+  spec/native/adamas_scheduler_heap_peak_spec.cr spec/cli/explain_heap_spec.cr
+```
 
 ## Checked ownership of stream bytes
 
@@ -66,8 +127,8 @@ The same restriction applies to modules, Linux and replay. Even importing
 a `no alloc` decoder such as `u16_be` into an allocating root is deferred
 because every multi-file program requires the whole-run proof. `explain`
 identifies the allocating awaits and their error sets. Its static
-`run_bytes` excludes dynamic payloads. A later heap budget must account
-for simultaneous owners, failed admission and ownership transfer.
+`run_bytes` excludes dynamic payloads. [Heap budgets](#live-byte-buffer-budgets) cover
+simultaneous owners, failed admission and ownership transfer.
 
 ## Complete writes from a borrowed view
 
@@ -1179,6 +1240,7 @@ shared channel and read-buffer pool are already inside `ad_run`.
 Frame words are compiler-assigned four-byte locals within a task.
 Capture the maximum before lexical reuse, excluding discarded trials
 and unused helper validation. These sizes describe fixed storage.
+[Dynamic payload bounds](#live-byte-buffer-budgets) appear alongside them.
 Live task counts, total stack use, process RSS and elapsed time remain
 outside the report.
 
@@ -1278,10 +1340,15 @@ facts, memory sizes or proof coverage. With no difference it is false for
 a complete comparison and null when matching is incomplete. Entry names,
 variant labels and frame peak locations remain visible as context.
 
-**Storage and proof.** Every value in `memory_delta` is after minus
+**Storage and proof.** Numeric values in `memory_delta` are after minus
 before. Task slots and the pool are already inside `ad_run`. A frame
-word is four bytes. These sizes describe the selected static layouts.
-A smaller layout alone says nothing about throughput or live memory.
+word is four bytes. [Buffer payloads](#live-byte-buffer-budgets) add
+separate peak and total deltas, allocation site and transfer counts.
+`heap_delta.status` is `comparable` for two known bounds, `unknown`
+for an unresolved peak or `unavailable` for an older baseline without
+heap facts. The latter two cases return null peak deltas and mark the
+comparison incomplete. An absolute budget always uses the fresh candidate.
+No heap budget is inferred from a saved report.
 
 `no_alloc_delta` compares the contract, source unit count and verified
 IR helper sets. Compare helpers only when both builds proved the
@@ -1343,16 +1410,19 @@ the candidate. Checked comparisons also protect the baseline automatically.
 | Rule | Candidate value | Failure code |
 | --- | --- | --- |
 | `--max-run-bytes` | Complete `ad_run` layout, including task slots and pool | `MemoryLimitExceeded` |
+| `--max-heap-bytes` | Peak live `ByteBuffer` payload | `MemoryLimitExceeded` or `HeapPeakUnknown` |
+| `--max-total-bytes` | `ad_run` plus peak live payload | `MemoryLimitExceeded` or `HeapPeakUnknown` |
 | `--max-task-bytes` | Size of one task slot | `MemoryLimitExceeded` |
 | `--max-pool-bytes` | Shared pool inside `ad_run` | `MemoryLimitExceeded` |
 | `--max-frame-words` | Largest assigned frame in four-byte words | `MemoryLimitExceeded` |
 | `--min-elided-awaits` | Distinct source spans where every copy was elided | `TooFewElidedAwaits` |
 | `--require-no-alloc` | Successful source, LLVM IR and final object checks | `NoAllocRequired` or `NoAllocLost` |
 
-Limits are inclusive decimal integers up to 2,147,483,647. Zero is a
-real memory cap. The minimum site count must be positive. Reject missing,
-duplicate or malformed rules before either compilation. These are static
-scheduler sizes. They do not measure RSS, runtime heap traffic or speed.
+Limits are inclusive decimal integers. The heap and total rules accept
+values up to 9,223,372,036,854,775,807. Other numeric rules accept up to
+2,147,483,647. Zero is a real memory cap. The minimum site count must be
+positive. Reject missing, duplicate or malformed rules before either
+compilation. These checks do not measure RSS, allocation traffic or speed.
 
 **Baseline guarantees.** Reuse [the comparison's site matching](#comparing-scheduled-builds).
 For each span with a serial or private elision, require at least the

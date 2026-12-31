@@ -30,6 +30,7 @@ module AdamasV2
 
     private def all_settled(node : SyntaxNode, args : Array(SyntaxNode)) : Value
       tasks = settlement_tasks(node, args)
+      tasks.each { |task| heap_join(task) }
       task = tasks.first.kind
       row = settlement_type(task)
       array = fixed_array(node, row, tasks.size)

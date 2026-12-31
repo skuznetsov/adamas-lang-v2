@@ -137,6 +137,22 @@ on proof even when the baseline never requested it. See the
 [CI rules and JSON fields](docs/FRONTIER_SDD.md#checking-scheduled-builds-in-ci)
 for copy counts, ambiguous edits and the scope of memory measurements.
 
+For a scheduled program that owns buffers, cap their combined live
+capacity and the sum of that capacity with `ad_run`. This Darwin ARM64
+[example](spec/native/fixtures/hosted_scheduler/heap_peak.adm) moves a
+37-byte buffer to a child and acquires 19 more bytes while the child
+waits. A later seven-byte allocation reuses the budget.
+
+```sh
+./adamas explain --check heap_peak.adm --project-root spec/native/fixtures/hosted_scheduler \
+  --mode release --max-heap-bytes 56 --max-total-bytes 65536 --json
+```
+
+A limit of 55 fails. An unknown peak fails either requested rule with
+`HeapPeakUnknown`. [These bounds](docs/FRONTIER_SDD.md#live-byte-buffer-budgets)
+exclude allocator overhead and other process memory. A zero-byte
+estimate alone cannot establish `no alloc`.
+
 ### Keep a scheduler baseline in Git
 
 Save a known-good build once, then commit `scheduler.json` with the
