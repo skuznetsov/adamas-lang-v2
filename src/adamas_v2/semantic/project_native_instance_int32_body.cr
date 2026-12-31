@@ -284,7 +284,7 @@ module AdamasV2
       @origin : ProjectSourceOrigin,
       @core_bindings : ProjectNativeCoreBindingSet?,
       @macro_call_admission : ProjectNativeMacroCallAdmission?,
-      @lower_target : Proc(ProjectNativeInstanceMethod, ProjectHirNodeHandle, ProjectNativeInstanceMethodIR),
+      @lower_target : Proc(ProjectNativeInstanceMethod, ProjectHirNodeHandle, ProjectNativeInstanceIRCallee),
     )
       @operations = [] of ProjectNativeInstanceIROperation
       @next_id = @method.parameters.size + 1
@@ -1281,8 +1281,12 @@ module AdamasV2
       bound = op.core_binding
       authorized = operator && bound ? bound.authorized_for?(@inventory, operator) : operator.nil? && bound.nil?
       same_field = field ? op.field.try(&.same?(field)) == true : op.field.nil?
-      callee = op.inner_call.try(&.target)
-      same_target = target ? callee && callee.method.same?(target) && callee.inventory.same?(@inventory) && callee.allocation_count == 0 : callee.nil?
+      callee = op.inner_call.try(&.callee)
+      # A recursive call gets its body after this seal, with the same checks.
+      same_target = target ? callee && callee.method.same?(target) : callee.nil?
+      if same_target && (body = callee.try(&.body?))
+        same_target = body.inventory.same?(@inventory) && body.allocation_count == 0
+      end
       unless op.kind == kind && op.result_id == result && op.receiver_id == receiver && op.left_id == left &&
              op.right_id == right && op.local_slot == slot && op.literal == literal && op.label == label && op.jump_if? == jump_if && same_field && authorized && same_target &&
              op.initializer.nil? && op.initializer_scalar.nil? && op.scalar_call.nil? && op.factory_call.nil? && op.return_choice.nil?

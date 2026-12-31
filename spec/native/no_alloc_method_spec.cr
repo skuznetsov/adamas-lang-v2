@@ -121,6 +121,26 @@ describe "no alloc instance methods" do
       ADM
   end
 
+  it "follows recursive calls" do
+    check_method_contract(<<-ADM, output: "209\n6\n")
+      class Cell
+        def initialize(@value : ::Int32)
+        end
+        def down(count : ::Int32) : ::Int32 no alloc
+          @value += count
+          count > 0 ? up(count - 1) + 1 : @value
+        end
+        def up(count : ::Int32) : ::Int32
+          count > 0 ? down(count - 1) + 100 : -count
+        end
+      end
+
+      owner = Cell.new(1)
+      puts(owner.down(4))
+      puts(owner.down(-1))
+      ADM
+  end
+
   it "follows calls that return a Bool" do
     check_method_contract(<<-ADM, output: "56\n-1\n")
       class Cell

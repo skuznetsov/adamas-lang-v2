@@ -45,12 +45,12 @@ module AdamasV2
       end
       ir = methods[method]? || raise ProjectNativeInstanceEmissionPlanError.new("MissingContract", "method contract has no sealed body")
       unless allocation = ir.allocation
+        # A recursive call adds no object. The walk that reached the method
+        # first checks its operations.
+        return MethodFrame.new(0_u64, 0_u64, nil) if path.includes?(method)
         # Admitting a new backend operation must not silently establish its
         # allocation effect. Sealed reference tails contain no operations and
         # can only target other such tails. Record the whole cycle iteratively.
-        if path.includes?(method)
-          reject_frame(ir, path + [method], ir.operations.first, "a method that calls itself has no finite frame")
-        end
         ir.operations.each do |op|
           case op.kind
           when .inner_call?

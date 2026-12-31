@@ -414,7 +414,8 @@ module AdamasV2
       end
     end
 
-    private def cover_leaf(ir : ProjectNativeInstanceMethodIR) : ProjectNativeInstanceEscapeUnknown?
+    # `path` has the methods on the way from the first one to this one.
+    private def cover_leaf(ir : ProjectNativeInstanceMethodIR, path = [ir.method]) : ProjectNativeInstanceEscapeUnknown?
       ir.operations.each do |operation|
         return ProjectNativeInstanceEscapeUnknown::BudgetExhausted unless cover(operation)
         safe = case operation.kind
@@ -440,8 +441,10 @@ module AdamasV2
                  # one, or an object that this one can already reach.
                  call = operation.inner_call
                  if call && operation.receiver_id == 0 && call.none?(0) && call.target.allocation.nil? && call.target.reference_tail.nil?
-                   @dependencies << call.target.method.declaration
-                   if reason = cover_leaf(call.target)
+                   target = call.target.method
+                   @dependencies << target.declaration
+                   # A recursive call runs only operations of this path.
+                   if !path.includes?(target) && (reason = cover_leaf(call.target, path + [target]))
                      return reason
                    end
                    true

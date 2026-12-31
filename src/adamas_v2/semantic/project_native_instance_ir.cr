@@ -219,15 +219,45 @@ module AdamasV2
     end
   end
 
+  # An Int32 method that another one calls. In a recursive call the body of the
+  # called method is not complete yet, so its lowering adds the body at the end.
+  class ProjectNativeInstanceIRCallee
+    getter method : ProjectNativeInstanceMethod
+    getter? body : ProjectNativeInstanceMethodIR?
+
+    def initialize(@method : ProjectNativeInstanceMethod)
+    end
+
+    def initialize(body : ProjectNativeInstanceMethodIR)
+      @method = body.method
+      @body = body
+    end
+
+    def body : ProjectNativeInstanceMethodIR
+      @body || raise ArgumentError.new("the called method has no complete body")
+    end
+
+    protected def complete(body : ProjectNativeInstanceMethodIR) : Nil
+      unless @body.nil? && body.method.same?(@method) && body.int32_body? && body.allocation_count == 0
+        raise ArgumentError.new("the body belongs to another call")
+      end
+      @body = body
+    end
+  end
+
   # A call of an Int32 method that creates no objects, from another one. The
   # arguments are value IDs of the calling method.
   struct ProjectNativeInstanceIRInnerCall
     include Indexable(Int32)
 
-    getter target : ProjectNativeInstanceMethodIR
+    getter callee : ProjectNativeInstanceIRCallee
 
-    def initialize(@target : ProjectNativeInstanceMethodIR, arguments : Array(Int32))
+    def initialize(@callee : ProjectNativeInstanceIRCallee, arguments : Array(Int32))
       @arguments = arguments.dup
+    end
+
+    def target : ProjectNativeInstanceMethodIR
+      @callee.body
     end
 
     def size : Int32
@@ -431,9 +461,14 @@ module AdamasV2
       new(ProjectNativeInstanceIROperationKind::CallField, result_id, 0, nil, nil, field, nil, source, inner_call: call)
     end
 
-    # The method that this operation calls with the sealed operands.
-    def call_target : ProjectNativeInstanceMethodIR?
-      (scalar_call || factory_call || inner_call).try(&.target)
+    # The method that this operation calls with the sealed operands. A
+    # recursive call has none until the called method is complete.
+    def call_target? : ProjectNativeInstanceMethodIR?
+      if call = inner_call
+        call.callee.body?
+      else
+        (scalar_call || factory_call).try(&.target)
+      end
     end
   end
 
@@ -454,7 +489,8 @@ module AdamasV2
     # after it returns: its own objects and those of the factories it called.
     getter shared_root_offset : Int32
     # Methods on the longest call path from here, itself included. A method
-    # that has no objects and makes no calls does not count.
+    # that has no objects and makes no calls does not count. Nor does a
+    # recursive call.
     getter call_depth : Int32
     # Such a body has its own lowering and takes any number of Int32 values. It
     # can read and write a field any number of times, so one pass over its
@@ -499,7 +535,7 @@ module AdamasV2
       end
       nested = @operations.max_of? { |op| op.scalar_call.try(&.target.root_slot_count) || 0 } || 0
       @root_slot_count = Math.max(@root_slot_count, @shared_root_offset + nested)
-      nested_calls = @operations.max_of? { |op| op.call_target.try(&.call_depth) || -1 } || -1
+      nested_calls = @operations.max_of? { |op| op.call_target?.try(&.call_depth) || -1 } || -1
       @call_depth = @allocation_count == 0 && nested_calls < 0 ? 0 : 1 + Math.max(nested_calls, 0)
       validate!
     end
@@ -1913,36 +1949,37 @@ module AdamasV2
       @macro_call_admission : ProjectNativeMacroCallAdmission?,
       @targets = {} of ProjectNativeInstanceMethod => ProjectNativeInstanceMethodIR,
       @active = Set(ProjectNativeInstanceMethod).new,
+      @incomplete = {} of ProjectNativeInstanceMethod => ProjectNativeInstanceIRCallee,
     )
     end
 
     private def lower_target(method : ProjectNativeInstanceMethod, allow_allocation : Bool = false) : ProjectNativeInstanceMethodIR
-      @targets[method] ||= self.class.new(@inventory, method, @core_bindings, @macro_call_admission, @targets, @active).build(allow_allocation)
+      @targets[method] ||= self.class.new(@inventory, method, @core_bindings, @macro_call_admission, @targets, @active, @incomplete).build(allow_allocation)
     end
 
     private def too_deep(source : ProjectHirNodeHandle) : ProjectNativeInstanceIRRefusal
       refusal("UnsupportedLocalAllocationCall", "allocating methods nest more than #{MAX_CALL_DEPTH} calls deep", source)
     end
 
-    # An Int32 method calls another one on its own receiver or on the object in
-    # a field.
-    private def lower_inner_call_target(target : ProjectNativeInstanceMethod, source : ProjectHirNodeHandle) : ProjectNativeInstanceMethodIR
-      if @active.includes?(target)
-        raise refusal("RecursiveMethodCall", "an Int32 method cannot call itself, directly or through another method", source)
+    # An Int32 method calls another one, or itself, on its own receiver or on
+    # the object in a field.
+    private def lower_inner_call_target(target : ProjectNativeInstanceMethod, source : ProjectHirNodeHandle) : ProjectNativeInstanceIRCallee
+      if callee = @incomplete[target]?
+        return callee
       end
+      allocating = refusal("AllocatingMethodCall", "an Int32 method without objects cannot call one that creates objects", source)
+      raise allocating if @active.includes?(target)
       deep = refusal("UnsupportedMethodCall", "Int32 methods nest more than #{MAX_CALL_DEPTH} calls deep", source)
       raise deep if @active.size > MAX_CALL_DEPTH
       begin
-        callee = lower_target(target, allow_allocation: true)
+        body = lower_target(target, allow_allocation: true)
       rescue error : ProjectNativeInstanceIRRefusal
         raise ProjectNativeInstanceIRRefusal.new(error.code, error.message.not_nil!, error.source || source, [target] + error.call_path)
       end
-      unless callee.allocation_count == 0
-        raise refusal("AllocatingMethodCall", "an Int32 method without objects cannot call one that creates objects", source)
-      end
+      raise allocating unless body.allocation_count == 0
       # A target lowered earlier on a shorter path brings its own depth.
-      raise deep if @active.size + callee.call_depth > MAX_CALL_DEPTH
-      callee
+      raise deep if @active.size + body.call_depth > MAX_CALL_DEPTH
+      ProjectNativeInstanceIRCallee.new(body)
     end
 
     def build(allow_allocation : Bool = true) : ProjectNativeInstanceMethodIR
@@ -1998,10 +2035,14 @@ module AdamasV2
       end
       if scalar && ProjectNativeInt32BodySource.applies?(origin, @method, expression)
         @active << @method
+        recursive = @incomplete[@method] = ProjectNativeInstanceIRCallee.new(@method)
         inner_call_target = ->lower_inner_call_target(ProjectNativeInstanceMethod, ProjectHirNodeHandle)
         operations = ProjectNativeInt32BodyLowering.new(@inventory, @method, origin, @core_bindings, @macro_call_admission, inner_call_target).lower(expression)
         @active.delete(@method)
-        return ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
+        @incomplete.delete(@method)
+        ir = ProjectNativeInstanceMethodIR.issue(@inventory, @method, formals, operations)
+        recursive.complete(ir)
+        return ir
       end
       parameter = @method.parameters.first
       if allow_allocation && ((allocated_reference && (!reference_forwarding || expression.kind.expressions?)) ||

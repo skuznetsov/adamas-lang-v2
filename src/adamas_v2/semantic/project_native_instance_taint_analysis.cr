@@ -94,7 +94,8 @@ module AdamasV2
       ProjectNativeInstanceTaintSummary.new(scope, @field_read, @field_initialization, gap, @evidence, @dependencies, @field_accesses)
     end
 
-    private def cover_method(ir : ProjectNativeInstanceMethodIR, receiver_origin : ProjectHirNodeHandle) : ProjectNativeInstanceTaintGap?
+    # `path` has the methods that run on the same receiver, down to this one.
+    private def cover_method(ir : ProjectNativeInstanceMethodIR, receiver_origin : ProjectHirNodeHandle, path = [ir.method]) : ProjectNativeInstanceTaintGap?
       allocations = {} of Int32 => ProjectNativeInstanceIROperation
       bindings = ProjectNativeInstanceLinkStates.for_analysis(ir.method)
       initialized = Set(Int32).new
@@ -194,12 +195,15 @@ module AdamasV2
             return ProjectNativeInstanceTaintGap::UncoveredOperation
           end
           @dependencies << call.target.method.declaration
-          if gap = cover_method(call.target, receiver_origin)
+          # A recursive call adds no operation and no receiver.
+          next if path.includes?(call.target.method)
+          if gap = cover_method(call.target, receiver_origin, path + [call.target.method])
             return gap
           end
         when .call_field?
           # The receiver of the callee is another object, and nothing here
-          # says where that one was created.
+          # says where that one was created. In a cycle a second activation
+          # can have another receiver, so the origin must not be passed on.
           return ProjectNativeInstanceTaintGap::UncoveredOperation
         when .return_value?
           operation.return_choice.try &.each_guard do |guard|

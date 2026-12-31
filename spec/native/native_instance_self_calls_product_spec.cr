@@ -4,8 +4,7 @@ private alias SelfCallMatrix = AdamasV2::SpecSupport::NativeInstanceBuildMatrix
 private SELF_CALLS_SOURCE = File.read(File.join(__DIR__, "fixtures", "instance-self-calls", "main.cr"))
 private SELF_CALLS_OUTPUT = "9\n15\n191920\n20255\n12\n10\n0\n11\n19\n3\n3\n50\n-70\n10\n10\n813\n13\n3\n"
 
-private SELF_CALL_RECURSION = "an Int32 method cannot call itself, directly or through another method"
-private SELF_CALL_TARGET    = "an Int32 method calls only methods of its own class that take Int32 or Bool values and return an Int32"
+private SELF_CALL_TARGET = "an Int32 method calls only methods of its own class that take Int32 or Bool values and return an Int32"
 
 # A class with the given body of `pick` and the methods that it can call.
 private def self_call_source(body : String) : String
@@ -111,8 +110,6 @@ describe "native instance calls on self" do
   it "refuses other calls" do
     supported = "an Int32 method supports only Int32 and Bool assignments"
     {
-      {"x > 9 ? pick(x, y) : 0", SELF_CALL_RECURSION, true},
-      {"back(x)", SELF_CALL_RECURSION, true},
       {"made(x)", "an Int32 method without objects cannot call one that creates objects", true},
       {"other(x)", "method expression must be an exact supported binary Int32 operator", true},
       {"link(self)", SELF_CALL_TARGET, true},

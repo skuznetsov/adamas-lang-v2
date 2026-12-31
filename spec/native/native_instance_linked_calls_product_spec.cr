@@ -143,11 +143,8 @@ describe "native instance calls on the object in a field" do
   end
 
   it "refuses other calls" do
-    recursion = "an Int32 method cannot call itself, directly or through another method"
     supported = "an Int32 method supports only Int32 and Bool assignments"
     {
-      {"@inner.down(x)", recursion, true},
-      {"x > 9 ? back(@inner.add(x)) : 0", recursion, true},
       {"@inner.made(x)", "an Int32 method without objects cannot call one that creates objects", true},
       {"@inner.same(x)\n    x", LINKED_CALL_TARGET, true},
       {"@inner.store(@inner, x)", LINKED_CALL_TARGET, true},

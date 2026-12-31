@@ -471,10 +471,22 @@ nothing else. The called method can assign fields, so a caller reads them
 again after the call, but a value that it read before stays. The called
 method creates no objects. Then a frame, a reference count or the collector
 has nothing to do at the call, and the ownership proofs check that for each
-call. Recursion is refused, directly or through another method, and so are
-more than 64 nested calls. So the stack that a program needs is known when it
-is compiled. Methods with other parameters or results, named arguments,
-splats and blocks are refused.
+call. More than 64 nested calls are refused, where a recursive call does not
+count. Methods with other parameters or results, named arguments, splats and
+blocks are refused.
+
+[Such a method can call itself](../spec/native/native_instance_recursive_methods_product_spec.cr),
+directly or through other methods, on `self` or on the object in a field.
+While the compiler lowers a method, a call back to it refers to the method,
+and the call gets the body when that is complete. The checks of a call use
+that body, so they are the same for each call. The analyses that follow calls
+visit each method of a cycle once on a path: a recursive call runs only
+operations that the path already has. A method on the cycle cannot create
+objects. The depth of the recursion depends on the values, so the machine
+stack that a program needs is not known when it is compiled. Recursion
+without an end exhausts the stack, and a signal stops the program without the
+message that Crystal prints. In a release build LLVM can turn it into a loop
+without an end. `no alloc` is about objects and does not limit the depth.
 
 [A call on the object in a field](../spec/native/native_instance_linked_calls_product_spec.cr),
 such as `@pair.add(x)`, runs an Int32 method of the class of that field. The
@@ -483,10 +495,8 @@ method never stores a reference, so the field holds the same object before
 and after the arguments. The object can be shared, can link back to the
 caller, or can be the caller itself. So a caller reads its own fields again
 after such a call too. The rules for the called method, its arguments,
-recursion and nested calls are those of a call on `self`. Recursion is a
-property of the methods, not of the objects, so a method that calls itself on
-the next object of a chain is refused. In such a caller, only a
-field can hold the receiver: a call on the result of a call is refused.
+recursion and nested calls are those of a call on `self`. In such a caller,
+only a field can hold the receiver: a call on the result of a call is refused.
 
 [A condition](../spec/native/native_instance_int32_conditions_product_spec.cr)
 is one comparison, one call that returns a Bool, one Bool parameter, local or

@@ -136,7 +136,6 @@ describe "native instance methods that return a Bool" do
       {"y", "if x > y\n      true\n    else\n      3\n    end", PREDICATE_CONDITION, false},
       {"y", "any? == big?(x)", PREDICATE_TARGET, true},
       {"y", "x < y < 5", statement, true},
-      {"y", "x > 9 && test?(x, y)", "an Int32 method cannot call itself, directly or through another method", true},
     }.each do |pick, test, message, accepted|
       label = "#{pick} | #{test}"
       PredicateMatrix.with_project(predicate_source(pick, test)) do |_, project|

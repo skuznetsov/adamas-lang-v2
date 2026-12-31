@@ -10523,8 +10523,12 @@ describe "arguments computed for constructors" do
     end
     sealed = first.inner_call.not_nil!
     sealed.to_a.should eq([1, 2])
-    target = sealed.target
+    target = sealed.callee
     issue.call(sealed, SpecInstanceOpKind::CallSelf, 0)
+    # A recursive call is sealed before its method has a body.
+    incomplete = AdamasV2::ProjectNativeInstanceIRInnerCall.new(AdamasV2::ProjectNativeInstanceIRCallee.new(target.method), [1, 2])
+    issue.call(incomplete, SpecInstanceOpKind::CallSelf, 0)
+    expect_raises(ArgumentError, "no complete body") { incomplete.target }
     fresh = program.method_irs.find! { |entry| entry.method.name == "fresh" }
     inner_call = AdamasV2::ProjectNativeInstanceIRInnerCall
     [
@@ -10533,9 +10537,9 @@ describe "arguments computed for constructors" do
       inner_call.new(target, [1]),
       inner_call.new(target, [1, 2, 2]),
       inner_call.new(target, [0, 2]),
-      inner_call.new(second.inner_call.not_nil!.target, [1, 2]),
-      inner_call.new(fresh, [1, 2]),
-      inner_call.new(ir, [1, 2]),
+      inner_call.new(second.inner_call.not_nil!.callee, [1, 2]),
+      inner_call.new(AdamasV2::ProjectNativeInstanceIRCallee.new(fresh), [1, 2]),
+      inner_call.new(AdamasV2::ProjectNativeInstanceIRCallee.new(ir), [1, 2]),
     ].each { |call| expect_raises(ArgumentError) { issue.call(call, SpecInstanceOpKind::CallSelf, 0) } }
     expect_raises(ArgumentError) { issue.call(sealed, SpecInstanceOpKind::CallSelf, 1) }
     expect_raises(ArgumentError) { issue.call(sealed, SpecInstanceOpKind::CallSelf, nil) }
@@ -10598,7 +10602,7 @@ describe "arguments computed for constructors" do
       {first, sealed, kind, nil, left},
       {first, sealed, SpecInstanceOpKind::CallSelf, 0, nil},
       {first, sealed, SpecInstanceOpKind::CallSelf, 0, left},
-      {first, AdamasV2::ProjectNativeInstanceIRInnerCall.new(sealed.target, [0]), kind, 0, left},
+      {first, AdamasV2::ProjectNativeInstanceIRInnerCall.new(sealed.callee, [0]), kind, 0, left},
       {on_self, own, kind, 0, left},
       {on_self, sealed, SpecInstanceOpKind::CallSelf, 0, nil},
     ].each { |entry| expect_raises(ArgumentError) { issue.call(*entry) } }
@@ -10718,11 +10722,11 @@ describe "arguments computed for constructors" do
     inner_call = AdamasV2::ProjectNativeInstanceIRInnerCall
     sealed = first.inner_call.not_nil!
     {sealed.to_a, second.inner_call.not_nil!.to_a}.should eq({[1, 2], [3, 2]})
-    issue.call(inner_call.new(sealed.target, [1, 2]))
+    issue.call(inner_call.new(sealed.callee, [1, 2]))
     [[3, 2], [2, 2], [2, 1], [0, 2], [1, 1], [1, 3], [1]].each do |ids|
-      expect_raises(ArgumentError) { issue.call(inner_call.new(sealed.target, ids)) }
+      expect_raises(ArgumentError) { issue.call(inner_call.new(sealed.callee, ids)) }
     end
-    expect_raises(ArgumentError) { issue.call(inner_call.new(second.inner_call.not_nil!.target, [1, 2])) }
+    expect_raises(ArgumentError) { issue.call(inner_call.new(second.inner_call.not_nil!.callee, [1, 2])) }
 
     call = program.invocations.first
     3.times.map { |index| call.argument_at(index) }.to_a.should eq([1, 4, 0])

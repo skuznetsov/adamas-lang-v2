@@ -299,8 +299,7 @@ module AdamasV2
     # The callee has the receiver of its caller, or the object in a field of it,
     # and no objects of its own. The emitter defines each method of the catalog.
     private def valid_inner_call?(ir : ProjectNativeInstanceMethodIR, op : ProjectNativeInstanceIROperation) : Bool
-      return false unless call = op.inner_call
-      target = call.target
+      return false unless (call = op.inner_call) && (target = call.callee.body?)
       parameters = target.method.parameters
       owner = ir.method.owner
       if op.kind.call_field?
