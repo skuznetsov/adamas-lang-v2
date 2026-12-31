@@ -1,6 +1,8 @@
 module AdamasV2
+  # When the expected type lacks a required array layer the leaf is still open.
   record ProjectHirResultConflict,
-    actual : ProjectHirTypeKey, expected : ProjectHirTypeKey, witness : ProjectHirFormalArgumentEvidence?
+    actual : ProjectHirTypeKey?, expected : ProjectHirTypeKey, witness : ProjectHirFormalArgumentEvidence?,
+    required_array_depth : Int32 = 0
 
   # An output of one candidate check, never an independent argument fact.
   record ProjectHirLiteralEvidence,

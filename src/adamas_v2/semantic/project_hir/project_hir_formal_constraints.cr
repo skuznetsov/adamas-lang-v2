@@ -30,11 +30,16 @@ module AdamasV2
       expected_result_type : ProjectHirTypeKey?,
     ) : ProjectHirFormalApplicability
       # Invariant equalities anchor a formal before bare inputs can bind it.
+      shape_mismatches = {} of Int32 => ProjectHirNodeHandle
       restrictions.each_with_index do |restriction, index|
         next if restriction.array_depth.zero?
         next unless actual = @actual_types[index]
         type = invariant_leaf(actual, restriction.array_depth)
         unless type
+          if @literals.has_key?(index)
+            shape_mismatches[restriction.formal_position] ||= @arguments[index]
+            next
+          end
           return ProjectHirFormalNotApplicable.new(
             @site, @candidate_ref, ProjectHirFormalNotApplicableReason::InvariantConstructorMismatch, @arguments[index]
           )
@@ -59,7 +64,12 @@ module AdamasV2
       depth = @shape.result_array_depth
       if expected_result_type && result_position && depth > 0 && !solved.has_key?(result_position)
         leaf = invariant_leaf(expected_result_type, depth)
-        return ProjectHirFormalNotApplicable.new(@site, @candidate_ref, ProjectHirFormalNotApplicableReason::ResultTypeMismatch) unless leaf
+        unless leaf
+          return ProjectHirFormalNotApplicable.new(
+            @site, @candidate_ref, ProjectHirFormalNotApplicableReason::ResultTypeMismatch,
+            result_conflict: ProjectHirResultConflict.new(nil, expected_result_type, nil, depth)
+          )
+        end
         solved[result_position] = leaf
       end
 
@@ -69,17 +79,31 @@ module AdamasV2
         next unless fallback = literal.fallback
         leaf = invariant_leaf(fallback, restriction.array_depth)
         unless leaf
-          return ProjectHirFormalNotApplicable.new(
-            @site, @candidate_ref, ProjectHirFormalNotApplicableReason::InvariantConstructorMismatch, literal.source
-          )
+          shape_mismatches[restriction.formal_position] ||= literal.source
+          next
         end
         solved[restriction.formal_position] = leaf
+      end
+
+      # A contradictory sibling is decisive even if an earlier [] is open.
+      @literals.each do |index, literal|
+        next unless failure = literal.conflict
+        restriction = restrictions[index]
+        next if solved.has_key?(restriction.formal_position)
+        return ProjectHirFormalNotApplicable.new(
+          @site, @candidate_ref, failure.reason, failure.literal, literal_target: failure.target
+        )
       end
 
       evidence = [] of ProjectHirLiteralEvidence
       @literals.each do |index, literal|
         restriction = restrictions[index]
         unless solution = solved[restriction.formal_position]?
+          if source = shape_mismatches[restriction.formal_position]?
+            return ProjectHirFormalNotApplicable.new(
+              @site, @candidate_ref, ProjectHirFormalNotApplicableReason::InvariantConstructorMismatch, source
+            )
+          end
           return ProjectHirFormalNotApplicable.new(
             @site, @candidate_ref, ProjectHirFormalNotApplicableReason::LiteralAnnotationRequired, literal.annotation_site
           )
@@ -106,7 +130,7 @@ module AdamasV2
           witness = @bindings[result_position]?.try { |binding| argument_evidence(binding.argument_index) }
           return ProjectHirFormalNotApplicable.new(
             @site, @candidate_ref, ProjectHirFormalNotApplicableReason::ResultTypeMismatch,
-            result_conflict: ProjectHirResultConflict.new(result, expected_result_type, witness)
+            result_conflict: ProjectHirResultConflict.new(result, expected_result_type, witness, depth)
           )
         end
       end

@@ -50,6 +50,69 @@ private def contextual_spelling(fixture, handle)
 end
 
 describe "G4b candidate-local checks" do
+  it "checks heterogeneous array children after an independent invariant witness in either order" do
+    fixture = contextual_fixture(<<-ADAMAS, "same(a : Array(type T), b : Array(T)) -> Array(T)")
+      same([1_i32, 1_u8], [1_u8])
+      same([1_u8, 1_i32], [1_i32])
+      same([1, [2]], [[2]])
+      same([[2], 1], [[2]])
+      same([[2]], [1, [2]])
+      same([[2]], [[2], 1])
+    ADAMAS
+
+    expected = [
+      {"1_i32", "UInt8"},
+      {"1_u8", "Int32"},
+      {"1", "Array(Int32)"},
+      {"1", "Array(Int32)"},
+      {"1", "Array(Int32)"},
+      {"1", "Array(Int32)"},
+    ]
+    fixture.sites.each_with_index do |site, i|
+      failure = contextual_match(fixture, site).as(AdamasV2::ProjectHirFormalNotApplicable)
+      failure.reason.literal_type_mismatch?.should be_true
+      contextual_spelling(fixture, failure.conflicting_argument.not_nil!).should eq(expected[i][0])
+      failure.literal_target.not_nil!.to_s.should eq(expected[i][1])
+    end
+  end
+
+  it "reports depth mismatches as literal type mismatches after the valid witness settles" do
+    fixture = contextual_fixture(
+      "f(1, [2])\nf([2], 1)",
+      "f(a : Array(type T), b : Array(T)) -> Array(T)"
+    )
+    fixture.sites.each do |site|
+      failure = contextual_match(fixture, site).as(AdamasV2::ProjectHirFormalNotApplicable)
+      failure.reason.literal_type_mismatch?.should be_true
+      contextual_spelling(fixture, failure.conflicting_argument.not_nil!).should eq("1")
+      failure.literal_target.not_nil!.to_s.should eq("Array(Int32)")
+    end
+  end
+
+  it "retains explicit array anchors and checks heterogeneous literals without binding from a child" do
+    fixture = contextual_fixture("same([1_i32, true], [])")
+    failure = contextual_match(fixture, fixture.sites.first).as(AdamasV2::ProjectHirFormalNotApplicable)
+    failure.reason.literal_type_mismatch?.should be_true
+    contextual_spelling(fixture, failure.conflicting_argument.not_nil!).should eq("true")
+
+    annotated = contextual_fixture(
+      "same([1_i32] of UInt8, [1_u8])",
+      "same(a : Array(type T), b : Array(T)) -> Array(T)"
+    )
+    annotation_failure = contextual_match(annotated, annotated.sites.first).as(AdamasV2::ProjectHirFormalNotApplicable)
+    annotation_failure.reason.literal_type_mismatch?.should be_true
+    contextual_spelling(annotated, annotation_failure.conflicting_argument.not_nil!).should eq("1_i32")
+    annotation_failure.literal_target.not_nil!.to_s.should eq("UInt8")
+  end
+
+  it "keeps contextual defaults for a mixed explicit array and nested empty array" do
+    fixture = contextual_fixture("same([1, 1_u8], [1_u8])\nsame([[], [1]], [[1]])")
+    fixture.sites.each_with_index do |site, i|
+      result = contextual_match(fixture, site).as(AdamasV2::ProjectHirFormalApplicable)
+      result.result_type.to_s.should eq(i.zero? ? "Array(UInt8)" : "Array(Array(Int32))")
+    end
+  end
+
   it "checks integer ranges and uses the same source operand under reversal" do
     {"255", "0", "0xff", "256", "300", "-1"}.each_with_index do |number, i|
       fixture = contextual_fixture("same(#{number}, 1_u8)\nsame(1_u8, #{number})")
@@ -344,6 +407,29 @@ describe "G4b order independence" do
           result.should be_a(AdamasV2::ProjectHirFormalNotApplicable), "#{left}, #{right}"
         end
       end
+    end
+  end
+end
+
+describe "G4b unresolved literal diagnostics" do
+  it "distinguishes a missing invariant result wrapper from an unsolved element" do
+    fixture = contextual_fixture("box(1)", "box(a : type T) -> Array(T)")
+    expected = AdamasV2::ProjectHirPrimitiveTypeKey.new(:int32)
+    refused = contextual_match(fixture, fixture.sites.first, expected).as(AdamasV2::ProjectHirFormalNotApplicable)
+    refused.reason.result_type_mismatch?.should be_true
+    conflict = refused.result_conflict.not_nil!
+    conflict.expected.should eq(expected)
+    conflict.actual.should be_nil
+    conflict.witness.should be_nil
+    conflict.required_array_depth.should eq(1)
+  end
+
+  it "never mistakes a heterogeneous nested array for an empty literal needing context" do
+    fixture = contextual_fixture("same([1, [2]], [])\nsame([], [[2], 1])\nsame([[]], [[1_i32, true]])")
+    fixture.sites.each do |site|
+      failure = contextual_match(fixture, site).as(AdamasV2::ProjectHirFormalNotApplicable)
+      failure.reason.literal_type_mismatch?.should be_true
+      failure.literal_target.should_not be_nil
     end
   end
 end

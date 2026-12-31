@@ -13,6 +13,7 @@ module AdamasV2
     getter source : ProjectHirNodeHandle
     getter known : ProjectHirTypeKey?
     getter fallback : ProjectHirTypeKey?
+    getter conflict : Failure?
 
     private def initialize(
       @source : ProjectHirNodeHandle,
@@ -20,6 +21,7 @@ module AdamasV2
       @fallback : ProjectHirTypeKey? = nil,
       @integer : Int64 | UInt64 | Nil = nil,
       @elements : Array(Term)? = nil,
+      @conflict : Failure? = nil,
     )
     end
 
@@ -71,17 +73,30 @@ module AdamasV2
         end
         elements = [] of Term
         independent = annotated_type
+        conflict = nil
         fallback = nil
         refs.each do |ref|
           element = capture(sources.handle(unit, tree, ref), sources, types, depth + 1)
           return nil unless element
           elements << element
-          independent ||= element.known
-          fallback ||= element.fallback
+          conflict ||= element.conflict
+          if !annotated_type && (type = element.known)
+            if independent && independent != type
+              conflict ||= Failure.new(Reason::LiteralTypeMismatch, element.source, independent)
+            end
+            independent ||= type
+          end
+          if type = element.fallback
+            if fallback && fallback != type
+              conflict ||= Failure.new(Reason::LiteralTypeMismatch, element.source, fallback)
+            end
+            fallback ||= type
+          end
         end
-        known_array = independent.try { |key| array_of(key) }
-        default_array = fallback.try { |key| array_of(key) } unless known_array
-        new(source, known_array, default_array, elements: elements)
+        # An inconsistent subtree supplies a diagnostic, never a new binding.
+        known_array = independent.try { |key| array_of(key) } if annotated_type || !conflict
+        default_array = fallback.try { |key| array_of(key) } unless independent || conflict
+        new(source, known_array, default_array, elements: elements, conflict: conflict)
       end
     end
 
