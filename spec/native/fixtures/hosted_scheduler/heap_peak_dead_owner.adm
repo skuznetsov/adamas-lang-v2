@@ -1,0 +1,24 @@
+async def hold(size : Int32) : Int32
+  match ByteBuffer.new(size)
+  when ok(bytes)
+    capacity = bytes.capacity
+    bytes.release
+    capacity
+  when AllocationError::OutOfMemory(requested) then 0 - requested
+  else -2
+  end
+end
+
+fun heap_peak() : Int32
+  scope do
+    match ByteBuffer.new(37)
+    when ok(bytes)
+      n = bytes.capacity
+      yield_now()
+      child = hold(19)
+      n + await child
+    else
+      -1
+    end
+  end
+end

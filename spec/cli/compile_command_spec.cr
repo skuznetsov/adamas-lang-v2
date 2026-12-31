@@ -545,6 +545,52 @@ describe AdamasV2::CompileCommand do
     result["comparison"].raw.should be_nil
   end
 
+  it "bounds heap trials, checks their captured bytes and rejects unrelated dispatcher changes" do
+    header = "def answer() : Int32\n"
+    pause = "  yield_now()\n"
+    source = header + pause * 7 + "  42\nend\n"
+    edits = Array.new(7) do |i|
+      offset = (header.bytesize + i * pause.bytesize + 2).to_i64
+      site = AdamasV2::SchedulerLocation.new("/virtual/product-cli/heap/main.cr", i + 2, 3, offset, offset + 11)
+      AdamasV2::SchedulerHeapEdit.new(:ReleaseAtYield, site, "bytes", pc: i)
+    end
+    paths = [] of String
+    command = AdamasV2::CompileCommand.new(compile: ->(options : AdamasV2::CompileCommandOptions) {
+      steps = Array.new(7) { |i| "t->pc = #{i + 1}; " }
+      run = 64
+      text = source
+      trial = options.source != "main.adm"
+      if trial
+        path = File.join(options.project_root, options.source)
+        i = paths.size
+        paths << path
+        text = File.read(path)
+        text.should eq(header + pause * i + "  bytes.release\n" + pause * (6 - i) + "  42\nend\n")
+        steps[i] += "ad_buffer_release(r, t);"
+        case i
+        when 0 then text += "\n"            # changed capture
+        when 1 then run += 8                # changed layout
+        when 2 then steps[6] = "t->pc = 0;" # same count, changed successor
+        end
+      end
+      evidence = AdamasV2::SchedulerHeapEvidence.new(edits, steps, false)
+      heap = AdamasV2::SchedulerHeapExplanation.new(trial ? 37_i64 : 56_i64, "test", 0, [] of AdamasV2::SchedulerHeapSite, evidence)
+      report = AdamasV2::SchedulerExplanation.new("answer", [] of AdamasV2::SchedulerAwaitExplanation,
+        AdamasV2::SchedulerMemoryLayout.new(run, 32, 1, 2, 0), 0, nil, 1, false, false, [] of String, heap)
+      AdamasV2::ProductCompileResult.new(product_cli_test_snapshot("heap", text), AdamasV2::NativeCompileResult.new(nil, nil, explanation: report))
+    })
+    buffer = IO::Memory.new
+    command.run(%w(explain --suggest main.adm --json --toolchain-manifest manifest), buffer, IO::Memory.new).should eq(0)
+    advice = JSON.parse(buffer.to_s)["heap_advice"]
+    paths.size.should eq(6)
+    paths.none? { |path| File.exists?(path) }.should be_true
+    advice["status"].as_s.should eq("partial")
+    advice["trials"].as_i.should eq(advice["trial_limit"].as_i)
+    advice["blocked"].as_a.size.should eq(2)
+    advice["review_required"].as_a.size.should eq(1)
+    advice["suggestions"].as_a.size.should eq(3)
+  end
+
   it "never reports a measured native comparison for an unavailable or unproved variant" do
     %w(primary secondary drift unchecked mismatch).each do |failure|
       calls = [] of Bool

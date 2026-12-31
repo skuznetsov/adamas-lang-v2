@@ -88,7 +88,8 @@ module AdamasV2
            adamas explain --baseline REF.json FILE [same options]
            adamas explain --diff --baseline REF.json FILE [same options]
            adamas explain --check --baseline REF.json FILE [RULE...] [same options]
-    --suggest explains retained awaits. With --scheduler-replay it also measures the native layout.
+    --suggest explains retained awaits and checks ways to lower the live ByteBuffer peak.
+    With --scheduler-replay it also measures the native layout.
     --baseline creates a new file. With --diff or --check it reads the saved reference instead.
     Use the same project-relative entry, target, mode and scheduler variant. REF.json is relative to the working directory.
     Rules: --max-run-bytes N, --max-heap-bytes N, --max-total-bytes N,
@@ -175,7 +176,9 @@ module AdamasV2
             end
             diff = ExplainDiff.new(ExplainSites.capture(first), candidate)
           elsif suggest
-            ExplainSuggest.new(first).write(stdout, human)
+            advice = ExplainSuggest.new(first)
+            advice.check_heap(options, @compile)
+            advice.write(stdout, human)
             return 0
           elsif baseline
             ExplainBaseline.save(baseline.path, first, stdout, human)

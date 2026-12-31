@@ -507,9 +507,14 @@ module AdamasV2
         reject(owner, "scheduled functions must produce #{@frame.result_type}") if @frame.typed_result?
         finish("0")
       end
+      window = nil.as(HeapWindow?)
       nodes.each_with_index do |node, i|
         first = @cases.size
-        statement(node, tail && i == nodes.size - 1)
+        heap = @frame.heap
+        name = heap && !@frame.borrowed? && owning_block? ? @frame.owned.not_nil!.name : nil
+        from = heap.try(&.events.size) || 0
+        statement(node, tail && i == nodes.size - 1, window)
+        window = name ? heap_window(window, node, name, first, from) : nil
         # Nested statements claim their own steps first. A loop owns its
         # test and back edge, while its body keeps the inner locations.
         if offsets = @profile_offsets
@@ -517,6 +522,7 @@ module AdamasV2
         end
       end
       if owning_block?
+        window.try(&.finish(@heap_analysis.not_nil!))
         # Terminal paths release through task cleanup.
         emit("ad_buffer_release(r, t);") unless tail
         @frame.owned = nil
@@ -557,7 +563,7 @@ module AdamasV2
 
     # A listener, like a while loop, owns only its innermost break/next
     # targets and unwinds only scopes entered inside that loop.
-    private def local_loop(start : Int32, &) : Int32
+    private def local_loop(start : Int32, node : SyntaxNode? = nil, &) : Int32
       previous_scopes = @frame.loop_scopes
       @frame.loop_scopes = @frame.scopes.size
       previous_head, previous_breaks = @frame.loop_head, @frame.breaks
@@ -565,14 +571,14 @@ module AdamasV2
       yield
       done = @cases.size
       @storage.body.loop_from(start)
-      @frame.heap.try(&.events.push(HeapLoop.new(start)))
+      @frame.heap.try(&.events.push(HeapLoop.new(start, node.try { |loop_node| heap_loop_edit(loop_node) })))
       @frame.breaks.each { |pc| jump(pc, done) }
       @frame.loop_head, @frame.breaks = previous_head, previous_breaks
       @frame.loop_scopes = previous_scopes
       done
     end
 
-    private def statement(node : SyntaxNode, tail : Bool) : Nil
+    private def statement(node : SyntaxNode, tail : Bool, window : HeapWindow?) : Nil
       parts = children(node)
       # Scratch values survive suspension through their consuming step.
       # Only bindings that remain in scope need slots in the next statement.
@@ -580,6 +586,8 @@ module AdamasV2
       if owned_operation?(node, "release")
         reject(node, "release requires a following result") if tail
         consume_owned(parts.first)
+        # Only a resolved owner operation can supply the later release.
+        window.try(&.finish(@heap_analysis.not_nil!, @facts.not_nil!.location(node), @cases.size))
         @frame.heap.try { |heap| heap.owner = nil }
         emit("ad_buffer_release(r, t);")
         return
@@ -629,7 +637,7 @@ module AdamasV2
         @frame.depth -= 1
         @frame.slots = base
         branch = reserve
-        done = local_loop(start) do
+        done = local_loop(start, node) do
           scoped(parts[1])
           jump(reserve, start)
         end

@@ -20,6 +20,78 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Reducing the live buffer peak
+
+**Step 86 · 2026-12-30.** At `b6d427ef`, `--suggest` explained
+retained awaits and static storage. The [example](../spec/native/fixtures/hosted_scheduler/heap_peak_dead_owner.adm)
+has a 56-byte live payload bound. Earlier release can help only if
+the buffer is no longer needed, the release is legal and no other
+peak dominates. Keep the existing await rows and the ordinary v1
+report intact.
+
+```sh
+project=spec/native/fixtures/hosted_scheduler
+./adamas explain --suggest heap_peak_dead_owner.adm --project-root "$project" --mode release --json
+```
+
+The [lowering](../src/adamas_v2/native/scheduler/heap_advice.cr)
+records an opportunity in the owning statement list before a child
+launch. Later uses, nested references and loans invalidate it. A move
+ends the old binding. A subsequent opportunity must name the new owner.
+Only a resolved buffer operation counts as an explicit release. A worker
+named `release` can take ownership through `release(bytes.move)`.
+The [CLI](../src/adamas_v2/cli/explain_heap_advice.cr) applies AST byte
+spans to the captured standalone file. Each trial starts with the same
+original bytes and passes normal compilation for the selected target
+and mode. Discard a failed trial, changed capture, changed entry,
+transfer count or layout, missing bound or non-improving whole-run
+estimate. No user code runs and the source stays untouched.
+
+- **Checked release.** Replace a standalone `yield_now()` with the
+  dead owner's `release`. If there was an explicit release later,
+  replace it with a yield in the same trial. Require the same number
+  of dispatcher cases, the same successor at each exchange and
+  identical code at every other PC. Allocating programs use the
+  [unfused dispatcher](../src/adamas_v2/native/scheduler/backend.cr).
+  This preserves FIFO turns, cancellation points and failure observation
+  for the same inputs, I/O readiness, timer events and allocation outcomes.
+  Earlier release can turn an allocation failure into success. The check
+  gives no guarantee about elapsed time, allocator behavior or RSS.
+- **Review required.** Inserting or moving a release can change turns.
+  Even replacing a yield in a non-tail block can remove the automatic
+  release at block exit. A scope around a loop body can lower the
+  repeated-launch bound by draining each iteration. It can also serialize
+  work, recycle slots sooner or change admission, cancellation and failure
+  timing. Suppress this trial for channel dependencies, early exits,
+  cancellation, descriptor I/O, timers or observable task failures and
+  group operations. A child waiting for a send after the loop would
+  otherwise block the enclosing drain.
+- **Reading the result.** `heap_advice.suggestions` and
+  `heap_advice.review_required` are separate. Each row reports original
+  locations, payload bounds, their difference in `estimated_savings_bytes`,
+  unchanged `run_bytes` and both total bounds. The estimates are
+  reductions in [upper bounds](#live-byte-buffer-budgets). Alternatives
+  can overlap. Never add them. A second 56-byte peak masks the example's
+  reduction completely. An unknown capacity gives `status: unknown`
+  and no estimate. Check at most six trials, prioritizing existing
+  yields. `partial` marks truncated search. `blocked` records hazards or
+  incomparable trials. Empty advice does not establish optimality.
+  Zero payload alone cannot establish `no alloc`.
+
+The [CLI tests](../spec/cli/explain_suggest_spec.cr) apply the edit
+and compare the report with an ordinary build. The [native client](../spec/native/adamas_scheduler_heap_peak_spec.cr)
+must observe 56 → 37 requested bytes, identical result 56 and no leaks
+in debug and release on Darwin ARM64. When the second allocation fails,
+both runs must report 18 from the child's `OutOfMemory(19)` branch and
+release the parent's 37 bytes. Recheck after changes to ownership,
+runtime cleanup, dispatcher generation or heap analysis. Suspend checked
+advice if a turn changes outside the permitted exchange.
+
+```sh
+crystal spec spec/cli/compile_command_spec.cr spec/cli/explain_suggest_spec.cr \
+  spec/native/adamas_scheduler_heap_analysis_spec.cr spec/native/adamas_scheduler_heap_peak_spec.cr
+```
+
 ## Live byte buffer budgets
 
 **Step 85 · 2026-12-30.** At `a463d690`, explaining `owned_transfer`
@@ -1607,6 +1679,8 @@ project=spec/native/fixtures/hosted_scheduler/module_record_await
 ./adamas explain --suggest main.adm --project-root "$project" --mode release
 ./adamas explain --suggest main.adm --project-root "$project" --mode release --scheduler-replay --json
 ```
+
+For owned buffers see [peak memory suggestions](#reducing-the-live-buffer-peak).
 
 **Advice and evidence.** Pass one live source and the usual build
 options. The [CLI](../src/adamas_v2/cli/explain_suggest.cr) compiles

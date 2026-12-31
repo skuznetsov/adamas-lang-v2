@@ -19,6 +19,8 @@ static _Atomic uint64_t live_bytes;
 static _Atomic uint64_t peak_bytes;
 static _Atomic uint64_t allocations;
 static _Atomic uint64_t releases;
+static _Atomic uint64_t requests;
+static _Atomic uint64_t fail_on_request;
 
 static void lock_entries(void)
 {
@@ -41,6 +43,8 @@ void heap_peak_begin(void)
     atomic_store_explicit(&peak_bytes, 0, memory_order_relaxed);
     atomic_store_explicit(&allocations, 0, memory_order_relaxed);
     atomic_store_explicit(&releases, 0, memory_order_relaxed);
+    atomic_store_explicit(&requests, 0, memory_order_relaxed);
+    atomic_store_explicit(&fail_on_request, 0, memory_order_relaxed);
     atomic_store_explicit(&measuring, 1, memory_order_release);
     unlock_entries();
 }
@@ -70,6 +74,16 @@ uint64_t heap_peak_releases(void)
     return atomic_load_explicit(&releases, memory_order_relaxed);
 }
 
+uint64_t heap_peak_requests(void)
+{
+    return atomic_load_explicit(&requests, memory_order_relaxed);
+}
+
+void heap_peak_fail_on_request(uint64_t request)
+{
+    atomic_store_explicit(&fail_on_request, request, memory_order_relaxed);
+}
+
 int heap_peak_overflowed(void)
 {
     return atomic_load_explicit(&overflowed, memory_order_relaxed);
@@ -77,6 +91,12 @@ int heap_peak_overflowed(void)
 
 static void *heap_peak_malloc(size_t requested)
 {
+    if (atomic_load_explicit(&measuring, memory_order_acquire)) {
+        uint64_t request = atomic_fetch_add_explicit(&requests, 1, memory_order_relaxed) + 1;
+        if (request == atomic_load_explicit(&fail_on_request, memory_order_relaxed))
+            return NULL;
+    }
+
     void *pointer = malloc(requested);
     if (!pointer || !atomic_load_explicit(&measuring, memory_order_acquire))
         return pointer;

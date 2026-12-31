@@ -54,6 +54,120 @@ private def assert_measured_comparison(payload : JSON::Any) : Nil
   )
 end
 
+private def assert_heap_advice(scratch : String, fixtures : String, invoke : Proc(String, Array(String), Int32, Tuple(String, String))) : Nil
+  original = File.read(File.join(fixtures, "heap_peak_dead_owner.adm"))
+  source = File.join(scratch, "main.adm")
+  trial = ->(text : String) do
+    File.write(source, text)
+    output, err = invoke.call(scratch, %w(--suggest main.adm --mode release --json), 0)
+    err.should be_empty
+    File.read(source).should eq(text)
+    result = JSON.parse(output)
+    assert_suggestion_rows(result)
+    result
+  end
+
+  result = trial.call(original)
+  plain, _ = invoke.call(scratch, %w(main.adm --mode release --json), 0)
+  result["report"].should eq(JSON.parse(plain))
+  memory = result["report"]["memory"]
+  advice = result["heap_advice"]
+  advice["status"].as_s.should eq("analyzed")
+  advice["assumptions"].as_s.should contain("allocation outcomes")
+  advice["suggestions"].as_a.size.should eq(1)
+  advice["review_required"].as_a.should be_empty
+  release = advice["suggestions"][0]
+  release["location"].as_s.should eq("main.adm:17:7")
+  release["code"].as_s.should eq("ReleaseAtYield")
+  release["semantics"].as_s.should eq("checked")
+  release["recommendation"].as_s.should contain("bytes.release")
+  release["before_bytes"].as_i.should eq(56)
+  release["after_bytes"].as_i.should eq(37)
+  release["estimated_savings_bytes"].as_i.should eq(19)
+  release["run_bytes"].should eq(memory["run_bytes"])
+  release["before_total_bytes"].should eq(memory["total_peak_bytes"])
+  release["after_total_bytes"].as_i.should eq(memory["run_bytes"].as_i + 37)
+  human, _ = invoke.call(scratch, %w(--suggest main.adm), 0)
+  human.should contain("Checked  main.adm:17:7  56 -> 37 bytes")
+  human.should contain("allocation failure")
+  human.should contain("unchanged ad_run")
+  File.read(source).should eq(original)
+
+  applied = trial.call(original.sub("yield_now()", "bytes.release"))
+  applied["report"]["memory"]["total_peak_bytes"].should eq(release["after_total_bytes"])
+  applied["heap_advice"]["suggestions"].as_a.should be_empty
+
+  # A move changes the binding. Only exchange explicit release/yield turns
+  # at the AST spans, even when an earlier comment looks like the call.
+  renamed = original.sub("yield_now()", "# yield_now()\n      next_owner = bytes.move\n      yield_now()")
+    .sub("n + await child", "next_owner.release\n      n + await child")
+  swap = trial.call(renamed)["heap_advice"]["suggestions"][0]
+  swap["location"].as_s.should eq("main.adm:19:7")
+  swap["later_release"].as_s.should eq("main.adm:21:7")
+  swap["recommendation"].as_s.should contain("next_owner.release")
+
+  # A new turn and a lost implicit non-tail cleanup turn both require review.
+  insert = original.sub("      yield_now()\n", "")
+  non_tail = original.sub("    end\n  end\nend", "    end\n    0\n  end\nend")
+  {insert => "ReleaseBeforeLaunch", non_tail => "ReleaseAtYield"}.each do |text, code|
+    review = trial.call(text)["heap_advice"]
+    review["suggestions"].as_a.should be_empty
+    review["review_required"][0]["code"].as_s.should eq(code)
+    review["review_required"][0]["reason"].as_s.should contain("FIFO")
+  end
+
+  used = original.sub("n + await child", "if n > 0\n        bytes.capacity + await child\n      else\n        0\n      end")
+  borrowed = original.sub("yield_now()", "view = bytes.slice\n      yield_now()")
+  masked = original.sub("match ByteBuffer.new(37)", "old = await hold(56)\n    match ByteBuffer.new(37)")
+  dynamic = original.sub("heap_peak()", "heap_peak(nbytes : Int32)").sub("hold(19)", "hold(nbytes)")
+  # A call named release can transfer the buffer to another task.
+  transfer = "async def release(input : ByteBuffer) : Int32\n  input.capacity\nend\n\n" +
+             original.sub("n + await child", "release(bytes.move)\n      n + await child")
+  {used, borrowed, masked, dynamic, transfer}.each do |text|
+    none = trial.call(text)["heap_advice"]
+    none["suggestions"].as_a.should be_empty
+    none["review_required"].as_a.should be_empty
+    none["trials"].as_i.should eq(text == masked ? 1 : 0)
+    if text == dynamic
+      none["before_bytes"].raw.should be_nil
+      none["status"].as_s.should eq("unknown")
+    end
+  end
+
+  loop_source = original.split("fun heap_peak").first + <<-ADM
+    fun budget(limit : Int32) : Int32
+      scope do
+        i = 0
+        while i < limit
+          child = hold(33)
+          i += 1
+        end
+        i
+      end
+    end
+    ADM
+  repeated = trial.call(loop_source)["heap_advice"]
+  repeated["suggestions"].as_a.should be_empty
+  drain = repeated["review_required"][0]
+  drain["code"].as_s.should eq("DrainLoop")
+  drain["before_bytes"].as_i.should eq(64 * 33)
+  drain["after_bytes"].as_i.should eq(33)
+  drain["reason"].as_s.should contain("slot limits")
+
+  # Waiting for the child before the next iteration can deadlock.
+  channels = loop_source.sub("i < limit", "i < 1").sub("i = 0", "gate = Channel(Int32).new\n    i = 0")
+    .sub("child = hold(33)", "child = spawn do\n        gate.receive\n        match ByteBuffer.new(33)\n        when ok(b) then b.capacity\n        else -1\n        end\n      end")
+    .sub("    i\n  end", "    gate.send(1)\n    i\n  end")
+  cancelled = loop_source.sub("i += 1", "i += 1\n      scope.cancel").sub("    i\n  end\nend", "    i\n  end\n  0\nend")
+  {channels, cancelled, loop_source.sub("i += 1", "i += 1\n      break")}.each do |text|
+    hazard = trial.call(text)["heap_advice"]
+    hazard["blocked"].as_a.size.should eq(1)
+    hazard["trials"].as_i.should eq(0)
+    hazard["review_required"].as_a.should be_empty
+    hazard["suggestions"].as_a.should be_empty
+  end
+end
+
 describe "adamas explain --suggest" do
   it "suggests per retained await, reports measured whole-program savings, and refuses partial output" do
     src, _ = ExplainSuggestBridge.pinned_roots
@@ -82,6 +196,8 @@ describe "adamas explain --suggest" do
         Dir.children(temp).should be_empty
         {out_io.to_s, err_io.to_s}
       end
+
+      assert_heap_advice(scratch, fixtures, invoke)
 
       # The embedded v1 report matches ordinary explain output, including
       # when standard build options apply.
@@ -183,6 +299,9 @@ describe "adamas explain --suggest" do
       assert_suggestion_rows(serial)
       serial["report"]["awaits"].as_a.first["decision"].as_s.should eq("serial")
       serial["suggestions"].as_a.should be_empty
+      serial["heap_advice"]["trials"].as_i.should eq(0)
+      serial["heap_advice"]["before_bytes"].as_i.should eq(0)
+      serial["heap_advice"]["suggestions"].as_a.should be_empty
 
       File.write(source, checked.sub("await reply()", "await (reply())"))
       indirect_json, err = invoke.call(scratch, %w(--suggest main.adm --json), 0)
@@ -266,7 +385,7 @@ describe "adamas explain --suggest" do
       err.should be_empty
       refused = JSON.parse(refused_json)
       refused["status"].as_s.should eq("refused")
-      %w(report suggestions memory comparison).each { |key| refused[key]?.should be_nil }
+      %w(report suggestions memory comparison heap_advice).each { |key| refused[key]?.should be_nil }
 
       [
         %w(--suggest --diff main.adm other.adm --json),
@@ -277,7 +396,7 @@ describe "adamas explain --suggest" do
         err.should be_empty
         usage = JSON.parse(usage_json)
         usage["status"].as_s.should eq("usage_error")
-        %w(report suggestions memory comparison).each { |key| usage[key]?.should be_nil }
+        %w(report suggestions memory comparison heap_advice).each { |key| usage[key]?.should be_nil }
       end
 
       Dir.children(scratch).sort.should eq((initial + %w(main.adm scalar.adm)).sort)

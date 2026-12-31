@@ -1,3 +1,5 @@
+require "./explain_heap_advice"
+
 module AdamasV2
   # Advice describes a checked decision. Only a second compilation can
   # measure a change to the static layout, and only for the whole variant.
@@ -5,6 +7,7 @@ module AdamasV2
     @native_rows = {} of SchedulerLocation => Array(Int32)
 
     def initialize(@current : ExplainOutput, @native : ExplainOutput? = nil, @unavailable : String? = nil)
+      @heap = ExplainHeapAdvice.new(@current)
       if other = @native
         if @current.variant != "replay" || other.variant != "native"
           @unavailable = "VariantMismatch"
@@ -17,6 +20,10 @@ module AdamasV2
         end
         @native = nil if @unavailable
       end
+    end
+
+    def check_heap(options : CompileCommandOptions, compile : Proc(CompileCommandOptions, ProductCompileResult)) : Nil
+      @heap.analyze(options, compile)
     end
 
     private def recommendation(code : Symbol) : String
@@ -110,7 +117,7 @@ module AdamasV2
         memory = {fixed_task_array_savings_bytes: 0, frame_copy_bytes_per_launch: copy_bytes,
                   assumption: "unchanged task layout and capacity", run_bytes_saved: nil}
         {schema_version: 1, status: "suggested", report: @current.payload,
-         suggestions: rows, memory: memory, comparison: comparison}.to_json(io)
+         suggestions: rows, memory: memory, comparison: comparison, heap_advice: @heap.payload}.to_json(io)
         io << '\n'
         return
       end
@@ -136,6 +143,7 @@ module AdamasV2
           end
         end
       end
+      @heap.write(io)
       io.puts "\nad_run  #{report.memory.run_bytes} bytes. Savings for uncompiled edits are unknown."
       io.puts "  Fixed task array  0 bytes saved at unchanged capacity and layout."
       if rows.any? { |row| row[:avoidable_copy_bytes_per_launch] }

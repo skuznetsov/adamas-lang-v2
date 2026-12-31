@@ -194,6 +194,26 @@ array. A successful direct launch in replay copies 92 bytes of locals.
 That copy cost is separate from the space reserved for the run.
 See [suggestion codes and measurement limits](docs/FRONTIER_SDD.md#suggestions-for-retained-awaits).
 
+### Reduce the peak of live buffers
+
+```sh
+project=spec/native/fixtures/hosted_scheduler
+./adamas explain --suggest heap_peak_dead_owner.adm --project-root "$project" --mode release
+```
+
+In this example the parent has already saved the value it needs from
+a 37-byte buffer. Replacing its `yield_now()` with `bytes.release` keeps
+the same scheduler turn and frees the buffer before a child requests
+19 bytes. The live payload bound falls from 56 to 37 bytes. The compiler
+rechecks a private copy and leaves the source unchanged.
+
+With `--json`, see `heap_advice.suggestions` for checked exchanges and
+`heap_advice.review_required` for edits that can change scheduling.
+The check assumes the same inputs, external events and allocation
+outcomes. Freeing memory sooner could make a failing allocation succeed.
+Each estimate compares one alternative with the original. Apply one,
+then rerun `--suggest` and [check the new budget](docs/FRONTIER_SDD.md#reducing-the-live-buffer-peak).
+
 ### Experimental hybrid ownership
 
 On the pinned arm64 macOS target, set `native_instance_runtime.profile_id`

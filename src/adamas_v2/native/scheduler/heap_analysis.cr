@@ -1,7 +1,10 @@
+require "./heap_advice"
+
 module AdamasV2
   record SchedulerHeapSite, location : SchedulerLocation, operation : String, capacity_bytes : Int64?
 
-  record SchedulerHeapExplanation, peak_bytes : Int64?, reason : String, transfers : Int32, sites : Array(SchedulerHeapSite) do
+  record SchedulerHeapExplanation, peak_bytes : Int64?, reason : String, transfers : Int32, sites : Array(SchedulerHeapSite),
+    evidence : SchedulerHeapEvidence? = nil do
     def self.empty : self
       new(0_i64, "no reachable ByteBuffer allocation", 0, [] of SchedulerHeapSite)
     end
@@ -33,7 +36,7 @@ module AdamasV2
 
     private record HeapJoin, pc : Int32
     private record HeapDrain, start : Int32
-    private record HeapLoop, start : Int32
+    private record HeapLoop, start : Int32, edit : SchedulerHeapEdit?
 
     private class HeapBody
       getter events = [] of HeapAllocation | HeapLaunch | HeapJoin | HeapDrain | HeapLoop
@@ -50,14 +53,22 @@ module AdamasV2
       HeapCapacity.new(node.integer_literal.try(&.int32_value))
     end
 
+    # A future helper or inline expansion must join the event graph before
+    # it can allocate or launch. A missing body cannot prove a zero charge.
+    private def heap_body : HeapBody?
+      return unless @heap_analysis
+      @frame.heap || raise NativeBackendAbort.new(NativeDiagnosticCode::BackendFailure,
+        "missing task body for heap analysis", span)
+    end
+
     private def heap_allocation(node : SyntaxNode, size : SyntaxNode, operation : String) : Nil
-      return unless heap = @frame.heap
+      return unless heap = heap_body
       heap.pending = heap_capacity(size)
       heap.events << HeapAllocation.new(@facts.not_nil!.location(node), operation, heap.pending)
     end
 
     private def heap_launch(pc : Int32, target : NodeRef, call : SyntaxNode? = nil, move = false) : HeapLaunch?
-      return unless heap = @frame.heap
+      return unless heap = heap_body
       args = call.try { |node| children(node).map { |arg| heap_capacity(arg) } }
       launch = HeapLaunch.new(pc, target, args, heap.owner, move, @frame.depth, @frame.scopes.size)
       heap.events << launch
@@ -78,6 +89,7 @@ module AdamasV2
     # alter the dispatcher, the frame layout or the no-alloc proof.
     private class HeapAnalysis
       getter root = HeapBody.new
+      getter edits = Set(SchedulerHeapEdit).new
       getter writes = Hash(Tuple(NodeRef?, String), Int32).new(0)
       @bodies = {} of NodeRef => HeapBody
       @sites = {} of SchedulerLocation => SchedulerHeapSite
@@ -85,6 +97,7 @@ module AdamasV2
       @largest = 0_i64
       @repeated = false
       @unknown = false
+      @drain_hazard = false
       # Bound analysis independently of the amount of work a program
       # can launch over time. A truncated traversal cannot prove a cap.
       MAX_EVENTS = 65_536
@@ -98,6 +111,15 @@ module AdamasV2
         while item = pending.pop?
           ref, worker = item
           node = tree.resolve(ref)
+          # A new inner drain can retarget cancellation or wait for a
+          # peer whose send/receive happens only after this iteration.
+          case node.kind
+          when .break?, .next?, .return?, .failure_return?, .try_propagation?
+            @drain_hazard = true
+          when .call?
+            @drain_hazard = true if node.name.in?("cancel", "send", "send_for", "receive", "receive_for",
+                                      "receive_or", "close", "select", "select_for")
+          end
           if node.kind.function_def? || node.kind.method_def?
             worker = ref unless ref == entry
           elsif node.kind.assign? || node.kind.op_assign?
@@ -112,7 +134,7 @@ module AdamasV2
         @bodies[ref] = HeapBody.new
       end
 
-      def explanation(slots : Int32) : SchedulerHeapExplanation
+      def explanation(slots : Int32, steps : Array(String), observable_waits : Bool) : SchedulerHeapExplanation
         @remaining = MAX_EVENTS
         result = evaluate(root, [] of Int64?, nil, 0)
         sites = @sites.values.sort_by { |site| {site.location.path, site.location.start_byte} }
@@ -128,7 +150,7 @@ module AdamasV2
         limit = slots.to_i64 * @largest
         peak = @repeated ? limit : Math.min(result.peak, limit)
         reason = @repeated ? "repeated launches bounded by task slots and largest capacity" : "upper bound on overlapping ByteBuffer capacities"
-        SchedulerHeapExplanation.new(peak, reason, @moves.size, sites)
+        SchedulerHeapExplanation.new(peak, reason, @moves.size, sites, SchedulerHeapEvidence.new(edits.to_a, steps, @drain_hazard || observable_waits))
       end
 
       private record Usage, peak : Int64, residual : Int64
@@ -180,7 +202,10 @@ module AdamasV2
             active.reject! { |pc, _| pc >= event.start }
             live = active.each_value.sum(0_i64, &.peak)
           when HeapLoop
-            @repeated = true if active.any? { |pc, usage| pc >= event.start && usage.peak > 0 }
+            if active.any? { |pc, usage| pc >= event.start && usage.peak > 0 }
+              @repeated = true
+              event.edit.try { |edit| edits << edit }
+            end
           end
         end
         Usage.new(peak, Math.min(peak, residual))

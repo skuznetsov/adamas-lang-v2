@@ -3,9 +3,11 @@ require "../support/hosted_cleanup"
 
 private module SchedulerHeapPeakSpec
   ROOT = File.join(__DIR__, "fixtures/hosted_scheduler")
+  alias Observation = NamedTuple(status: Int32, value: Int32, peak_bytes: Int64, allocations: UInt64,
+    releases: UInt64, live_bytes: UInt64, requests: UInt64)
 
-  def self.run(mode : String) : NamedTuple(peak_bytes: Int64, allocations: UInt64, releases: UInt64,
-    live_bytes: UInt64, explained_peak: Int64?)
+  def self.run(mode : String, fixture : String = "heap_peak.adm", release_dead_parent : Bool = false,
+               include_failure : Bool = false) : NamedTuple(normal: Observation, failure: Observation?, explained_peak: Int64?)
     manifest_path = AdamasV2::SpecSupport.toolchain_manifest_path
     manifest = JSON.parse(File.read(manifest_path))
     sdk = manifest["sdk"]
@@ -16,7 +18,12 @@ private module SchedulerHeapPeakSpec
 
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("scheduler-heap-peak") do |directory|
       root = File.join(directory, "main.adm")
-      File.write(root, File.read(File.join(ROOT, "heap_peak.adm")))
+      source = File.read(File.join(ROOT, fixture))
+      if release_dead_parent
+        source.scan(/      yield_now\(\)/).size.should eq(1)
+        source = source.sub("      yield_now()", "      bytes.release")
+      end
+      File.write(root, source)
       snapshot = AdamasV2::SpecSupport::HostedCleanup.session(directory).run(root_path: root)
       snapshot.readiness.ready_for_semantic_phase?.should be_true, snapshot.diagnostics.first?.try(&.message)
 
@@ -42,39 +49,81 @@ private module SchedulerHeapPeakSpec
       log = IO::Memory.new
       Process.run(clang, client_arguments, env: environment, output: log, error: log).success?.should be_true, log.to_s
 
-      stdout = IO::Memory.new
-      stderr = IO::Memory.new
-      status = Process.run(executable, output: stdout, error: stderr)
-      status.success?.should be_true, "heap witness exited #{status}: #{stderr}"
-      fields = stdout.to_s.split
-      fields.size.should eq(4)
-      observed_peak = fields[0].to_i64
-      allocations = fields[1].to_u64
-      releases = fields[2].to_u64
-      live_bytes = fields[3].to_u64
+      normal = observe(executable)
+      failure = include_failure ? observe(executable, true) : nil
 
       explained = AdamasV2::NativeSliceCompiler.new(manifest_path, scheduler_explain: true)
         .compile(snapshot, File.join(directory, "explain"), AdamasV2::PinnedCrystalProfileLock::TARGET, mode)
       explained.success?.should be_true, explained.diagnostic.try(&.message)
       explained.export_paths.should be_nil
       peak = explained.explanation.not_nil!.heap.not_nil!.peak_bytes
-      peak.should eq(observed_peak)
+      peak.should eq(normal[:peak_bytes])
 
-      {peak_bytes: observed_peak, allocations: allocations, releases: releases,
-       live_bytes: live_bytes, explained_peak: peak}
+      {normal: normal, failure: failure, explained_peak: peak}
     end
+  end
+
+  def self.observe(executable : String, fail_second : Bool = false) : Observation
+    stdout = IO::Memory.new
+    stderr = IO::Memory.new
+    arguments = fail_second ? ["fail-second"] : [] of String
+    status = Process.run(executable, arguments, output: stdout, error: stderr)
+    status.success?.should be_true, "heap witness exited #{status}: #{stderr}"
+    fields = stdout.to_s.split
+    fields.size.should eq(7)
+    {status: fields[0].to_i32, value: fields[1].to_i32, peak_bytes: fields[2].to_i64,
+     allocations: fields[3].to_u64, releases: fields[4].to_u64, live_bytes: fields[5].to_u64,
+     requests: fields[6].to_u64}
   end
 end
 
 describe "hosted scheduler requested heap peak" do
   {"debug", "release"}.each do |mode|
     it "matches the gated child and parent live-byte peak in #{mode}" do
-      result = SchedulerHeapPeakSpec.run(mode)
+      run = SchedulerHeapPeakSpec.run(mode)
+      result = run[:normal]
+      result[:value].should eq(63)
       result[:peak_bytes].should eq(56_i64)
       result[:allocations].should eq(3_u64)
       result[:releases].should eq(3_u64)
       result[:live_bytes].should eq(0_u64)
-      result[:explained_peak].should eq(result[:peak_bytes])
+      run[:explained_peak].should eq(result[:peak_bytes])
+    end
+
+    it "preserves the tail result while releasing a dead parent buffer before the child allocation in #{mode}" do
+      baseline_run = SchedulerHeapPeakSpec.run(mode, "heap_peak_dead_owner.adm", include_failure: true)
+      released_run = SchedulerHeapPeakSpec.run(mode, "heap_peak_dead_owner.adm", true, true)
+      baseline = baseline_run[:normal]
+      released = released_run[:normal]
+
+      released[:status].should eq(baseline[:status])
+      baseline[:value].should eq(56)
+      released[:value].should eq(baseline[:value])
+      baseline[:peak_bytes].should eq(56_i64)
+      released[:peak_bytes].should eq(37_i64)
+      {baseline, released}.each do |result|
+        result[:allocations].should eq(2_u64)
+        result[:releases].should eq(2_u64)
+        result[:live_bytes].should eq(0_u64)
+        result[:requests].should eq(2_u64)
+      end
+      baseline_run[:explained_peak].should eq(baseline[:peak_bytes])
+      released_run[:explained_peak].should eq(released[:peak_bytes])
+
+      baseline_oom = baseline_run[:failure].not_nil!
+      released_oom = released_run[:failure].not_nil!
+      baseline_oom[:status].should eq(baseline[:status])
+      released_oom[:status].should eq(baseline_oom[:status])
+      baseline_oom[:value].should eq(37 - 19) # The typed OutOfMemory payload reaches the caller.
+      released_oom[:value].should eq(baseline_oom[:value])
+      baseline_oom[:peak_bytes].should eq(37_i64)
+      released_oom[:peak_bytes].should eq(37_i64)
+      {baseline_oom, released_oom}.each do |result|
+        result[:requests].should eq(2_u64)
+        result[:allocations].should eq(1_u64)
+        result[:releases].should eq(1_u64)
+        result[:live_bytes].should eq(0_u64)
+      end
     end
   end
 end

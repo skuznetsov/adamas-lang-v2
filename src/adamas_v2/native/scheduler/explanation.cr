@@ -125,9 +125,14 @@ module AdamasV2
         end
       end
       sites.sort_by! { |site| {site.path, site.location.start_byte, site.decision} }
+      heap = if @has_owned_buffer
+               waits = @has_io || @has_timer || @has_mux || @has_failure || @has_race || @has_settlement || @has_completions || @has_continuation
+               @heap_analysis.not_nil!.explanation(layout.task_capacity, @cases, waits)
+             else
+               SchedulerHeapExplanation.empty
+             end
       SchedulerExplanation.new(name, sites, layout, facts.frame_words, facts.frame_peak, facts.origins.origin_count, no_alloc?, replay?,
-        @verified_ir.try(&.to_a.sort!) || [] of String,
-        @has_owned_buffer ? @heap_analysis.not_nil!.explanation(layout.task_capacity) : SchedulerHeapExplanation.empty)
+        @verified_ir.try(&.to_a.sort!) || [] of String, heap)
     end
 
     private def explain_await(node : SyntaxNode, operand : SyntaxNode, task : Kind, decision : String, error : Kind? = task.failure, success : Kind = task.result_type) : Nil
