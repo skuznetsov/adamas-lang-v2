@@ -108,9 +108,10 @@ arm. A timeout or drained `receive_or(nil)` leaves `Channel.selected` at -1.
   share 4096 words. Each FIFO reserves `capacity * width` words at the
   low end until its [owning scope](ADAMAS_SCHEDULER_SDD.md#structured-task-scopes)
   or the run ends. Rendezvous costs zero words. Each active buffer reserves
-  `ceil(capacity / 4)` words at the high end. Four 4096-byte buffers fit
-  alongside rendezvous channels. Both allocation orders check the gap and
-  report LIMIT on overflow. Task exit and cancellation release the buffer.
+  `ceil(capacity / 4)` words at the high end. Four 4096-byte buffers or one
+  16,384-byte buffer fit alongside rendezvous channels. Both allocation
+  orders check the gap and report LIMIT on overflow. Task exit and
+  cancellation release the buffer.
   The [runtime](../src/adamas_v2/native/scheduler/runtime.c) moves younger
   buffers up in reverse word order, rebases their task offsets and leaves
   low-end FIFO compaction independent. No pool pointer survives suspension.

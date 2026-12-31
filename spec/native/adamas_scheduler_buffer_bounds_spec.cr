@@ -10,8 +10,8 @@ describe "task-local read buffers" do
     ADM
 
   {
-    {"4096", "0", "1..4096 bytes"},
-    {"4096", "4097", "1..4096 bytes"},
+    {"4096", "0", "1..16384 bytes"},
+    {"4096", "16385", "1..16384 bytes"},
     {"count =", "other = StaticArray(UInt8, 1).uninitialized\n count =", "one read buffer"},
     {"count =", "copy = buffer\n count =", "cannot be copied"},
     {"count =", "same = buffer == buffer\n count =", "cannot be copied"},

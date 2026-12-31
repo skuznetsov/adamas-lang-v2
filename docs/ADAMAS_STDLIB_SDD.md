@@ -120,8 +120,17 @@ end
 ```
 
 The buffer is a task-local `StaticArray(UInt8, N).uninitialized` with
-literal capacity 1 through 4096. The limit applies to one payload,
+literal capacity 1 through 16,384. The limit applies to one payload,
 excluding its terminator. A stream can contain any number of records.
+
+**Step 94.** Fixed buffers and channel queues [share 4096 words](ADAMAS_SCHEDULER_CHANNELS_SDD.md#transfer-invariant-and-bounds)
+per scheduler run. Each buffer reserves `ceil(N / 4)` words. A single
+16 KiB buffer uses the entire pool. Two 8 KiB buffers can coexist with
+rendezvous channels. Admission reports `LIMIT` if a reservation cannot
+fit, independently of the typed `TooLong` error for a record larger
+than an admitted buffer. Use `adamas explain` to inspect the actual
+pool and run sizes. A saved position preserves read-ahead across whole
+records. It cannot extend a contiguous record beyond the buffer.
 
 | Operation | Terminator | Example input | Yielded byte views |
 | --- | --- | --- | --- |
@@ -294,7 +303,7 @@ a terminator. The second preserves arbitrary byte values including NUL
 and 255. The existing 64-word value and frame limits apply to the
 source. A channel can supply a value without borrowing the destination.
 
-Use `StaticArray(UInt8, N).uninitialized` for 1 through 4096 bytes of
+Use `StaticArray(UInt8, N).uninitialized` for 1 through 16,384 bytes of
 task-local storage or pass an existing live `ByteBuffer` on hosted
 macOS ARM64. Both expose `size`, `capacity`, checked indexing and
 `slice`. The fixed form is eligible for a whole-invocation `no alloc`

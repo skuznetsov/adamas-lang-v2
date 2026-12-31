@@ -170,7 +170,7 @@ describe "Linux scheduler no alloc publication" do
   {"aarch64", "x86_64"}.each do |arch|
     {
       {"streaming records", {"record_stream", "record_resume", "record_position"}},
-      {"streaming CSV", {"csv_stream", "csv_resume"}},
+      {"streaming CSV", {"csv_stream", "csv_resume", "csv_capacity"}},
       {"borrowed field and line iteration", {"split_borrowed", "split_stream"}},
     }.each do |label, fixtures|
       it "proves #{label} on #{arch}" do

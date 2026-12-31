@@ -59,6 +59,19 @@ describe "static native scheduler storage" do
     end
   end
 
+  it "sizes fixed buffers in bytes, rounded up to the last pool word" do
+    {4096, 4097, 16383, 16384}.each do |capacity|
+      report = scheduler_storage(<<-ADM)
+        fun wide(feed : BorrowedInt32) : Int32 no alloc
+          buffer = StaticArray(UInt8, #{capacity}).uninitialized
+          await feed.read_into(buffer)
+        end
+        ADM
+      report.memory.pool_bytes.should eq((capacity + 3) // 4 * 4)
+      report.heap.not_nil!.peak_bytes.should eq(0)
+    end
+  end
+
   it "keeps a wide channel element even when it is never sent or assigned" do
     fields = Array.new(64) { |i| "@v#{i} : Int32" }.join(", ")
     report = scheduler_storage(<<-ADM)

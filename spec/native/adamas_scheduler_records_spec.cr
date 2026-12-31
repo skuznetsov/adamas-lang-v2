@@ -76,34 +76,41 @@ describe "bounded streaming records" do
     end
   end
 
-  it "compacts an overlapping suffix and accepts a full 4096-byte record before CRLF" do
-    source = records_program.sub("UInt8, 8", "UInt8, 4096").sub("fails RecordError", "fails RecordError no alloc")
-      .sub(" : Int32\n  scope", " : Int32 no alloc\n  scope")
-      .sub("count += line.size", "count += line.size + line[0] + line[line.size - 1]")
-    client = <<-'C'
+  {4096, 16384}.each do |capacity|
+    it "compacts an overlapping suffix and accepts a full #{capacity}-byte record before CRLF" do
+      source = records_program.sub("UInt8, 8", "UInt8, #{capacity}").sub("fails RecordError", "fails RecordError no alloc")
+        .sub(" : Int32\n  scope", " : Int32 no alloc\n  scope")
+        .sub("count += line.size", "count += line.size + line[0] + line[line.size - 1]")
+      client = <<-'C'
       #include "scalar_export.h"
       #include <fcntl.h>
       #include <string.h>
+      #include <sys/socket.h>
       #include <unistd.h>
+      #define CAPACITY 4096
       int main(void) {
           alarm(10);
-          int fds[2];
-          unsigned char bytes[4101];
+          int fds[2], room = 65536;
+          unsigned char bytes[CAPACITY + 5];
           memset(bytes, 'a', sizeof(bytes));
           bytes[1] = '\n';
           bytes[2] = 'b';
-          bytes[4097] = 'c';
-          bytes[4098] = '\r';
-          bytes[4099] = '\n';
-          bytes[4100] = 'd';
-          if (pipe(fds) || fcntl(fds[0], F_SETFL, O_NONBLOCK) ||
+          bytes[CAPACITY + 1] = 'c';
+          bytes[CAPACITY + 2] = '\r';
+          bytes[CAPACITY + 3] = '\n';
+          bytes[CAPACITY + 4] = 'd';
+          if (socketpair(AF_UNIX, SOCK_STREAM, 0, fds) ||
+              setsockopt(fds[1], SOL_SOCKET, SO_SNDBUF, &room, sizeof(room)) ||
+              setsockopt(fds[0], SOL_SOCKET, SO_RCVBUF, &room, sizeof(room)) ||
+              fcntl(fds[0], F_SETFL, O_NONBLOCK) || fcntl(fds[1], F_SETFL, O_NONBLOCK) ||
               write(fds[1], bytes, sizeof(bytes)) != (ssize_t)sizeof(bytes) || close(fds[1])) return 1;
           struct records_result out = {0};
-          int expected = 1 + 2 * 'a' + 4096 + 'b' + 'c' + 1 + 2 * 'd';
+          int expected = 1 + 2 * 'a' + CAPACITY + 'b' + 'c' + 1 + 2 * 'd';
           return records(&fds[0], &out) || fds[0] != -1 || out.value != expected || out.detail || out.cleanup;
       }
       C
-    RecordsContract.check("release", "c", source, client)
+      RecordsContract.check("release", "c", source, client.sub("#define CAPACITY 4096", "#define CAPACITY #{capacity}"))
+    end
   end
 
   it "requires a fallible worker and the intrinsic error domain" do

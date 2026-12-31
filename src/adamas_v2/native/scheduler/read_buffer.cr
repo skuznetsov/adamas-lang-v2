@@ -14,7 +14,8 @@ module AdamasV2
       base, element, size = children(type)
       return unless path?(base, "StaticArray") && path?(element, "UInt8")
       capacity = size.integer_literal.try(&.int32_value)
-      reject(size, "a read buffer requires a literal capacity of 1..4096 bytes") unless capacity && capacity.in?(1..4096)
+      limit = RunStorage::MAX_BUFFER_BYTES
+      reject(size, "a read buffer requires a literal capacity of 1..#{limit} bytes") unless capacity && capacity.in?(1..limit)
       capacity
     end
 

@@ -285,7 +285,9 @@ end
 
 The block gets a read-only byte view. A final unterminated line counts
 once. Payloads over 256 bytes return a typed `RecordError::TooLong(256)`
-in this example. For NUL-delimited data use
+in this example. Choose up to 16,384 bytes per buffer within the
+[shared pool budget](docs/ADAMAS_SCHEDULER_CHANNELS_SDD.md#transfer-invariant-and-bounds).
+For NUL-delimited data use
 `try await feed.each_record(buffer, 0_u8) do |record|`.
 See the [streaming contract](docs/ADAMAS_STDLIB_SDD.md#streaming-records)
 and [complete worker and caller](spec/native/fixtures/hosted_scheduler/record_stream.adm).

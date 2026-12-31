@@ -20,6 +20,27 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Fixed buffers up to the shared pool size
+
+**Step 94 · 2026-12-31.** At `10fa2720` the compiler rejected a
+16,384-byte read buffer even in a worker with all 4096 pool words
+available. The compiler now derives the byte bound from the pool
+budget. The runtime checks against the generated pool size and still
+checks the free gap on admission. The run size assertion, FIFO budget,
+per-task storage and typed overflow behavior are unchanged.
+
+The [capacity probe](../spec/native/fixtures/hosted_scheduler/csv_capacity.c)
+covers a quoted multiline row after a saved header, the first oversized
+byte and simultaneous FIFO demand in both reservation orders. The
+[storage tests](../spec/native/adamas_scheduler_storage_spec.cr) verify
+word rounding. Refresh both tests and the Linux object proof on changes
+to pool sizing, input helpers or the scheduler layout. The release
+Darwin arm64 [example](../spec/native/fixtures/hosted_scheduler/csv_capacity.adm)
+reports 17,224 run bytes including a 16,384-byte pool and zero heap
+bytes with `explain --check --require-no-alloc --max-heap-bytes 0`.
+This is the layout of that program. Larger logical records still
+require incremental consumption or different backing storage.
+
 ## Resuming after a record boundary
 
 **Step 93 · 2026-12-31.** At `c57ce815`, a record loop zeroes its
@@ -2401,7 +2422,7 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     with `NoAllocUnproven` at the buffer declaration. The
     [block reader](ADAMAS_SCHEDULER_SDD.md#reading-a-block) now accepts
     `n = await socket.read_into(buffer)`. One fresh task-local
-    `StaticArray(UInt8, N).uninitialized` holds 1–4096 bytes. A short
+    `StaticArray(UInt8, N).uninitialized` holds [1–16,384 bytes](#fixed-buffers-up-to-the-shared-pool-size). A short
     read completes immediately. Zero means EOF. Only indices in the
     latest prefix `0...n` are valid. Replay consumes the ready prefix
     and leaves a following EOF or future byte for the next attempt.

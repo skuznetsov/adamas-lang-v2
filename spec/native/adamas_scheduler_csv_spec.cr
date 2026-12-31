@@ -40,6 +40,15 @@ describe "bounded streaming CSV" do
       end
     end
 
+    {4097, 16377, 16384}.each do |capacity|
+      it "shares #{capacity} bytes with FIFOs and resumes a wide row in #{mode}" do
+        source = File.read(File.join(CSV_FIXTURES, "csv_capacity.adm")).sub("UInt8, 16384", "UInt8, #{capacity}")
+        client = File.read(File.join(CSV_FIXTURES, "csv_capacity.c")).sub("#define CAPACITY 16384", "#define CAPACITY #{capacity}")
+        CsvContract.check(mode, "c", source, client, scheduler_selectors: [] of Int32,
+          replay: true, compare_native: true, interposer: File.join(CSV_FIXTURES, "heap_observe.c"))
+      end
+    end
+
     it "keeps CSV errors, cancellation and relocation observable in #{mode}" do
       CsvContract.check(mode, "c", File.read(File.join(CSV_FIXTURES, "csv_resume.adm")),
         File.read(File.join(CSV_FIXTURES, "csv_resume.c")), scheduler_selectors: [] of Int32,

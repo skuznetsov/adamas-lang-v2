@@ -1,0 +1,32 @@
+async def large_row(feed : BorrowedInt32, before : Int32, after : Int32) : Int32 fails CsvError no alloc
+  first = Channel(Int32).new(before)
+  buffer = StaticArray(UInt8, 16384).uninitialized
+  second = Channel(Int32).new(after)
+  pos = try await feed.each_csv_row(buffer) do |header|
+    break
+  end
+  total = 0
+  try await feed.each_csv_row(buffer, pos) do |row|
+    row.each do |field|
+      if field.size > 8
+        if field[0] != 65 || field[1] != 34 || field[2] != 13 || field[3] != 10
+          return 888
+        end
+        total += field.size * 1000 + field[field.size - 1]
+      else
+        total += field.size * 100
+      end
+    end
+  end
+  total
+end
+
+fun csv_capacity(feed : BorrowedInt32, before : Int32, after : Int32) : Int32 no alloc
+  scope do
+    match await large_row(feed, before, after)
+    when ok(n) then n
+    when CsvError::TooLong(limit) then 0 - limit
+    else -1
+    end
+  end
+end

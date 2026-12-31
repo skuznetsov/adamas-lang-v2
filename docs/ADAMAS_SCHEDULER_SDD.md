@@ -1317,8 +1317,11 @@ input. A parked read keeps its limit across retries. Only the returned
 prefix becomes readable, in both native and replay execution.
 
 A task can declare one such buffer in a fresh local. The literal capacity
-is 1–4096 bytes. The binding occupies no scalar frame words. The read
-result occupies one. The buffer cannot be copied, captured, returned or
+is 1–16,384 bytes, subject to the [shared pool budget](ADAMAS_SCHEDULER_CHANNELS_SDD.md#transfer-invariant-and-bounds).
+A maximum-size buffer leaves space only for zero-capacity channels
+and tasks without additional pool storage. Smaller buffers reserve
+only their rounded word count. The binding occupies no scalar frame
+words. The read result occupies one. The buffer cannot be copied, captured, returned or
 sent. A child may declare its own buffer. The binding is lexical. The
 reservation lasts until the task finishes or is cancelled. Re-entering
 the declaration in a loop reuses the storage and invalidates the previous

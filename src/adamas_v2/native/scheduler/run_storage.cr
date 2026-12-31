@@ -4,6 +4,9 @@ module AdamasV2
     # block (including a continuation) belongs to its enclosing activation.
     # A named worker is charged again for every edge, even on repeated calls.
     private class RunStorage
+      MAX_POOL_WORDS   = 4096
+      MAX_BUFFER_BYTES = MAX_POOL_WORDS * sizeof(Int32)
+
       private class Body
         getter workers = [] of NodeRef
         getter tasks = 0
@@ -28,7 +31,7 @@ module AdamasV2
 
         def pool(pc : Int32, words : Int32) : Nil
           @last_pool = pc
-          @words = Math.min(4096, @words + words)
+          @words = Math.min(MAX_POOL_WORDS, @words + words)
         end
 
         def channel(pc : Int32, width : Int32, capacity : Int32?) : Nil
@@ -45,7 +48,7 @@ module AdamasV2
           @tasks = 64 if @last_launch >= start
           @scopes = 64 if @last_scope >= start
           @channels = 64 if @last_channel >= start
-          @words = 4096 if @last_pool >= start
+          @words = MAX_POOL_WORDS if @last_pool >= start
         end
       end
 
@@ -76,13 +79,13 @@ module AdamasV2
         pending = [@root]
         while current = pending.pop?
           tasks += current.tasks
-          return {64, 64, 64, 4096} if tasks > 64
+          return {64, 64, 64, MAX_POOL_WORDS} if tasks > 64
           scopes += current.scopes
           channels += current.channels
           words += current.words
           current.workers.each { |ref| pending << @workers[ref] }
         end
-        {tasks, scopes.clamp(1, 64), channels.clamp(1, 64), words.clamp(1, 4096)}
+        {tasks, scopes.clamp(1, 64), channels.clamp(1, 64), words.clamp(1, MAX_POOL_WORDS)}
       end
 
       def emit(io : IO, descriptors : Int32, mux : Bool) : Nil

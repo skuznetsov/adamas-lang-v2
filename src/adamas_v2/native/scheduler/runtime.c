@@ -9,6 +9,10 @@ _Static_assert(AD_MAX_TASKS >= 1 && AD_MAX_TASKS <= 64 && AD_MAX_SCOPES >= 1 && 
                AD_MAX_CHANNELS >= 1 && AD_MAX_CHANNELS <= 64 && AD_MAX_FDS >= 1 && AD_MAX_FDS <= 64 &&
                AD_LOCALS >= 1 && AD_LOCALS <= 64 && AD_POOL_WORDS >= 1 && AD_POOL_WORDS <= 4096,
                "invalid scheduler storage bounds");
+/* Admission still checks the free gap between FIFO and task storage.
+ * Individual byte views cannot exceed even an otherwise empty pool. */
+enum { AD_POOL_BYTES = AD_POOL_WORDS * sizeof(int32_t) };
+
 static void ad_zero(void *data, size_t bytes)
 {
 #if AD_NO_ALLOC
@@ -254,7 +258,7 @@ static void ad_buffer_init(ad_run *r, ad_task *t, int capacity)
         return;
     }
 #endif
-    if (capacity < 1 || capacity > 4096) {
+    if (capacity < 1 || capacity > AD_POOL_BYTES) {
         ad_fail(r, AD_INVALID, capacity);
         return;
     }
@@ -386,7 +390,7 @@ static inline const uint8_t *ad_slice_data(ad_run *r, ad_task *t, int base, int 
     else
 #endif
     {
-        if (t->read_capacity > 4096 || t->read_base < AD_POOL_WORDS - r->read_words ||
+        if (t->read_capacity > AD_POOL_BYTES || t->read_base < AD_POOL_WORDS - r->read_words ||
             t->read_base > AD_POOL_WORDS - (t->read_capacity + 3) / 4) {
             ad_fail(r, AD_INVALID, t->read_base);
             return NULL;
@@ -542,7 +546,7 @@ static volatile uint8_t *ad_buffer_begin(ad_run *r, ad_task *t, int size, int ow
 #if AD_HAS_OWNED_BUFFER
     if (t->owned_buffer) return t->owned_buffer;
 #endif
-    if (t->read_capacity > 4096 || t->read_base < AD_POOL_WORDS - r->read_words ||
+    if (t->read_capacity > AD_POOL_BYTES || t->read_base < AD_POOL_WORDS - r->read_words ||
         t->read_base > AD_POOL_WORDS - (t->read_capacity + 3) / 4) {
         ad_fail(r, AD_INVALID, t->read_base);
         return NULL;
@@ -1551,7 +1555,7 @@ static void ad_read_progress(ad_run *r, ad_task *t)
         if (t->owned_buffer) {
             data = t->owned_buffer;
         } else {
-            if (t->read_capacity > 4096 ||
+            if (t->read_capacity > AD_POOL_BYTES ||
                 t->read_base < AD_POOL_WORDS - r->read_words ||
                 t->read_base > AD_POOL_WORDS - (t->read_capacity + 3) / 4) {
                 ad_fail(r, AD_INVALID, id);
@@ -1560,7 +1564,7 @@ static void ad_read_progress(ad_run *r, ad_task *t)
             data = (unsigned char *)&r->pool + 4 * t->read_base;
         }
 #else
-        if (t->read_capacity < 1 || t->read_capacity > 4096 || limit < 1 || limit > t->read_capacity ||
+        if (t->read_capacity < 1 || t->read_capacity > AD_POOL_BYTES || limit < 1 || limit > t->read_capacity ||
             t->read_base < AD_POOL_WORDS - r->read_words ||
             t->read_base > AD_POOL_WORDS - (t->read_capacity + 3) / 4) {
             ad_fail(r, AD_INVALID, id);
@@ -1712,9 +1716,9 @@ static void ad_read_into(ad_run *r, ad_task *t, int id, int dst, int limit, int 
     }
 #if AD_HAS_OWNED_BUFFER
     if (t->read_capacity < 1 || limit < 1 || limit > t->read_capacity ||
-        (!t->owned_buffer && t->read_capacity > 4096)) {
+        (!t->owned_buffer && t->read_capacity > AD_POOL_BYTES)) {
 #else
-    if (t->read_capacity < 1 || t->read_capacity > 4096 || limit < 1 || limit > t->read_capacity) {
+    if (t->read_capacity < 1 || t->read_capacity > AD_POOL_BYTES || limit < 1 || limit > t->read_capacity) {
 #endif
         ad_fail(r, AD_INVALID, limit);
         return;
@@ -1773,7 +1777,7 @@ static void ad_record_next(ad_run *r, ad_task *t, int id, int dst, int separator
 #else
         separator < -1 ||
 #endif
-        t->read_capacity < 1 || t->read_capacity > 4096
+        t->read_capacity < 1 || t->read_capacity > AD_POOL_BYTES
 #if AD_HAS_OWNED_BUFFER
         || t->owned_buffer
 #endif
@@ -1915,7 +1919,7 @@ static void ad_write_progress(ad_run *r, ad_task *t)
         if (t->owned_buffer) {
             bytes = t->owned_buffer + t->prefix + t->have;
         } else {
-            if (t->read_capacity > 4096 ||
+            if (t->read_capacity > AD_POOL_BYTES ||
                 t->read_base < AD_POOL_WORDS - r->read_words ||
                 t->read_base > AD_POOL_WORDS - (t->read_capacity + 3) / 4) {
                 ad_fail(r, AD_INVALID, id);
@@ -1924,7 +1928,7 @@ static void ad_write_progress(ad_run *r, ad_task *t)
             bytes = (unsigned char *)&r->pool + 4 * t->read_base + t->prefix + t->have;
         }
 #else
-        if (t->read_capacity < 1 || t->read_capacity > 4096 ||
+        if (t->read_capacity < 1 || t->read_capacity > AD_POOL_BYTES ||
             t->read_base < AD_POOL_WORDS - r->read_words ||
             t->read_base > AD_POOL_WORDS - (t->read_capacity + 3) / 4 ||
             t->read_count < 0 || t->read_count > t->read_capacity ||
