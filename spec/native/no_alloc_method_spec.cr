@@ -271,7 +271,7 @@ describe "no alloc instance methods" do
   end
 
   it "follows operators between Bool values" do
-    check_method_contract(<<-ADM, output: "-5\n14\n-14\n28\n")
+    check_method_contract(<<-ADM, output: "-5\n14\n-14\n28\ntrue\ntrue\nfalse\n")
       class Gate
         def initialize(@open : ::Bool, @count : ::Int32)
         end
@@ -292,6 +292,9 @@ describe "no alloc instance methods" do
       puts(gate.pass(9))
       puts(gate.pass(2))
       puts(gate.pass(14))
+      puts(gate.mix(1, true))
+      puts(gate.mix(1, false))
+      puts(gate.mix(1, false))
       ADM
   end
 

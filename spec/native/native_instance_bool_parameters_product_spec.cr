@@ -142,7 +142,7 @@ describe "native Bool parameters of instance methods" do
       {"outer.pick(!true, 3, false)", "", PARAMETER_MAIN, true},
       {"outer.pick(1 > 2, 3, false)", "", PARAMETER_MAIN, true},
       {"outer.pick(outer.any?, 3, false)", "", PARAMETER_MAIN, true},
-      {"outer.not?(true)", "", "instance call must produce Int32 here", true},
+      {"outer.not?(true) + 1", "", "instance call must produce Int32 here", false},
       {"outer.look(inner, true)", "def look(i : ::Inner, on : ::Bool) : ::Int32\n    1\n  end", "instance methods require a supported scalar, reference, or reference-tail signature", true},
       {"outer.fresh(7)", "def fresh(x : ::Int32) : ::Int32\n    own = ::Inner.new(x)\n    own.read(2, true)\n  end", "reference store requires a fresh local receiver and a fresh local object", true},
       {"outer.fresh(true)", "def fresh(on : ::Bool) : ::Int32\n    own = ::Inner.new(1)\n    own.read(2, on)\n  end", PARAMETER_STATEMENT, true},

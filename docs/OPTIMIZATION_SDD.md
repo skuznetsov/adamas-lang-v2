@@ -516,7 +516,15 @@ with 0. The type of a method still decides where its calls can stand. A call
 that returns a Bool is a condition, the value of a Bool local or argument, the
 result of another such method, an operand of the operators below, or a statement
 whose value is not used. So a Bool never meets Int32 arithmetic, and an Int32 is
-never a condition. The main program cannot print one.
+never a condition.
+
+[The main program can print such a result](../spec/native/native_instance_bool_output_product_spec.cr)
+with `puts(object.method(...))`. The call must be the whole argument of `puts`.
+The checked binding of each `puts` records whether its value is an Int32 or a
+Bool, and the program is refused if the two differ. The emitter selects one of two
+constant lines, `true` or `false`, and adds them only to a program that prints a
+Bool. The main program has no other use for a Bool result, so `!`, `&&`, `==`,
+a literal and an argument of another call are refused there.
 
 [A local can hold a Bool](../spec/native/native_instance_bool_locals_product_spec.cr).
 Its first assignment decides this. The value is then a condition, `true`,

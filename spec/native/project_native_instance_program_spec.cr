@@ -1,5 +1,6 @@
 require "spec"
 require "../../src/adamas_v2"
+require "../support/native_instance_build_matrix"
 require "../support/native_instance_program"
 require "../support/toolchain_manifest"
 
@@ -1790,6 +1791,13 @@ describe "ordered reference field origins" do
   end
 end
 
+class AdamasV2::ProjectNativeInstancePutsInstruction
+  def with_kind_for_spec(program : AdamasV2::ProjectNativeInstanceProgram, kind : AdamasV2::ProjectNativeInstanceTypeKind) : self
+    binding = AdamasV2::ProjectNativeRootPutsCallSiteResolver.resolve(program.inventory, program.core_bindings, @source, @argument_source, kind)
+    self.class.issue(@argument_value_id, @argument_source, binding || raise(ArgumentError.new("unsupported kind")), @source)
+  end
+end
+
 class AdamasV2::ProjectNativeInstanceProgram
   def with_instructions_for_spec(instructions : Array(ProjectNativeInstanceProgramInstruction))
     self.class.issue(@inventory, @core_bindings, instructions, @require_order, @method_irs.select(&.reference_tail))
@@ -2218,6 +2226,41 @@ describe "whole-source native instance program IR" do
     program.outputs.first.binding.effect.should eq(AdamasV2::ProjectNativeCoreEffect::WritesStdout)
     program.outputs.first.binding.selected_signature.should eq("pinned free ::puts(*objects) : ::Nil with one source-proven ::Int32 argument")
     program.require_order.last.should eq(origins.root_origin.unit_key)
+  end
+
+  it "binds each output to the type of its value" do
+    source = <<-CRYSTAL
+      class Cell
+        def initialize(@on : ::Bool, @n : ::Int32)
+        end
+
+        def on? : ::Bool
+          @on
+        end
+
+        def value : ::Int32
+          @n
+        end
+      end
+
+      cell = Cell.new(true, 5)
+      puts(cell.on?)
+      puts(cell.value)
+      CRYSTAL
+    AdamasV2::SpecSupport::NativeInstanceBuildMatrix.with_project(source) do |_, project|
+      _, program = build_instance_program(project, "native-instance-output-kind")
+      kinds = {AdamasV2::ProjectNativeInstanceTypeKind::Bool, AdamasV2::ProjectNativeInstanceTypeKind::Int32}
+      program.outputs.map(&.binding.argument_kind).should eq(kinds.to_a)
+      kinds.each do |kind|
+        instructions = program.instructions.map do |item|
+          item.is_a?(AdamasV2::ProjectNativeInstancePutsInstruction) ? item.with_kind_for_spec(program, kind) : item
+        end
+        expect_raises(ArgumentError, "computed value of its own type") { program.with_instructions_for_spec(instructions) }
+      end
+      expect_raises(ArgumentError, "unsupported kind") do
+        program.outputs.first.with_kind_for_spec(program, AdamasV2::ProjectNativeInstanceTypeKind::Reference)
+      end
+    end
   end
 
   it "uses inventory identity and source order for renamed owners, three objects, aliases, reordered calls, and repeated puts" do

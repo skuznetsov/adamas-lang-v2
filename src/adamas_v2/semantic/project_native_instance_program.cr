@@ -241,13 +241,13 @@ module AdamasV2
     getter published_at : ProjectHirNodeHandle
     getter invocation : ProjectNativeInstanceInvocation
     getter getter_call : ProjectNativeInstanceInvocation?
-    getter output_binding : ProjectNativeRootPutsInt32CallSiteBinding
+    getter output_binding : ProjectNativeRootPutsCallSiteBinding
 
     protected def initialize(
       @initialization_source : ProjectHirNodeHandle,
       @published_at : ProjectHirNodeHandle,
       @invocation : ProjectNativeInstanceInvocation,
-      @output_binding : ProjectNativeRootPutsInt32CallSiteBinding,
+      @output_binding : ProjectNativeRootPutsCallSiteBinding,
       source : ProjectHirNodeHandle,
       @getter_call : ProjectNativeInstanceInvocation? = nil,
     )
@@ -258,7 +258,7 @@ module AdamasV2
       initialization_source : ProjectHirNodeHandle,
       published_at : ProjectHirNodeHandle,
       invocation : ProjectNativeInstanceInvocation,
-      output_binding : ProjectNativeRootPutsInt32CallSiteBinding,
+      output_binding : ProjectNativeRootPutsCallSiteBinding,
       source : ProjectHirNodeHandle,
       getter_call : ProjectNativeInstanceInvocation? = nil,
     ) : ProjectNativeInstanceJoinedThreadInstruction
@@ -339,12 +339,12 @@ module AdamasV2
   class ProjectNativeInstancePutsInstruction < ProjectNativeInstanceProgramInstruction
     getter argument_value_id : Int32
     getter argument_source : ProjectHirNodeHandle
-    getter binding : ProjectNativeRootPutsInt32CallSiteBinding
+    getter binding : ProjectNativeRootPutsCallSiteBinding
 
     protected def initialize(
       @argument_value_id : Int32,
       @argument_source : ProjectHirNodeHandle,
-      @binding : ProjectNativeRootPutsInt32CallSiteBinding,
+      @binding : ProjectNativeRootPutsCallSiteBinding,
       source : ProjectHirNodeHandle,
     )
       super(source)
@@ -353,7 +353,7 @@ module AdamasV2
     protected def self.issue(
       argument_value_id : Int32,
       argument_source : ProjectHirNodeHandle,
-      binding : ProjectNativeRootPutsInt32CallSiteBinding,
+      binding : ProjectNativeRootPutsCallSiteBinding,
       source : ProjectHirNodeHandle,
     ) : ProjectNativeInstancePutsInstruction
       new(argument_value_id, argument_source, binding, source)
@@ -504,7 +504,9 @@ module AdamasV2
       objects = {} of Int32 => ProjectNativeInstanceClass
       locals = {} of String => ProjectNativeInstanceReference
       reference_results = {} of Int32 => ProjectNativeInstanceInvocation
+      # A Bool result can only be printed, so it stays out of the Int32 values.
       value_sources = {} of Int32 => ProjectHirNodeHandle
+      bool_sources = {} of Int32 => ProjectHirNodeHandle
       previous_span : SourceSpan? = nil
       next_value_id = 0
       next_object_id = 0
@@ -625,10 +627,10 @@ module AdamasV2
         when ProjectNativeInstanceInvocation
           raise ArgumentError.new("receiver call result id must match its nonnegative SSA position") unless instruction.result_id >= 0 && instruction.result_id == next_value_id
           validate_invocation!(instruction, objects, locals, reference_results, value_sources: value_sources)
-          if instruction.method_ir.method.result_type.kind.reference?
-            reference_results[instruction.result_id] = instruction
-          else
-            value_sources[instruction.result_id] = instruction.source
+          case instruction.method_ir.method.result_type.kind
+          when .reference? then reference_results[instruction.result_id] = instruction
+          when .bool?      then bool_sources[instruction.result_id] = instruction.source
+          else                  value_sources[instruction.result_id] = instruction.source
           end
           next_value_id += 1
         when ProjectNativeInstanceJoinedThreadInstruction
@@ -689,8 +691,9 @@ module AdamasV2
           next_value_id += 1
         when ProjectNativeInstancePutsInstruction
           output_count += 1
-          argument_source = value_sources[instruction.argument_value_id]? if instruction.argument_value_id >= 0
-          raise ArgumentError.new("puts argument must reference a previously computed Int32 value") unless argument_source
+          printed = instruction.binding.argument_kind.bool? ? bool_sources : value_sources
+          argument_source = printed[instruction.argument_value_id]? if instruction.argument_value_id >= 0
+          raise ArgumentError.new("puts argument must reference a previously computed value of its own type") unless argument_source
           raise ArgumentError.new("puts binding differs from the exact output argument and core resolver") unless instruction.binding.authorized_for?(@inventory, @core_bindings, instruction.source, instruction.argument_source) &&
                                                                                                                   transparent_ref(@inventory.bridge.source_origins.root_origin.tree, instruction.argument_source.source_ref.node_ref) ==
                                                                                                                     argument_source.not_nil!.source_ref.node_ref
@@ -905,7 +908,7 @@ module AdamasV2
       bridge = @inventory.bridge
       tree = bridge.source_origins.root_origin.tree
       binding = instruction.output_binding
-      unless root_source?(instruction.initialization_source) && root_source?(instruction.source) &&
+      unless root_source?(instruction.initialization_source) && root_source?(instruction.source) && binding.argument_kind.int32? &&
              binding.authorized_for?(@inventory, @core_bindings, binding.source, binding.argument_source)
         raise ArgumentError.new("joined thread requires exact root source and output authority")
       end
@@ -1407,18 +1410,34 @@ module AdamasV2
         raise refusal("UnsupportedPutsCallShape", "puts requires one positional parenthesized source expression", handle(origin, call.ref))
       end
       argument = origin.tree.resolve(call.children.first)
-      result_id = lower_expression!(origin, argument)
-      binding = root_output_binding!(origin, call, argument)
+      result_id, kind = lower_output_value!(origin, argument)
+      binding = root_output_binding!(origin, call, argument, kind)
       @instructions << ProjectNativeInstancePutsInstruction.issue(result_id, binding.argument_source, binding, binding.source)
     end
 
-    private def root_output_binding!(origin : ProjectSourceOrigin, call : SyntaxNode, argument : SyntaxNode) : ProjectNativeRootPutsInt32CallSiteBinding
+    # A Bool can only come from an instance call here.
+    private def lower_output_value!(origin : ProjectSourceOrigin, argument : SyntaxNode) : Tuple(Int32, ProjectNativeInstanceTypeKind)
+      node = unwrap_node(origin.tree, argument)
+      unless ProjectNativeInstanceMethodIR.receiver_call?(node)
+        return {lower_expression!(origin, node), ProjectNativeInstanceTypeKind::Int32}
+      end
+      invocation = lower_receiver_call!(origin, node, nil)
+      {invocation.result_id, invocation.method_ir.method.result_type.kind}
+    end
+
+    private def root_output_binding!(
+      origin : ProjectSourceOrigin,
+      call : SyntaxNode,
+      argument : SyntaxNode,
+      argument_kind = ProjectNativeInstanceTypeKind::Int32,
+    ) : ProjectNativeRootPutsCallSiteBinding
       puts_handle = handle(origin, call.ref)
-      ProjectNativeRootPutsInt32CallSiteResolver.resolve(
+      ProjectNativeRootPutsCallSiteResolver.resolve(
         @inventory,
         @core_bindings,
         puts_handle,
         handle(origin, argument.ref),
+        argument_kind,
       ) || raise refusal("UnresolvedRootPutsCall", "pinned free puts call-site authority did not resolve", puts_handle)
     end
 
@@ -1488,10 +1507,11 @@ module AdamasV2
       raise refusal("UnsupportedInt32Expression", "Int32 expressions admit only literals, checked addition, and resolved instance calls", handle(origin, node.ref))
     end
 
+    # Without a result kind, the call can produce either scalar.
     private def lower_receiver_call!(
       origin : ProjectSourceOrigin,
       call : SyntaxNode,
-      result_kind : ProjectNativeInstanceTypeKind,
+      result_kind : ProjectNativeInstanceTypeKind?,
     ) : ProjectNativeInstanceInvocation
       # Walk only the receiver spine. Resolve each call's arguments after
       # its receiver has a result ID, without a stack for simple local calls.
@@ -1523,7 +1543,7 @@ module AdamasV2
     private def resolve_receiver_call!(
       origin : ProjectSourceOrigin,
       call : SyntaxNode,
-      result_kind : ProjectNativeInstanceTypeKind,
+      result_kind : ProjectNativeInstanceTypeKind?,
       result_id : Int32? = nil,
       receiver_call : ProjectNativeInstanceInvocation? = nil,
     ) : ProjectNativeInstanceInvocation
@@ -1545,8 +1565,8 @@ module AdamasV2
       method = @inventory.resolve_method(owner, name, call.children.size - 1) ||
                raise refusal("UnresolvedInstanceMethod", "receiver name and arity do not resolve on the exact object's class", handle(origin, call.ref))
       method_ir = method_ir_for(method)
-      unless method.result_type.kind == result_kind
-        expected = result_kind.int32? ? "Int32" : "a reference"
+      unless result_kind ? method.result_type.kind == result_kind : method.result_type.scalar?
+        expected = result_kind ? (result_kind.int32? ? "Int32" : "a reference") : "Int32 or Bool"
         raise refusal("InvalidInstanceCallResult", "instance call must produce #{expected} here", handle(origin, call.ref))
       end
       parameters = method.parameters

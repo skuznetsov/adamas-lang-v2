@@ -559,7 +559,7 @@ module AdamasV2
       return false unless call.class == ProjectNativeInstanceInvocation &&
                           ir.class == ProjectNativeInstanceMethodIR &&
                           methods[method]?.try(&.inventory.same?(ir.inventory)) &&
-                          method.owner.same_type?(klass.type_key) && method.result_type.kind.int32? &&
+                          method.owner.same_type?(klass.type_key) && method.result_type.scalar? &&
                           (method.parameters.size == 1 || ir.int32_body?) &&
                           method.parameters.all?(&.value_type.scalar?) &&
                           call.counter.nil? && call.argument_count == method.parameters.size

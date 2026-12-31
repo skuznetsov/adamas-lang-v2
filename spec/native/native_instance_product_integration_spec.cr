@@ -3763,7 +3763,7 @@ describe "ProductCompiler native instance integration" do
   end
 
   {
-    {"result used as Int32", "self", "first = Counter.new(11)\nputs(first.forward(first))", "instance call must produce Int32 here"},
+    {"result used as Int32", "self", "first = Counter.new(11)\nputs(first.forward(first))", "instance call must produce Int32 or Bool here"},
     {"Int32 argument", "self", "first = Counter.new(11)\nchosen = first.forward(1)\nputs(chosen.bump(1))", "reference argument must name an object of ::Counter"},
     {
       "different nominal argument",

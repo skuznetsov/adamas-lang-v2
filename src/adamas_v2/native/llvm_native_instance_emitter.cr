@@ -155,6 +155,10 @@ module AdamasV2
       raise NativeInstanceEmissionError.new("EmptyProgram", "instance program has no rooted objects") if root_count <= 0
       @lines << "@instance_roots = internal global [#{root_count} x ptr] zeroinitializer" unless @ownership
       @lines << "@fmt_int32_line = private unnamed_addr constant [4 x i8] c\"%d\\0A\\00\", align 1"
+      if @program.outputs.any?(&.binding.argument_kind.bool?)
+        @lines << "@bool_true_line = private unnamed_addr constant [6 x i8] c\"true\\0A\\00\", align 1"
+        @lines << "@bool_false_line = private unnamed_addr constant [7 x i8] c\"false\\0A\\00\", align 1"
+      end
       @lines << ""
       if ownership = @ownership
         ownership.declarations(!joined_thread.nil?)
@@ -1054,12 +1058,21 @@ module AdamasV2
           @main_values[instruction.result_id] = value_name(instruction.result_id)
         when ProjectNativeInstancePutsInstruction
           unless instruction.binding.authorized_for?(@program.inventory, @program.core_bindings, instruction.source, instruction.argument_source)
-            raise NativeInstanceEmissionError.new("UnresolvedOutput", "puts has no exact source-authorized one-Int32 call-site binding")
+            raise NativeInstanceEmissionError.new("UnresolvedOutput", "puts has no exact source-authorized call-site binding of one Int32 or Bool")
           end
           argument = value(@main_values, instruction.argument_value_id)
-          format_pointer = "%puts_format_#{instruction.argument_value_id}"
-          @lines << "  #{format_pointer} = getelementptr inbounds [4 x i8], ptr @fmt_int32_line, i64 0, i64 0"
-          @lines << "  call i32 (ptr, ...) @printf(ptr #{format_pointer}, i32 #{argument})"
+          if instruction.binding.argument_kind.bool?
+            # Neither line contains a conversion, so each is its own format.
+            flag = "%puts_flag_#{instruction.argument_value_id}"
+            line = "%puts_line_#{instruction.argument_value_id}"
+            @lines << "  #{flag} = icmp ne i32 #{argument}, 0"
+            @lines << "  #{line} = select i1 #{flag}, ptr @bool_true_line, ptr @bool_false_line"
+            @lines << "  call i32 (ptr, ...) @printf(ptr #{line})"
+          else
+            format_pointer = "%puts_format_#{instruction.argument_value_id}"
+            @lines << "  #{format_pointer} = getelementptr inbounds [4 x i8], ptr @fmt_int32_line, i64 0, i64 0"
+            @lines << "  call i32 (ptr, ...) @printf(ptr #{format_pointer}, i32 #{argument})"
+          end
         else
           raise NativeInstanceEmissionError.new("UnsupportedProgramOperation", "source program operation is outside the native instance emitter")
         end
@@ -1256,7 +1269,7 @@ module AdamasV2
       end
       suffix = "call_#{result_id}"
       emit_prior_root_stores(physical_root_slot(slot), suffix) if slot && @walk_root_prefix
-      result_type = llvm_type(instruction.method_ir.method.result_type)
+      result_type = method_type(instruction.method_ir.method.result_type)
       if caller_owned_factory
         if returns_caller_pointer?(instruction.method_ir, factory_site_count)
           result = value_name(result_id)

@@ -2,18 +2,20 @@ require "../native/project_native_core_bindings"
 
 module AdamasV2
   # Authenticates the supported root-level free puts call form. The program IR
-  # separately proves that argument_source evaluates to Int32.
-  class ProjectNativeRootPutsInt32CallSiteBinding
+  # separately proves that argument_source has the type argument_kind.
+  class ProjectNativeRootPutsCallSiteBinding
     getter inventory : ProjectNativeInstanceInventory
     getter definition : ProjectNativeCoreBinding
     getter source : ProjectHirNodeHandle
     getter argument_source : ProjectHirNodeHandle
+    getter argument_kind : ProjectNativeInstanceTypeKind
 
     private def initialize(
       @inventory : ProjectNativeInstanceInventory,
       @definition : ProjectNativeCoreBinding,
       @source : ProjectHirNodeHandle,
       @argument_source : ProjectHirNodeHandle,
+      @argument_kind : ProjectNativeInstanceTypeKind,
     )
       validate!
     end
@@ -23,8 +25,9 @@ module AdamasV2
       definition : ProjectNativeCoreBinding,
       source : ProjectHirNodeHandle,
       argument_source : ProjectHirNodeHandle,
-    ) : ProjectNativeRootPutsInt32CallSiteBinding
-      new(inventory, definition, source, argument_source)
+      argument_kind : ProjectNativeInstanceTypeKind,
+    ) : ProjectNativeRootPutsCallSiteBinding
+      new(inventory, definition, source, argument_source, argument_kind)
     end
 
     def effect : ProjectNativeCoreEffect
@@ -32,7 +35,7 @@ module AdamasV2
     end
 
     def selected_signature : String
-      "pinned free ::puts(*objects) : ::Nil with one source-proven ::Int32 argument"
+      "pinned free ::puts(*objects) : ::Nil with one source-proven ::#{@argument_kind} argument"
     end
 
     def authorized_for?(
@@ -53,6 +56,7 @@ module AdamasV2
     end
 
     private def validate! : Nil
+      raise ArgumentError.new("puts call binding requires an Int32 or Bool argument") unless @argument_kind.int32? || @argument_kind.bool?
       raise ArgumentError.new("puts call binding requires exact inventory and root-free definition") unless @inventory.class == ProjectNativeInstanceInventory &&
                                                                                                             @definition.operation.root_free_puts_definition? &&
                                                                                                             @definition.authorized_for?(@inventory, ProjectNativeCoreBindingOperation::RootFreePutsDefinition)
@@ -74,17 +78,18 @@ module AdamasV2
     end
   end
 
-  class ProjectNativeRootPutsInt32CallSiteResolver
+  class ProjectNativeRootPutsCallSiteResolver
     def self.resolve(
       inventory : ProjectNativeInstanceInventory,
       bindings : ProjectNativeCoreBindingSet,
       source : ProjectHirNodeHandle,
       argument_source : ProjectHirNodeHandle,
-    ) : ProjectNativeRootPutsInt32CallSiteBinding?
+      argument_kind : ProjectNativeInstanceTypeKind,
+    ) : ProjectNativeRootPutsCallSiteBinding?
       return nil unless inventory.class == ProjectNativeInstanceInventory && bindings.class == ProjectNativeCoreBindingSet
       definition = bindings.root_puts_definition_for(inventory)
       return nil unless definition
-      ProjectNativeRootPutsInt32CallSiteBinding.issue(inventory, definition.not_nil!, source, argument_source)
+      ProjectNativeRootPutsCallSiteBinding.issue(inventory, definition.not_nil!, source, argument_source, argument_kind)
     rescue ex : ArgumentError | IndexError | OverflowError
       nil
     end

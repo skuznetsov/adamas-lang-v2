@@ -104,13 +104,8 @@ describe "native instance methods that return a Bool" do
     PredicateMatrix.check(source + "\nputs(outer.fresh(7))\nputs(outer.fresh(2))\n", "4\n7\n1\n", stack: false)
   end
 
-  it "refuses to print one" do
-    PredicateMatrix.with_project(predicate_source("y", "true").sub("outer.run(3, 4)", "outer.big?(1)")) do |_, project|
-      AdamasV2::SpecSupport::NativeInstanceBridge.run_pinned(project)[:stdout].should eq("true\n")
-      expect_raises(Exception, "InvalidInstanceCallResult") do
-        AdamasV2::SpecSupport::NativeInstanceProgram.build(project, "predicate-output")
-      end
-    end
+  it "prints one" do
+    PredicateMatrix.check(predicate_source("y", "true").sub("outer.run(3, 4)", "outer.big?(1)"), "true\n", counted: true)
   end
 
   it "refuses other uses of a Bool" do
