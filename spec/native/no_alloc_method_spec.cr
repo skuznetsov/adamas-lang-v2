@@ -270,6 +270,31 @@ describe "no alloc instance methods" do
     end
   end
 
+  it "follows operators between Bool values" do
+    check_method_contract(<<-ADM, output: "-5\n14\n-14\n28\n")
+      class Gate
+        def initialize(@open : ::Bool, @count : ::Int32)
+        end
+        def mix(limit : ::Int32, flag : ::Bool) : ::Bool no alloc
+          @open ^= flag == (@count < limit)
+          flag ||= @open
+        end
+        def pass(weight : ::Int32) : ::Int32 no alloc
+          if last = mix(10, weight > 8) & (@open | (weight > 3))
+            @count += weight
+          end
+          last ? @count : -@count
+        end
+      end
+
+      gate = Gate.new(false, 5)
+      puts(gate.pass(3))
+      puts(gate.pass(9))
+      puts(gate.pass(2))
+      puts(gate.pass(14))
+      ADM
+  end
+
   it "keeps the scalar compiler for a program that reaches no field assignment" do
     source = <<-ADM
       class Gate

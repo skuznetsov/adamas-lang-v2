@@ -98,6 +98,7 @@ describe "ProductCompiler Int32 methods with loops" do
     unsupported = "an Int32 method supports only Int32 and Bool assignments"
     unassigned = "an Int32 method reads a local that some path does not assign"
     condition = "a condition in an Int32 method joins comparisons of two Int32 values"
+    operand = "a Bool in an Int32 method stands only in a condition"
     {
       {step, "      left &-= 0x1\n", unsupported},
       {step, step + "      left = +left\n", unsupported},
@@ -107,7 +108,7 @@ describe "ProductCompiler Int32 methods with loops" do
       {step, "      left = #{"(" * 63}left#{")" * 63} &- 1\n", "nests more than 64 levels deep"},
       {"    left = count\n    while left > 0", "    left = count\n    count ||= 1\n    while left > 0", unsupported},
       {"while left > 0", "while left > 0 && count", condition},
-      {"while left > 0", "while (left > 0) == true", unsupported},
+      {"while left > 0", "while (left > 0) == 1", operand},
       {step + "    end\n", step + "    end\n    sum\n", unassigned},
       {step + "    end\n", step + "    end\n    if count > 5\n      last = 1\n    end\n    last\n", unassigned},
       {"      @n = @n &- 3\n", "      @n = @n &- 3\n      @pair\n", "an Int32 method uses only its locals and the Int32 and Bool fields of its receiver"},

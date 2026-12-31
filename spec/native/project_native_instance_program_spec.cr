@@ -212,8 +212,8 @@ class AdamasV2::ProjectNativeInstanceIROperation
     return_choice(choice, source)
   end
 
-  def self.forge_for_spec(kind : AdamasV2::ProjectNativeInstanceIROperationKind, result_id : Int32?, receiver_id : Int32?, left_id : Int32?, right_id : Int32?, field : AdamasV2::ProjectNativeInstanceField?, binding : AdamasV2::ProjectNativeCoreBinding?, source : AdamasV2::ProjectHirNodeHandle, initializer : AdamasV2::ProjectNativeInstanceInitializerIR? = nil, call : AdamasV2::ProjectNativeInstanceIRCall? = nil, literal : Int32 | AdamasV2::ProjectNativeInstanceIRComputedArgument | Nil = nil, factory : AdamasV2::ProjectNativeInstanceIRFactoryCall? = nil, slot : Int32? = nil, constant : Int32? = nil, inner_call : AdamasV2::ProjectNativeInstanceIRInnerCall? = nil)
-    new(kind, result_id, receiver_id, left_id, right_id, field, binding, source, initializer, call, literal, factory_call: factory, local_slot: slot, literal: constant, inner_call: inner_call)
+  def self.forge_for_spec(kind : AdamasV2::ProjectNativeInstanceIROperationKind, result_id : Int32?, receiver_id : Int32?, left_id : Int32?, right_id : Int32?, field : AdamasV2::ProjectNativeInstanceField?, binding : AdamasV2::ProjectNativeCoreBinding?, source : AdamasV2::ProjectHirNodeHandle, initializer : AdamasV2::ProjectNativeInstanceInitializerIR? = nil, call : AdamasV2::ProjectNativeInstanceIRCall? = nil, literal : Int32 | AdamasV2::ProjectNativeInstanceIRComputedArgument | Nil = nil, factory : AdamasV2::ProjectNativeInstanceIRFactoryCall? = nil, slot : Int32? = nil, constant : Int32? = nil, inner_call : AdamasV2::ProjectNativeInstanceIRInnerCall? = nil, jump_if : Bool = false)
+    new(kind, result_id, receiver_id, left_id, right_id, field, binding, source, initializer, call, literal, factory_call: factory, local_slot: slot, literal: constant, inner_call: inner_call, jump_if: jump_if)
   end
 end
 
@@ -10789,6 +10789,56 @@ describe "arguments computed for constructors" do
         program.with_construction_for_spec(cell.logical_object_id, values.map(&.as(Int32 | AdamasV2::ProjectNativeInstanceRootRef)), sources)
       end
     end
+  end
+
+  # `&`, `|`, `^` and `==` take the two Bool values that stand there. An Int32
+  # value of the method looks the same in the IR and cannot take their place.
+  it "seals the operands of Bool operators" do
+    program = build_foreign_graph_variant(<<-CRYSTAL)
+      class Cell
+        def initialize(@a : ::Int32, @on : ::Bool)
+        end
+
+        def pick(x : ::Int32, f : ::Bool, g : ::Bool) : ::Int32
+          @on = f ^ g
+          f ||= x > 2
+          @a & x if f == g
+          f ? 1 : 2
+        end
+      end
+
+      cell = Cell.new(1, true)
+      puts(cell.pick(4, false, true))
+      CRYSTAL
+    ir = program.method_irs.find! { |entry| entry.method.name == "pick" }
+    # The values of the parameters follow the receiver, which is 0.
+    x, f, g = 1, 2, 3
+    mixed = ir.operations.find!(&.kind.bitwise_xor_int32?)
+    masked = ir.operations.find!(&.kind.bitwise_and_int32?)
+    open, _, equal = ir.operations.select(&.kind.field_if?).first(3)
+    late = ir.operations.select(&.kind.local_write?)[3]
+    {mixed.right_id, equal.right_id, masked.right_id}.should eq({g, g, x})
+    issue = ->(replaced : AdamasV2::ProjectNativeInstanceIROperation, kind : SpecInstanceOpKind, left : Int32?, right : Int32?, jump_if : Bool) do
+      ops = ir.operations.map do |op|
+        next op unless op.same?(replaced)
+        AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(kind, op.result_id, op.receiver_id, left, right, nil, op.core_binding, op.source, slot: op.local_slot, jump_if: jump_if)
+      end
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+    {mixed, masked, open, equal, late}.each { |op| issue.call(op, op.kind, op.left_id, op.right_id, op.jump_if?) }
+    expect_raises(ArgumentError) { issue.call(mixed, SpecInstanceOpKind::BitwiseOrInt32, mixed.left_id, g, false) }
+    expect_raises(ArgumentError) { issue.call(mixed, mixed.kind, g, mixed.left_id, false) }
+    expect_raises(ArgumentError) { issue.call(mixed, mixed.kind, mixed.left_id, x, false) }
+    expect_raises(ArgumentError) { issue.call(mixed, mixed.kind, x, g, false) }
+    expect_raises(ArgumentError) { issue.call(mixed, mixed.kind, f, g, false) }
+    expect_raises(ArgumentError) { issue.call(masked, masked.kind, masked.left_id, g, false) }
+    expect_raises(ArgumentError) { issue.call(equal, equal.kind, equal.left_id, x, equal.jump_if?) }
+    expect_raises(ArgumentError) { issue.call(equal, equal.kind, g, equal.left_id, equal.jump_if?) }
+    # `||=` tests the old value and then stores the new one.
+    expect_raises(ArgumentError) { issue.call(open, open.kind, g, open.right_id, open.jump_if?) }
+    expect_raises(ArgumentError) { issue.call(open, open.kind, open.left_id, open.right_id, !open.jump_if?) }
+    expect_raises(ArgumentError) { issue.call(late, late.kind, open.left_id, nil, false) }
+    expect_raises(ArgumentError) { issue.call(late, late.kind, x, nil, false) }
   end
 
   it "seals the zero fill of an object that a method creates" do

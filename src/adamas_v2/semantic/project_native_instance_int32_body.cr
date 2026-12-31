@@ -40,6 +40,11 @@ module AdamasV2
 
     ARITHMETIC  = {"+", "-", "*", "&+", "&-", "&*", "//", "%", "&", "|", "^", "<<", ">>"}
     COMPARISONS = {">", ">=", "<", "<=", "==", "!="}
+    # The operators between two Bool values that evaluate both.
+    BOOL_BITWISE  = {"&", "|", "^"}
+    BOOL_EQUALITY = {"==", "!="}
+    # The compound assignments of a Bool that can skip the right side.
+    BOOL_LOGICAL = {"||", "&&"}
 
     # One pair of parentheses holds one expression.
     def self.unwrap(origin : ProjectSourceOrigin, node : SyntaxNode) : SyntaxNode
@@ -50,6 +55,13 @@ module AdamasV2
     def self.operands(origin : ProjectSourceOrigin, node : SyntaxNode, operators : Tuple) : Tuple(SyntaxNode, SyntaxNode)?
       return unless node.kind.call? && node.call_form.try(&.operator?) == true && node.children.size == 2 && operators.includes?(node.name)
       {origin.tree.resolve(node.children.first), origin.tree.resolve(node.children.last)}
+    end
+
+    # Crystal reads `a == b == c` as `a == b && b == c`, for Bool values too.
+    # Parentheses around `a == b` make it an operand.
+    def self.chain?(origin : ProjectSourceOrigin, node : SyntaxNode) : Bool
+      parts = operands(origin, node, COMPARISONS)
+      !parts.nil? && !operands(origin, parts[0], COMPARISONS).nil?
     end
 
     # The operand of a prefix operator, and the constant that Int32 combines
@@ -68,7 +80,7 @@ module AdamasV2
       return unless node.children.size == 2
       if node.kind.op_assign?
         operator = node.name
-        return unless ARITHMETIC.includes?(operator)
+        return unless ARITHMETIC.includes?(operator) || BOOL_LOGICAL.includes?(operator)
       elsif !node.kind.assign?
         return
       end
@@ -197,8 +209,10 @@ module AdamasV2
           pending << inner
         elsif parts = branch(origin, node)
           {parts[1], parts[2]}.each { |arm| statements(origin, arm).last?.try { |last| pending << last } }
-        elsif node.kind.assign? && (parts = assignment(origin, node))
-          pending << parts[2]
+        elsif parts = assignment(origin, node)
+          pending << (parts[1] ? parts[0] : parts[2])
+        elsif parts = operands(origin, node, BOOL_BITWISE)
+          pending << parts[0] << parts[1]
         elsif name = variable(node)
           return true if bools.includes?(name)
         elsif node.kind.bool_literal? || node.kind.not? || node.kind.and? || node.kind.or? ||
@@ -352,8 +366,8 @@ module AdamasV2
         lower_branch(node, parts, depth)
       elsif parts = ProjectNativeInt32BodySource.assignment(@origin, node)
         assign(node, parts, depth)
-      elsif call = ProjectNativeInt32BodySource.predicate(@origin, @inventory, @method, node)
-        inner_call(node, call, depth, ProjectNativeInstanceTypeKind::Bool)
+      elsif bool?(node)
+        truth(node, depth)
       else
         # A discarded checked addition can still overflow.
         value(node, depth)
@@ -467,9 +481,15 @@ module AdamasV2
         @operations << ProjectNativeInstanceIROperation.array_write(index, stored, field, binding(node, "[]="), handle(node))
         return stored
       end
+      return assign_unless_decided(node, target, operator, right, depth) if operator && ProjectNativeInt32BodySource::BOOL_LOGICAL.includes?(operator)
       name = ProjectNativeInt32BodySource.variable(target)
       field = bool_field(target) || int32_field(target) unless name
-      if operator
+      if operator && ProjectNativeInt32BodySource::BOOL_BITWISE.includes?(operator) && bool?(target)
+        bool = true
+        old = truth(target, depth)
+        raise bool_operand(node) unless bool?(right)
+        stored = combine(node, operator, old, truth(right, depth))
+      elsif operator
         old = value(target, depth)
         stored = combine(node, operator, old, value(right, depth))
       else
@@ -493,8 +513,63 @@ module AdamasV2
       stored
     end
 
+    # `a ||= b` is `a || (a = b)`, and `a &&= b` is `a && (a = b)`.
+    private def assign_unless_decided(node : SyntaxNode, target : SyntaxNode, operator : String, right : SyntaxNode, depth : Int32) : Int32
+      raise unsupported(node) unless bool?(target)
+      raise refusal("UselessAssignment", "an assignment of a variable to itself has no effect", node) if ProjectNativeInt32BodySource.no_effect?(@origin, target, right)
+      old = truth(target, depth)
+      zero = issue { |id| ProjectNativeInstanceIROperation.constant_int32(id, 0, handle(node)) }
+      @operations << ProjectNativeInstanceIROperation.field_if(old, zero, binding(node, "!="), handle(node), operator == "||")
+      before = locals.dup
+      raise bool_operand(node) unless bool?(right)
+      stored = truth(right, depth + 1)
+      if name = ProjectNativeInt32BodySource.variable(target)
+        write_local(name, stored, handle(node))
+      else
+        @operations << ProjectNativeInstanceIROperation.field_write(stored, bool_field(target).not_nil!, handle(node))
+      end
+      @operations << ProjectNativeInstanceIROperation.field_marker(ProjectNativeInstanceIROperationKind::FieldElse, handle(node))
+      @operations << ProjectNativeInstanceIROperation.field_marker(ProjectNativeInstanceIROperationKind::FieldEnd, handle(node))
+      @assigned = before
+      truth(target, depth)
+    end
+
     private def bool?(node : SyntaxNode) : Bool
       ProjectNativeInt32BodySource.bool?(@origin, @inventory, @method, node, @bools)
+    end
+
+    # The values of both operands if one of the operators joins two Bool values.
+    private def bool_pair(node : SyntaxNode, operators : Tuple, depth : Int32) : Tuple(Int32, Int32)?
+      left, right = ProjectNativeInt32BodySource.operands(@origin, node, operators) || return
+      unless bool?(left)
+        raise bool_operand(node) if bool?(right)
+        return
+      end
+      left_id = truth(left, depth + 1)
+      raise bool_operand(node) unless bool?(right)
+      {left_id, truth(right, depth + 1)}
+    end
+
+    # A Bool that no comparison gives. Nil for any other expression.
+    private def held_truth(node : SyntaxNode, depth : Int32) : Int32?
+      if parts = ProjectNativeInt32BodySource.branch(@origin, node)
+        return branch_value(node, parts, depth, true) || raise missing_branch_value(node)
+      end
+      if (parts = ProjectNativeInt32BodySource.assignment(@origin, node)) && bool?(node)
+        return assign(node, parts, depth + 1)
+      end
+      if (name = ProjectNativeInt32BodySource.variable(node)) && @bools.includes?(name)
+        return read_local(node, name)
+      end
+      if field = bool_field(node)
+        return read_field(node, field)
+      end
+      if call = ProjectNativeInt32BodySource.predicate(@origin, @inventory, @method, node)
+        return inner_call(node, call, depth, ProjectNativeInstanceTypeKind::Bool)
+      end
+      if pair = bool_pair(node, ProjectNativeInt32BodySource::BOOL_BITWISE, depth)
+        combine(node, node.name.not_nil!, pair[0], pair[1])
+      end
     end
 
     private def bool_field(node : SyntaxNode) : ProjectNativeInstanceField?
@@ -562,20 +637,16 @@ module AdamasV2
         # for the right side of `||`.
         return {both ? yes | (added - earlier) : always.dup, always}
       end
-      name = ProjectNativeInt32BodySource.variable(node)
-      if name && @bools.includes?(name)
-        left_id = read_local(node, name)
-      elsif field = bool_field(node)
-        left_id = read_field(node, field)
-      elsif call = ProjectNativeInt32BodySource.predicate(@origin, @inventory, @method, node)
-        left_id = inner_call(node, call, depth, ProjectNativeInstanceTypeKind::Bool)
-      end
-      if left_id
+      raise refusal("ComparisonChain", "an Int32 method does not support a chain of comparisons such as 'a < b < c'", node) if ProjectNativeInt32BodySource.chain?(@origin, node)
+      if left_id = held_truth(node, depth)
         right_id = issue { |id| ProjectNativeInstanceIROperation.constant_int32(id, 0, handle(node)) }
         test = binding(node, "!=")
+      elsif pair = bool_pair(node, ProjectNativeInt32BodySource::BOOL_EQUALITY, depth)
+        left_id, right_id = pair
+        test = binding(node)
       else
         operands = ProjectNativeInt32BodySource.operands(@origin, node, ProjectNativeInt32BodySource::COMPARISONS) ||
-                   raise refusal("UnsupportedMethodCondition", "a condition in an Int32 method joins comparisons of two Int32 values, Bool parameters, locals and fields, and calls that return a Bool with '&&', '||' and '!'", node)
+                   raise refusal("UnsupportedMethodCondition", "a condition in an Int32 method joins comparisons of two Int32 values, and other Bool values, with '&&', '||' and '!'", node)
         left_id = value(operands[0], depth + 1)
         right_id = value(operands[1], depth + 1)
         test = binding(node)
@@ -613,20 +684,8 @@ module AdamasV2
       if literal = ProjectNativeInt32BodySource.bool_literal(node)
         return issue { |id| ProjectNativeInstanceIROperation.constant_int32(id, literal, handle(node)) }
       end
-      if parts = ProjectNativeInt32BodySource.branch(@origin, node)
-        return branch_value(node, parts, depth, true) || raise missing_branch_value(node)
-      end
-      if (parts = ProjectNativeInt32BodySource.assignment(@origin, node)) && bool?(node)
-        return assign(node, parts, depth + 1)
-      end
-      if (name = ProjectNativeInt32BodySource.variable(node)) && @bools.includes?(name)
-        return read_local(node, name)
-      end
-      if field = bool_field(node)
-        return read_field(node, field)
-      end
-      if call = ProjectNativeInt32BodySource.predicate(@origin, @inventory, @method, node)
-        return inner_call(node, call, depth, ProjectNativeInstanceTypeKind::Bool)
+      if held = held_truth(node, depth)
+        return held
       end
       slot = new_slot
       met, other = Target.new, Target.new
@@ -647,7 +706,7 @@ module AdamasV2
     end
 
     private def bool_operand(node : SyntaxNode) : ProjectNativeInstanceIRRefusal
-      refusal("BoolOperand", "a Bool parameter, local or field of an Int32 method stands only in a condition, in an assignment, as a Bool argument or as a Bool result", node)
+      refusal("BoolOperand", "a Bool in an Int32 method stands only in a condition, in an assignment, as an argument or as a result, and with another Bool in '==', '!=', '&', '|' and '^'", node)
     end
 
     private def missing_branch_value(node : SyntaxNode) : ProjectNativeInstanceIRRefusal
@@ -935,8 +994,8 @@ module AdamasV2
         branch(node, parts, depth, nil, false)
       elsif parts = ProjectNativeInt32BodySource.assignment(@origin, node)
         assign(node, parts, depth)
-      elsif call = ProjectNativeInt32BodySource.predicate(@origin, @inventory, @method, node)
-        called(node, call, depth, ProjectNativeInstanceTypeKind::Bool)
+      elsif bool?(node)
+        truth(node, depth)
       else
         value(node, depth)
       end
@@ -989,17 +1048,8 @@ module AdamasV2
       if literal = ProjectNativeInt32BodySource.bool_literal(node)
         return result!(take(:constant_int32, result: @next_id, literal: literal), node)
       end
-      if parts = ProjectNativeInt32BodySource.branch(@origin, node)
-        return choice(node, parts, depth, true) || raise ArgumentError.new("conditional value in an Int32 body has no value")
-      end
-      if (parts = ProjectNativeInt32BodySource.assignment(@origin, node)) && bool?(node)
-        return assign(node, parts, depth + 1)
-      end
-      if read = read_bool(node)
-        return read
-      end
-      if call = ProjectNativeInt32BodySource.predicate(@origin, @inventory, @method, node)
-        return called(node, call, depth, ProjectNativeInstanceTypeKind::Bool)
+      if ready = direct_truth(node, depth)
+        return ready
       end
       slot = new_slot
       exits = condition(:field_if, node, depth)
@@ -1012,6 +1062,32 @@ module AdamasV2
       source!(take(:field_end), node)
       @assigned = exits.assigned_if_met & exits.assigned_if_not
       result!(take(:local_read, result: @next_id, slot: slot), node)
+    end
+
+    # A Bool that needs no comparison, or nil.
+    private def direct_truth(node : SyntaxNode, depth : Int32) : Int32?
+      if parts = ProjectNativeInt32BodySource.branch(@origin, node)
+        choice(node, parts, depth, true) || raise ArgumentError.new("conditional value in an Int32 body has no value")
+      elsif (parts = ProjectNativeInt32BodySource.assignment(@origin, node)) && bool?(node)
+        assign(node, parts, depth + 1)
+      elsif read = read_bool(node)
+        read
+      elsif call = ProjectNativeInt32BodySource.predicate(@origin, @inventory, @method, node)
+        called(node, call, depth, ProjectNativeInstanceTypeKind::Bool)
+      elsif ids = both_truths(node, ProjectNativeInt32BodySource::BOOL_BITWISE, depth)
+        combine(node, node.name.not_nil!, ids[0], ids[1])
+      end
+    end
+
+    # The operands of an operator between two Bool values.
+    private def both_truths(node : SyntaxNode, operators : Tuple, depth : Int32) : Tuple(Int32, Int32)?
+      parts = ProjectNativeInt32BodySource.operands(@origin, node, operators)
+      return if parts.nil? || parts.none? { |part| bool?(part) }
+      first, second = parts
+      raise ArgumentError.new("Bool operator in an Int32 body has an Int32 operand") unless bool?(first)
+      one = truth(first, depth + 1)
+      raise ArgumentError.new("Bool operator in an Int32 body has an Int32 operand") unless bool?(second)
+      {one, truth(second, depth + 1)}
     end
 
     private def called(node : SyntaxNode, call : ProjectNativeInt32BodySource::InnerCall, depth : Int32, kind : ProjectNativeInstanceTypeKind) : Int32
@@ -1036,7 +1112,15 @@ module AdamasV2
         return stored
       end
       name = ProjectNativeInt32BodySource.variable(target)
-      if operator
+      if operator && ProjectNativeInt32BodySource::BOOL_LOGICAL.includes?(operator)
+        return assign_if_open(node, target, operator == "||", right, depth)
+      elsif operator && bool?(target)
+        raise ArgumentError.new("invalid compound assignment of a Bool in an Int32 body") unless ProjectNativeInt32BodySource::BOOL_BITWISE.includes?(operator)
+        field = ProjectNativeInt32BodySource.bool_field(@inventory, @method, target)
+        old = truth(target, depth)
+        raise ArgumentError.new("Bool in an Int32 body is combined with an Int32") unless bool?(right)
+        stored = combine(node, operator, old, truth(right, depth))
+      elsif operator
         old = value(target, depth)
         stored = combine(node, operator, old, value(right, depth))
       elsif name.nil?
@@ -1057,6 +1141,27 @@ module AdamasV2
         source!(take(:field_write, receiver: 0, left: stored, field: field || field!(target)), node)
       end
       stored
+    end
+
+    # `||=` stores if the target is false, and `&&=` if it is true. The value is
+    # then in the target.
+    private def assign_if_open(node : SyntaxNode, target : SyntaxNode, negative : Bool, right : SyntaxNode, depth : Int32) : Int32
+      raise ArgumentError.new("Int32 in an Int32 body decides an assignment") unless bool?(target)
+      old = truth(target, depth)
+      zero = result!(take(:constant_int32, result: @next_id, literal: 0), node)
+      source!(take(:field_if, left: old, right: zero, operator: ProjectNativeCoreBindingOperation::Int32NotEqual, jump_if: negative), node)
+      sure = locals.dup
+      raise ArgumentError.new("Bool in an Int32 body gets an Int32") unless bool?(right)
+      stored = truth(right, depth + 1)
+      if name = ProjectNativeInt32BodySource.variable(target)
+        source!(write_local(name, stored), node)
+      else
+        source!(take(:field_write, receiver: 0, left: stored, field: ProjectNativeInt32BodySource.bool_field(@inventory, @method, target)), node)
+      end
+      source!(take(:field_else), node)
+      source!(take(:field_end), node)
+      @assigned = sure
+      truth(target, depth)
     end
 
     private def bool?(node : SyntaxNode) : Bool
@@ -1139,14 +1244,13 @@ module AdamasV2
         return {surely.dup, surely} unless conjunction
         return {assigned[0] | added.select { |name| @slots.index!(name) >= slots }.to_set, surely}
       end
-      if call = ProjectNativeInt32BodySource.predicate(@origin, @inventory, @method, node)
-        left = called(node, call, depth, ProjectNativeInstanceTypeKind::Bool)
-      else
-        left = read_bool(node)
-      end
-      if left
+      raise ArgumentError.new("chain of comparisons in an Int32 body") if ProjectNativeInt32BodySource.chain?(@origin, node)
+      if left = direct_truth(node, depth)
         right = result!(take(:constant_int32, result: @next_id, literal: 0), node)
         test = ProjectNativeCoreBindingOperation::Int32NotEqual
+      elsif ids = both_truths(node, ProjectNativeInt32BodySource::BOOL_EQUALITY, depth)
+        left, right = ids
+        test = operator(node.name)
       else
         operands = ProjectNativeInt32BodySource.operands(@origin, node, ProjectNativeInt32BodySource::COMPARISONS) ||
                    raise ArgumentError.new("invalid condition in an Int32 body")

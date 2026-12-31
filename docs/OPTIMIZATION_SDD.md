@@ -499,12 +499,14 @@ recursion and nested calls are those of a call on `self`. In such a caller,
 only a field can hold the receiver: a call on the result of a call is refused.
 
 [A condition](../spec/native/native_instance_int32_conditions_product_spec.cr)
-is one comparison, one call that returns a Bool, one Bool parameter, local or
-field, or several that `&&`, `||` and `!` join. The last one is the operation of the `if` or the loop. Each
+is one comparison, one other Bool value, or several of these that `&&`, `||`
+and `!` join. The last one is the operation of the `if` or the loop. Each
 earlier one is a test that either continues or jumps to a later label, so a
 part runs only if the ones before it did not decide the result. `!` swaps the
 two targets and adds no operation. A chain such as `a < b < c`, a Bool literal
-and an Int32 value without a comparison are refused as conditions.
+and an Int32 value without a comparison are refused as conditions. The other
+Bool values are parameters, locals, fields, calls, assignments and the results
+of the operators below.
 
 [A method can return a Bool](../spec/native/native_instance_predicates_product_spec.cr)
 instead of an Int32. Its result, each `return` and each arm of a conditional
@@ -512,9 +514,9 @@ result is a condition, `true` or `false`. The IR has no Boolean values. The
 result is the Int32 1 or 0, and a condition that calls the method compares it
 with 0. The type of a method still decides where its calls can stand. A call
 that returns a Bool is a condition, the value of a Bool local or argument, the
-result of another such method, or a statement whose value is not used. So a Bool
-never meets Int32 arithmetic, and an Int32 is never a condition. `==` does not
-compare two of them, and the main program cannot print one.
+result of another such method, an operand of the operators below, or a statement
+whose value is not used. So a Bool never meets Int32 arithmetic, and an Int32 is
+never a condition. The main program cannot print one.
 
 [A local can hold a Bool](../spec/native/native_instance_bool_locals_product_spec.cr).
 Its first assignment decides this. The value is then a condition, `true`,
@@ -522,7 +524,7 @@ Its first assignment decides this. The value is then a condition, `true`,
 of the local holds the Int32 1 or 0, as the result of such a method does. The
 local can stand in a condition, in another
 assignment, as a Bool argument, as the value of a Bool field and as a Bool
-result. It cannot be an operand, an index or the value of an Int32 field. A local that holds both types is refused:
+result. It cannot be an Int32 operand, an index or the value of an Int32 field. A local that holds both types is refused:
 Crystal gives it the type `Bool | Int32`. The check of the method seal finds
 the Bool locals again in the source. It does not read them from the IR, where
 both types look the same.
@@ -543,9 +545,25 @@ as in a local. A method can read the field where a Bool local can stand, and
 assign it a value of the same forms. The field changes after the value is
 complete. `initialize` takes the first value from a parameter, and the argument
 of that parameter is `true` or `false`, in the main program and in a method that
-creates objects. Compound assignment, `==` and an assignment as a condition are
-refused. An object with a Bool field keeps its place in memory: the field
+creates objects. An object with a Bool field keeps its place in memory: the field
 optimizer replaces only Int32 fields and links.
+
+[Two Bool values have the operators](../spec/native/native_instance_bool_operators_product_spec.cr)
+`==`, `!=`, `&`, `|` and `^`. Unlike `&&` and `||`, these evaluate both sides,
+from left to right. Both sides are 1 or 0, so the Int32 operations of the same
+names give the result, and `==` compares the two numbers. A program that
+reopens `Bool` or `Int32` is refused, so no other definition of an operator can
+apply. An assignment to a Bool is itself a Bool value: a condition, a side of an
+operator, or the value of another assignment. `&=`, `|=` and `^=` read the
+target, then evaluate the right side. `||=` and `&&=` first test the target. If
+the old value decides the result, the right side does not run and nothing is
+stored. A comparison or an operator can also be a statement of its own. It then
+runs for the effects of its calls and assignments. A chain such as `a == b == c`
+is refused, because Crystal reads it as `a == b && b == c`. With parentheses,
+`(a == b) == c` compares a result. The replay in the check of the method seal
+repeats each of these forms, with its order of evaluation. The parser refuses a
+compound assignment as the condition of an `if` or `unless` whose body follows
+it. It accepts one in the postfix form, in `? :` and in a loop.
 
 An `.adm` file whose classes have only scalar fields and which promises
 `no alloc` for a method goes to the scalar compiler if one of the fields is not

@@ -5,7 +5,8 @@ private PREDICATES_SOURCE = File.read(File.join(__DIR__, "fixtures", "instance-p
 private PREDICATES_OUTPUT = "12\n10011\n11110\n10010\n111\n24\n10011\n-1\n10100\n11100\n10100\n0\n25\n808\n5\n3\n8\n3\n808\n"
 
 private PREDICATE_TARGET    = "an Int32 method calls only methods of its own class that take Int32 or Bool values and return an Int32"
-private PREDICATE_CONDITION = "a condition in an Int32 method joins comparisons of two Int32 values, Bool parameters, locals and fields, and calls that return a Bool with '&&', '||' and '!'"
+private PREDICATE_OPERAND   = "a Bool in an Int32 method stands only in a condition, in an assignment, as an argument or as a result"
+private PREDICATE_CONDITION = "a condition in an Int32 method joins comparisons of two Int32 values, and other Bool values, with '&&', '||' and '!'"
 
 # `pick` returns an Int32 and `test?` a Bool. Both can reach the other methods.
 private def predicate_source(pick : String, test : String) : String
@@ -113,19 +114,16 @@ describe "native instance methods that return a Bool" do
   end
 
   it "refuses other uses of a Bool" do
-    statement = "an Int32 method supports only Int32 and Bool assignments"
     {
       {"big?(x)", "true", PREDICATE_TARGET, false},
       {"return big?(x)", "true", PREDICATE_TARGET, false},
       {"x + big?(x)", "true", PREDICATE_TARGET, false},
       {"add(big?(x))", "true", PREDICATE_TARGET, false},
       {"@b = any?\n    y", "true", "a field of an Int32 method gets a value of its own type, Int32 or Bool", false},
-      {"big?(x) == true ? 1 : 2", "true", PREDICATE_TARGET, true},
+      {"big?(x) == x ? 1 : 2", "true", PREDICATE_OPERAND, true},
       {"add(1) ? 1 : 2", "true", PREDICATE_CONDITION, true},
-      {"any? & big?(x) ? 1 : 2", "true", PREDICATE_CONDITION, true},
+      {"any? & x ? 1 : 2", "true", PREDICATE_OPERAND, false},
       {"true ? 1 : 2", "true", PREDICATE_CONDITION, true},
-      {"!any?\n    y", "true", statement, true},
-      {"x > y\n    y", "true", statement, true},
       {"any? && big?(z = 5) ? 1 : z", "true", "an Int32 method reads a local that some path does not assign", false},
       {"y", "x", PREDICATE_CONDITION, false},
       {"y", "add(x)", PREDICATE_CONDITION, false},
@@ -134,8 +132,7 @@ describe "native instance methods that return a Bool" do
       {"y", "return x if x > y\n    false", PREDICATE_CONDITION, false},
       {"y", "x > y unless any?", "each arm of a conditional value in an Int32 method needs a value", false},
       {"y", "if x > y\n      true\n    else\n      3\n    end", PREDICATE_CONDITION, false},
-      {"y", "any? == big?(x)", PREDICATE_TARGET, true},
-      {"y", "x < y < 5", statement, true},
+      {"y", "x < y < 5", "a chain of comparisons", true},
     }.each do |pick, test, message, accepted|
       label = "#{pick} | #{test}"
       PredicateMatrix.with_project(predicate_source(pick, test)) do |_, project|

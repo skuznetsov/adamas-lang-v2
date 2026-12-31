@@ -4,11 +4,11 @@ private alias BoolLocalMatrix = AdamasV2::SpecSupport::NativeInstanceBuildMatrix
 private BOOL_LOCALS_SOURCE = File.read(File.join(__DIR__, "fixtures", "instance-bool-locals", "main.cr"))
 private BOOL_LOCALS_OUTPUT = "65\n0\n11001\n110\n10011\n5\n0\n15\n97\n-1\n3\n0\n94\n60\n2\n43021\n-5678\n54321\n4\n"
 
-private BOOL_OPERAND    = "a Bool parameter, local or field of an Int32 method stands only in a condition, in an assignment, as a Bool argument or as a Bool result"
+private BOOL_OPERAND    = "a Bool in an Int32 method stands only in a condition, in an assignment, as an argument or as a result"
 private BOOL_MIXED      = "a local or a parameter of an Int32 method holds either Int32 values or Bool values"
 private BOOL_FIELD      = "a field of an Int32 method gets a value of its own type, Int32 or Bool"
 private BOOL_UNASSIGNED = "an Int32 method reads a local that some path does not assign"
-private BOOL_CONDITION  = "a condition in an Int32 method joins comparisons of two Int32 values, Bool parameters, locals and fields, and calls that return a Bool with '&&', '||' and '!'"
+private BOOL_CONDITION  = "a condition in an Int32 method joins comparisons of two Int32 values, and other Bool values, with '&&', '||' and '!'"
 private BOOL_STATEMENT  = "an Int32 method supports only Int32 and Bool assignments"
 
 # `pick` returns an Int32 and `test?` a Bool. Both can reach the other methods.
@@ -150,11 +150,8 @@ describe "native Bool locals in instance methods" do
       {"z = x > y ? true : 3\n    y", "true", BOOL_CONDITION, true},
       {"z = x > y ? 3 : true\n    y", "true", BOOL_CONDITION, true},
       {"z = x && y\n    y", "true", BOOL_CONDITION, true},
-      {"(z = x > y) ? 1 : 2", "true", BOOL_CONDITION, true},
-      {"z = x > y\n    z & any? ? 1 : 2", "true", BOOL_CONDITION, true},
-      {"z = x > y\n    z\n    y", "true", BOOL_OPERAND, true},
-      {"z = x > y\n    z == any? ? 1 : 2", "true", BOOL_OPERAND, true},
-      {"z = x > y\n    z ||= any?\n    y", "true", BOOL_STATEMENT, true},
+      {"z = x > y\n    z == x ? 1 : 2", "true", BOOL_OPERAND, true},
+      {"z = x > y\n    z ||= x\n    y", "true", BOOL_OPERAND, true},
       {"z = nil\n    y", "true", BOOL_STATEMENT, true},
       {"y", "z = x\n    z", BOOL_CONDITION, false},
       {"y", "z = x > y\n    z = x\n    true", BOOL_MIXED, true},

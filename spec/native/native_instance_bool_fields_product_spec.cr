@@ -4,10 +4,10 @@ private alias BoolFieldMatrix = AdamasV2::SpecSupport::NativeInstanceBuildMatrix
 private BOOL_FIELDS_SOURCE = File.read(File.join(__DIR__, "fixtures", "instance-bool-fields", "main.cr"))
 private BOOL_FIELDS_OUTPUT = "210110\n101001\n1\n210010\n3\n211111\n4\n311110\n0\n301010\n50\n110001\n0\n100101\n6\n700101\n-50\n0\n900101\n6\n5\n-8\n0\n0\n0\n0\n301010\n"
 
-private FIELD_OPERAND   = "a Bool parameter, local or field of an Int32 method stands only in a condition, in an assignment, as a Bool argument or as a Bool result"
+private FIELD_OPERAND   = "a Bool in an Int32 method stands only in a condition, in an assignment, as an argument or as a result"
 private FIELD_TYPE      = "a field of an Int32 method gets a value of its own type, Int32 or Bool"
 private FIELD_MIXED     = "a local or a parameter of an Int32 method holds either Int32 values or Bool values"
-private FIELD_CONDITION = "a condition in an Int32 method joins comparisons of two Int32 values, Bool parameters, locals and fields, and calls that return a Bool with '&&', '||' and '!'"
+private FIELD_CONDITION = "a condition in an Int32 method joins comparisons of two Int32 values, and other Bool values, with '&&', '||' and '!'"
 private FIELD_STATEMENT = "an Int32 method supports only Int32 and Bool assignments"
 private FIELD_NAME      = "an Int32 method uses only its locals and the Int32 and Bool fields of its receiver"
 private FIELD_MAIN      = "a Bool argument of a call in the main program is true or false"
@@ -119,11 +119,8 @@ describe "native Bool fields of instances" do
       {"@b = @on\n    1", FIELD_TYPE, true},
       {"@inner = @on\n    1", FIELD_NAME, true},
       {"x = @on\n    1", FIELD_MIXED, true},
-      {"@on\n    1", FIELD_OPERAND, true},
-      {"@on == @off ? 1 : 2", FIELD_OPERAND, true},
-      {"@on & @off ? 1 : 2", FIELD_CONDITION, true},
-      {"(@on = x > 2) ? 1 : 2", FIELD_CONDITION, true},
-      {"@on ||= x > 2\n    1", FIELD_STATEMENT, true},
+      {"@on == @b ? 1 : 2", FIELD_OPERAND, true},
+      {"@on ||= x\n    1", FIELD_OPERAND, false},
     }.each do |pick, message, accepted|
       refuse_bool_field(bool_field_source(pick), message, accepted, pick)
     end

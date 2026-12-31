@@ -36,13 +36,14 @@ describe "ProductCompiler Int32 operators in methods" do
   it "refuses other operators" do
     supported = "an Int32 method supports only Int32 and Bool assignments"
     condition = "a condition in an Int32 method joins comparisons of two Int32 values"
+    operand = "a Bool in an Int32 method stands only in a condition"
     {
       {"    x - y\n", "    +x\n", supported},
       {"    if x >= y\n", "    if x & y\n", condition},
       {"    if x >= y\n", "    if !x\n", condition},
       {"    if x >= y\n", "    if x > y || x\n", condition},
       {"    if x >= y\n", "    if x\n", condition},
-      {"    if x >= y\n", "    if (x >= y) == true\n", supported},
+      {"    if x >= y\n", "    if (x >= y) == 1\n", operand},
       {"    if x >= y\n", "    if x == nil\n", supported},
     }.each do |before, after, message|
       operator_text.scan(before).size.should eq(1), before
