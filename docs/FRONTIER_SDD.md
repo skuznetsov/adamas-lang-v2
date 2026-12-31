@@ -14,11 +14,66 @@ bootstrap a way to split implementation files without global name lookup.
 | Priority | Direction | Evidence for the next decision |
 | --- | --- | --- |
 | P0 | [`adamas explain`](#explaining-scheduled-programs) for memory, effects and optimization choices | Compare target layout, retained awaits and allocation proof across changes. Current reports cover scheduled programs. Expand effect explanations as new library operations land. |
-| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. [Complete output](#complete-writes-from-a-borrowed-view) drains a view. [Owned reads](#checked-ownership-of-stream-bytes) pair with fixed-storage input. [Heap budgets](#live-byte-buffer-budgets) account for parallel owners. [Encoding and copying](#encoding-strings-and-copying-byte-values) pair caller storage with owned results. [Formatting](#formatting-one-value) applies both contracts to numbers and strings. |
+| P0 | [Standard library review and paired APIs](ADAMAS_STDLIB_SDD.md) | [Exact input](#typed-exact-input) isolates stream failures. The [shared decoder](#one-checked-byte-decoder) consumes C and scheduled input. [Complete output](#complete-writes-from-a-borrowed-view) drains a view. [Owned reads](#checked-ownership-of-stream-bytes) pair with fixed-storage input. [Heap budgets](#live-byte-buffer-budgets) account for parallel owners. [Encoding and copying](#encoding-strings-and-copying-byte-values) pair caller storage with owned results. [Formatting](#formatting-one-value) applies both contracts to numbers and strings. [Decimal parsing](#parsing-decimal-numbers) consumes text or a borrowed view in place. |
 | P1 | Checked `derive` and code generation | Show expanded code, source locations, imported dependencies and inferred effects. Refuse a hidden allocation under `no alloc`. |
 | P1 | Executable guide for AI agents | Compile and run the documented examples, and check the expected diagnostics of invalid examples. |
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
+
+## Parsing decimal numbers
+
+**Step 89 · 2026-12-30.** At `c1fc4e36` a plain `parse_int("42")`
+export could not enter scheduled lowering. [Both parsers](ADAMAS_STDLIB_SDD.md#parsing-decimal-numbers)
+now return typed outcomes for one complete decimal field. A directly
+visible function of the same name retains its original meaning and ABI.
+A synchronous slice helper can propagate `ParseError` locally or across
+an explicit import. A worker can propagate the same failure through
+`await`. Parsing adds no suspension or task. Large borrowed fields take
+linear time in one turn, so cancellation waits until a scheduling point.
+
+[Lowering](../src/adamas_v2/native/scheduler/parse.cr) resolves a slice
+against its owner's initialized extent or selects immutable bytes by
+the scheduled string ID. The pointer exists only during the call.
+[The decimal reader](../src/adamas_v2/native/scheduler/parse.c) validates
+every byte before reporting range failure. It accumulates an unsigned
+magnitude for `Int32` and an exact scaled integer for `Float64`. At
+most 768 significant decimal digits plus a nonzero-tail flag suffice.
+A dyadic rounding boundary with a negative binary exponent has an odd
+coefficient below 2^54 and denominator at most 2^1075. Its decimal
+coefficient is below `2^54 * 5^1075 < 10^768`. Larger integral boundaries
+need at most 309 digits. A discarded nonzero suffix can only change
+a tie. Keep the [fixed limb capacity](../src/adamas_v2/native/scheduler/float_math.c)
+and this argument together if the precision or exponent range changes.
+
+The [runtime formatter](../src/adamas_v2/native/scheduler/float_output.c)
+uses exact rounding intervals when input can produce new binary64
+values. It stops at the shortest decimal that rounds back and breaks
+ties to even. The longest spelling, `-1.7976931348623157e+308`, needs
+24 bytes. The [CLI checks](../spec/cli/explain_heap_spec.cr) accept
+that budget for `format(parsed)` and reject 23. The parser itself has
+no buffer allocation site. Its fixed numeric temporaries live on the C
+stack, outside the reported `ad_run` and heap payload bounds.
+
+Both IR profiles [validate each constant](../src/adamas_v2/native/scheduler/parse_literals.cr)
+against the exact decoded bytes and its single address use in the string
+dispatcher. Recheck the generated IR and object on toolchain changes.
+Linux x86-64 places each literal at the start of its own read-only
+section to preserve the existing relocation check. On Linux AArch64 a
+tail call could leave a second return without a local canary check.
+The two dispatch helpers disable tail calls on that target under
+`no alloc`. The ELF instruction and import rules stay unchanged.
+
+The [contract tests](../spec/native/adamas_scheduler_parse_contract_spec.cr)
+cover a read-only view next to an inaccessible page, exact midpoints
+and a late digit beyond the retained precision, moved owners, invalid
+loans, mismatched failure types, allocation attempts under `no alloc`
+and changes to literal IR.
+[Native input and replay](../spec/native/fixtures/hosted_scheduler/parse_stream.c)
+distinguish a truncated read from malformed text and check heap counters
+while reusing the same storage for output. The [Linux tests](../spec/native/adamas_scheduler_linux_spec.cr)
+cross-compile for AArch64 and x86-64 and inspect the published objects.
+Run the hosted clients on macOS ARM64. Cross-compilation alone does
+not establish Linux runtime behavior.
 
 ## Formatting one value
 
@@ -36,10 +91,11 @@ signed words before converting to unsigned magnitude. The
 [runtime](../src/adamas_v2/native/scheduler/runtime.c) counts decimal
 digits before writing them backwards in the checked destination.
 This covers the minimum signed value without negating a signed integer.
-Strings use the UTF-8 encoder. Each finite float spelling is keyed by
-precision and canonical bits. Revisit this closed set before adding
-runtime float input or arithmetic. Recheck the emitted bytes when
-changing the pinned compiler. Code size grows with distinct spellings.
+Strings use the UTF-8 encoder. For a closed literal domain, each
+finite float spelling is keyed by precision and canonical bits. Code
+size grows with distinct spellings. [Step 89](#parsing-decimal-numbers)
+extends the formatter to runtime binary64 inputs. Recheck the emitted
+bytes when changing the pinned compiler.
 
 The [native clients](../spec/native/adamas_scheduler_format_spec.cr)
 check byte values, exact capacities, empty output and retry after an

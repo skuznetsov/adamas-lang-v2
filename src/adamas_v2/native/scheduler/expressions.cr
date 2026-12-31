@@ -144,6 +144,7 @@ module AdamasV2
           if node.name.in?("format", "format_into") && !callable_named?(node.name.not_nil!)
             return format_call(node, args, allow_outcome)
           end
+          return parse_number(node, args, allow_outcome) if parser_call?(node)
           if node.name == "sleep_ms" && args.size == 1
             ms = timeout(args.first)
             return effect("ad_sleep(r, t, #{ms});")

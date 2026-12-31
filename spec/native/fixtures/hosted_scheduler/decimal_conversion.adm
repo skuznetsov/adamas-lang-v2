@@ -1,0 +1,28 @@
+async def convert(text : String) : Float64 fails ParseError no alloc
+  try parse_float(text)
+end
+
+fun decimal(index : Int32) : Int32 no alloc
+  scope do
+    dst = StaticArray(UInt8, 24).uninitialized
+    match await convert("-1.7976931348623157e308")
+    when ok(value)
+      match format_into(dst, value)
+      when ok(count)
+        match parse_float(dst.slice(0, count))
+        when ok(check)
+          if check == value && count == 24
+            dst[index]
+          else
+            -1
+          end
+        else -2
+        end
+      else -3
+      end
+    when ParseError::Invalid(i) then i
+    when ParseError::Overflow(i) then i
+    when ParseError::Underflow(i) then i
+    end
+  end
+end

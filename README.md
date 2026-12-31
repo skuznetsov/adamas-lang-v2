@@ -213,6 +213,35 @@ project=spec/native/fixtures/hosted_scheduler
 ./adamas explain --check heap_peak_format_cancel.adm --project-root "$project" --mode release --max-heap-bytes 20
 ```
 
+### Parse a decimal field
+
+Use `parse_int` for `Int32` or `parse_float` for `Float64`. Both read a
+`String` or `Slice(UInt8)` directly. This C entry accepts port numbers
+from 1 through 65535. It reserves zero for invalid input.
+
+```crystal
+fun port(input : BorrowedBytes) : Int32 no alloc
+  match parse_int(input.slice)
+  when ok(n)
+    if n >= 1 && n <= 65535
+      n
+    else
+      0
+    end
+  else 0
+  end
+end
+```
+
+Inside a `fails ParseError` helper, use `try parse_float(text)` to
+keep the typed error and its byte offset. See the [grammar and byte offsets](docs/ADAMAS_STDLIB_SDD.md#parsing-decimal-numbers)
+and the [stream example](spec/native/fixtures/hosted_scheduler/parse_stream.adm).
+
+```sh
+project=spec/native/fixtures/hosted_scheduler
+./adamas explain --check parse_borrowed.adm --project-root "$project" --mode release --require-no-alloc --max-heap-bytes 0
+```
+
 ### Keep a scheduler baseline in Git
 
 Save a known-good build once, then commit `scheduler.json` with the

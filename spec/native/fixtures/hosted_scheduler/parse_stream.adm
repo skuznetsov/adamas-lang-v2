@@ -1,0 +1,18 @@
+fun render(feed : BorrowedInt32, count : Int32, index : Int32) : Int32 no alloc
+  buffer = StaticArray(UInt8, 32).uninitialized
+  match await feed.read_exactly_into(buffer, count)
+  when ok(n)
+    match parse_float(buffer.slice(0, n))
+    when ok(value)
+      match format_into(buffer, value)
+      when ok(size) then size * 256 + buffer[index]
+      else -1
+      end
+    when ParseError::Invalid(i) then 0 - 100 - i
+    when ParseError::Overflow(i) then 0 - 200 - i
+    when ParseError::Underflow(i) then 0 - 300 - i
+    end
+  when ExactReadError::Truncated(got) then 0 - 400 - got
+  else -2
+  end
+end

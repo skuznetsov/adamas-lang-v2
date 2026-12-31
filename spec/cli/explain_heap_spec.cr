@@ -353,6 +353,45 @@ describe "adamas explain heap limits" do
       human, _ = invoke.call(scratch, %w(main.adm), 0)
       human.should contain("format_into  <= 11 bytes  caller storage, no allocation, BufferError::TooSmall")
 
+      # The result may be any finite Float64 even with no float literals.
+      File.write(main, <<-ADM)
+        fun decimal() : Int32
+          match parse_float("-1.7976931348623157e308")
+          when ok(x)
+            match format(x)
+            when ok(buf) then buf.size
+            else -2
+            end
+          else -1
+          end
+        end
+        ADM
+      invoke.call(scratch, %w(--baseline parsed.json main.adm --json), 0)
+      parsed, _ = invoke.call(scratch, %w(--check --baseline parsed.json main.adm --max-heap-bytes 24 --json), 0)
+      report = JSON.parse(parsed)["report"]["after"]
+      report["memory"]["heap_peak_bytes"].as_i.should eq(24)
+      report["buffer_operations"][0]["bytes_bound"].as_i.should eq(24)
+      invoke.call(scratch, %w(--check main.adm --max-heap-bytes 23 --json), 3)
+
+      File.write(main, <<-ADM)
+        fun digits(input : BorrowedBytes) : Int32 no alloc
+          match parse_float(input)
+          when ok(value)
+            match parse_int("42")
+            when ok(n) then n
+            else -2
+            end
+          else -1
+          end
+        end
+        ADM
+      invoke.call(scratch, %w(--baseline parse.json main.adm --json), 0)
+      proof, _ = invoke.call(scratch, %w(--check --baseline parse.json main.adm --require-no-alloc --max-heap-bytes 0 --json), 0)
+      report = JSON.parse(proof)["report"]["after"]
+      %w(source ir object).each { |key| report["no_alloc"][key].as_bool.should be_true }
+      report["memory"]["heap"]["sites"].as_a.should be_empty
+      report["memory"]["heap_peak_bytes"].as_i.should eq(0)
+
       ["not-a-number", "9223372036854775808"].each do |value|
         usage_json, err = invoke.call(scratch, [
           "--check", "main.adm", "--max-heap-bytes", value, "--json",

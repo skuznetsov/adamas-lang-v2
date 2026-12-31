@@ -168,6 +168,27 @@ end
 
 describe "Linux scheduler no alloc publication" do
   {"aarch64", "x86_64"}.each do |arch|
+    it "proves decimal parsing over borrowed bytes and interned strings on #{arch}" do
+      {"parse_borrowed", "decimal_conversion", "parse_numbers"}.each do |fixture|
+        source = File.read(File.join(__DIR__, "fixtures/hosted_scheduler", "#{fixture}.adm"))
+        AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-parse") do |dir|
+          result = LinuxSchedulerSpec.compile(dir, source, arch, "release", explain: true)
+          result.success?.should be_true, result.diagnostic.try(&.message)
+          report = result.explanation.not_nil!
+          report.no_alloc?.should be_true
+          report.heap.not_nil!.peak_bytes.should eq(0)
+          if fixture == "decimal_conversion"
+            report.buffer_operations.map(&.bytes_bound).should eq([24])
+          elsif fixture == "parse_borrowed"
+            report.buffer_operations.should be_empty
+          end
+          published = LinuxSchedulerSpec.compile(dir, source, arch, "release")
+          published.success?.should be_true, published.diagnostic.try(&.message)
+          LinuxSchedulerSpec.check_elf(published.export_paths.not_nil![:object_path], arch, 1)
+        end
+      end
+    end
+
     it "proves bounded formatting with runtime integers and transported floats on #{arch}" do
       decimal = <<-ADM
         fun packet(n : Int32) : Int32 no alloc

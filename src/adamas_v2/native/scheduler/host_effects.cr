@@ -7,7 +7,8 @@ module AdamasV2
   # and caller names. A generated helper is the only place a transition to
   # the kernel may occur. There are no approved external function calls.
   class SchedulerHostEffects
-    def initialize(@io : Bool, @timer : Bool, @read : Bool, @write : Bool, @watch : Bool = false, @admission_fds : Int32 = 1)
+    def initialize(@io : Bool, @timer : Bool, @read : Bool, @write : Bool, @watch : Bool = false, @admission_fds : Int32 = 1,
+                   @literals : Hash(String, Int32)? = nil)
     end
 
     def verify!(ir : String, span : SourceSpan, target : String) : Set(String)
@@ -21,7 +22,7 @@ module AdamasV2
 
     def failure(ir : String, traps = Set(String).new, target = SchedulerKernel::TARGET) : String?
       if SchedulerKernel.linux?(target)
-        return LinuxSchedulerHostEffects.new(@io, @timer, @read, @write, target, @watch, @admission_fds).failure(ir, traps)
+        return LinuxSchedulerHostEffects.new(@io, @timer, @read, @write, target, @watch, @admission_fds, @literals).failure(ir, traps)
       end
       return "unsupported scheduler kernel ABI" unless target == SchedulerKernel::TARGET
       protected_groups = Set(String).new
@@ -46,6 +47,7 @@ module AdamasV2
       return "missing protected scheduler definitions" if functions.empty?
 
       called = Set(String).new
+      data = SchedulerParseLiterals.new(@literals)
       caller = ""
       ir.each_line do |line|
         if line.starts_with?("define ")
@@ -57,6 +59,8 @@ module AdamasV2
         elsif line.starts_with?("declare ")
           name = line.match(/@([^ (]+)\(/).try(&.[1])
           return "unsupported scheduler declaration" unless name && intrinsic?(name)
+        elsif line.starts_with?("@ad_parse_text_") || line.starts_with?("  store ptr @ad_parse_text_")
+          return "unverified parser literal" unless data.accept?(line, caller)
         elsif line.includes?(" asm ")
           unless helpers.includes?(caller) && template?(caller, line) && traps.add?(caller)
             return "unverified kernel transition in #{caller}"
@@ -77,6 +81,7 @@ module AdamasV2
           return "unsupported scheduler control transfer"
         end
       end
+      return "incomplete parser literals" unless data.complete?
       return "incomplete kernel helper" unless helpers == traps && helpers == called
       nil
     end

@@ -19,7 +19,6 @@ module AdamasV2
                end
         bits = literal.value.to_u64!
       elsif literal = node.float_literal
-        # No arithmetic or external input can introduce new float bits.
         # Equality and formatting share one representation for both zeroes.
         raw = literal.raw_spelling.sub(/_?f(32|64)\z/, "").delete('_')
         if literal.kind.float32?

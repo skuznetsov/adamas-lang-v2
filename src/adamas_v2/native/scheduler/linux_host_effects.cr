@@ -1,11 +1,13 @@
 require "set"
 require "./kernel"
+require "./parse_literals"
 
 module AdamasV2
   # Check Clang's unoptimized IR before kernel calls lose their source names.
   # The object proof checks the corresponding machine instructions separately.
   class LinuxSchedulerHostEffects
-    def initialize(@io : Bool, @timer : Bool, @read : Bool, @write : Bool, @target : String, @watch : Bool = false, @admission_fds : Int32 = 1)
+    def initialize(@io : Bool, @timer : Bool, @read : Bool, @write : Bool, @target : String, @watch : Bool = false, @admission_fds : Int32 = 1,
+                   @literals : Hash(String, Int32)? = nil)
     end
 
     def failure(ir : String, traps = Set(String).new) : String?
@@ -43,6 +45,7 @@ module AdamasV2
 
       called = Set(String).new
       transitions = Set(String).new
+      data = SchedulerParseLiterals.new(@literals, @target == SchedulerKernel::LINUX_X86_64)
       caller = ""
       ir.each_line do |line|
         if line.starts_with?("define ")
@@ -54,6 +57,8 @@ module AdamasV2
         elsif line.starts_with?("declare ")
           name = line.match(/@([^ (]+)\(/).try(&.[1])
           return "unsupported scheduler declaration" unless name && intrinsic?(name)
+        elsif line.starts_with?("@ad_parse_text_") || line.starts_with?("  store ptr @ad_parse_text_")
+          return "unverified parser literal" unless data.accept?(line, caller)
         elsif line.includes?(" asm ")
           unless helpers.includes?(caller) && template?(caller, line) && transitions.add?(caller)
             return "unverified kernel transition in #{caller}"
@@ -76,6 +81,7 @@ module AdamasV2
           return "unsupported scheduler control transfer"
         end
       end
+      return "incomplete parser literals" unless data.complete?
       return "incomplete kernel helper" unless helpers == transitions && helpers == called
       traps.concat(transitions)
       nil

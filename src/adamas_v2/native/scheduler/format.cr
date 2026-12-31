@@ -46,10 +46,28 @@ module AdamasV2
       "(((uint64_t)(uint32_t)(#{source.words[1]}) << 32) | (uint32_t)(#{low}))"
     end
 
-    # Scheduled floats are finite literals transported as canonical words.
-    # Compute their shortest representations in the compiler. No float
-    # conversion, locale, scratch allocation or libc call enters the task.
+    # A sign, 17 significant digits, a point and an exponent such as e-324.
+    private FLOAT64_BYTES = 24
+
+    # Only parsed Float64 values can escape the closed literal domain.
+    # The formatter then has to handle every finite binary64 value.
     private def emit_float_formatter(io : IO, name : String) : Nil
+      if @parse_float && name == "Float64"
+        io << {{ read_file("#{__DIR__}/float_output.c") }} << "\n"
+        io << <<-C
+          static void ad_format_Float64(ad_run *r, ad_task *t, uint64_t bits, int owned, int dst) {
+              uint8_t text[#{FLOAT64_BYTES}];
+              int n = ad_float_text(bits, text);
+              if (n <= 0 || n > #{FLOAT64_BYTES}) { ad_fail(r, AD_INVALID, n); return; }
+              volatile uint8_t *p = ad_buffer_begin(r, t, n, owned, dst);
+              if (!p) return;
+              for (int i = 0; i < n; ++i) p[i] = text[i];
+              t->read_count = n;
+          }
+
+          C
+        return
+      end
       io << "static void ad_format_#{name}(ad_run *r, ad_task *t, uint64_t bits, int owned, int dst) {\n  switch (bits) {\n"
       @float_spellings[name].each do |bits, text|
         io << "  case UINT64_C(#{bits}): "

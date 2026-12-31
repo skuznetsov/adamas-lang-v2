@@ -60,7 +60,12 @@ module AdamasV2
     BufferError = SchedulerValueType.new("BufferError", 2, variants: {
       "TooSmall" => [Int],
     })
-    BUILTIN_ERRORS = {ExactReadError, WriteError, ReadError, AllocationError, BufferError}
+    ParseError = SchedulerValueType.new("ParseError", 2, variants: {
+      "Invalid"   => [Int],
+      "Overflow"  => [Int],
+      "Underflow" => [Int],
+    })
+    BUILTIN_ERRORS = {ExactReadError, WriteError, ReadError, AllocationError, BufferError, ParseError}
 
     def int? : ::Bool
       self == Int

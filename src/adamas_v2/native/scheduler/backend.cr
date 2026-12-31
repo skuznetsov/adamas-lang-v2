@@ -10,6 +10,7 @@ require "./read_buffer"
 require "./owned_buffer"
 require "./buffer_pairs"
 require "./format"
+require "./parse"
 require "./byte_slices"
 require "./synchronous_helpers"
 require "./module_callables"
@@ -46,8 +47,9 @@ module AdamasV2
     end
 
     def host_effects : SchedulerHostEffects
-      return SchedulerHostEffects.new(false, false, false, false) if replay?
-      SchedulerHostEffects.new(@has_io, @has_timer, @has_read, @has_write, @has_mux_io, admission_fds)
+      literals = @strings if @parse_string
+      return SchedulerHostEffects.new(false, false, false, false, literals: literals) if replay?
+      SchedulerHostEffects.new(@has_io, @has_timer, @has_read, @has_write, @has_mux_io, admission_fds, literals)
     end
 
     # Share the exact admission directions with the generated C contract.
@@ -105,6 +107,7 @@ module AdamasV2
         io << "#define AD_IO_SPAN 1\n" if quantum && (@has_read || @has_write)
         @storage.emit(io, admission_fds, @has_mux) if no_alloc?
         io << RUNTIME << "\n"
+        emit_parsers(io)
         emit_encoder(io) if @has_encoder
         @float_formats.each { |name| emit_float_formatter(io, name) }
         if @has_io || replay?

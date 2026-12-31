@@ -1,0 +1,35 @@
+def integer_token(token : Slice(UInt8)) : Int32 no alloc
+  match parse_int(token)
+  when ok(n) then n
+  when ParseError::Invalid(i) then 100 + i
+  when ParseError::Overflow(i) then 200 + i
+  when ParseError::Underflow(i) then 300 + i
+  end
+end
+
+fun number(input : BorrowedBytes, offset : Int32, count : Int32, kind : Int32) : Int32 no alloc
+  window = input.slice(offset)
+  if kind == 0
+    integer_token(window.slice(0, count))
+  else
+    match parse_float(window.slice(0, count))
+    when ok(x)
+      if x == 0.0
+        0
+      elsif x == 1.0
+        1
+      elsif x == 1.0000000000000002
+        2
+      elsif x == 5.0e-324
+        3
+      elsif x == 1.7976931348623157e308
+        4
+      else
+        5
+      end
+    when ParseError::Invalid(i) then 100 + i
+    when ParseError::Overflow(i) then 200 + i
+    when ParseError::Underflow(i) then 300 + i
+    end
+  end
+end

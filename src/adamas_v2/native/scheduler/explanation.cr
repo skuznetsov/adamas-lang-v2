@@ -139,6 +139,7 @@ module AdamasV2
       # each closed domain separately once the dispatcher is final.
       bounds = {"String" => @strings.each_key.max_of?(&.bytesize) || 0}
       @float_spellings.each { |name, values| bounds[name] = values.each_value.max_of?(&.bytesize) || 0 }
+      bounds["Float64"] = FLOAT64_BYTES if @parse_float
       heap = if @has_owned_buffer
                waits = @has_io || @has_timer || @has_mux || @has_failure || @has_race || @has_settlement || @has_completions || @has_continuation
                @heap_analysis.not_nil!.explanation(layout.task_capacity, @cases, waits, bounds)

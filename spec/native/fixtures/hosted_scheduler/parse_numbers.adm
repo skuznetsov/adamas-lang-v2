@@ -1,0 +1,68 @@
+async def integer_text(mode : Int32) : String no alloc
+  if mode == 0
+    "0"
+  elsif mode == 1
+    "+2147483647"
+  elsif mode == 2
+    "-2147483648"
+  elsif mode == 3
+    ""
+  elsif mode == 4
+    "+"
+  elsif mode == 5
+    "-"
+  elsif mode == 6
+    " 1"
+  elsif mode == 7
+    "1 "
+  elsif mode == 8
+    "1x"
+  elsif mode == 9
+    "2147483648"
+  elsif mode == 10
+    "-2147483649"
+  else
+    "+2147483648x"
+  end
+end
+
+async def integer_slice_text(mode : Int32) : String no alloc
+  if mode == 12
+    "x+2147483647y"
+  else
+    "x+2147483648z"
+  end
+end
+
+fun parse_numbers(mode : Int32) : Int32 no alloc
+  buffer = StaticArray(UInt8, 13).uninitialized
+  if mode < 12
+    scope do
+      text = await integer_text(mode)
+      match parse_int(text)
+      when ok(value) then value
+      when ParseError::Invalid(offset) then 1000 + offset
+      when ParseError::Overflow(offset) then 2000 + offset
+      when ParseError::Underflow(offset) then 3000 + offset
+      end
+    end
+  elsif mode < 14
+    scope do
+      text = await integer_slice_text(mode)
+      match text.encode_into(buffer)
+      when ok(count)
+        outer = buffer.slice(0, count)
+        inner = outer.slice(1, count - 2)
+        match parse_int(inner)
+        when ok(value) then value
+        when ParseError::Invalid(offset) then 1000 + offset
+        when ParseError::Overflow(offset) then 2000 + offset
+        when ParseError::Underflow(offset) then 3000 + offset
+        end
+      when BufferError::TooSmall(required) then -10 - required
+      end
+    end
+  else
+    -100
+  end
+end

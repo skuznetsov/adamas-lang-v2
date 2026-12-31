@@ -15,7 +15,8 @@ module AdamasV2
     end
 
     private def register_sync_helper(node : SyntaxNode, name : String, params : Array(Tuple(String, Kind)), task : Kind) : Nil
-      if @tree.adamas_async_worker?(name) || (task.failure && !@module_values) || name.in?("await", "scope", "listen")
+      unsupported_failure = task.failure && !@module_values && task.failure != Kind::ParseError
+      if @tree.adamas_async_worker?(name) || unsupported_failure || name.in?("await", "scope", "listen")
         reject(node, "expected an ordinary synchronous helper")
       end
       if params.any? { |_, kind| kind == Kind::OwnedBytes }
@@ -70,7 +71,7 @@ module AdamasV2
       if node.kind.call?
         case node.call_form
         when CallForm::Implicit, CallForm::ImplicitArguments, CallForm::ParenthesizedDirect
-          forbidden = !helper_scope.has_key?(node.name)
+          forbidden = !helper_scope.has_key?(node.name) && !parser_call?(node)
           reject_hidden_sync_helper(node) if forbidden
         when CallForm::Receiver, CallForm::ReceiverParenthesized
           receiver = children(node).first
@@ -165,6 +166,10 @@ module AdamasV2
       @profile_offsets = nil
       storage, @storage = @storage, RunStorage.new
       facts, @facts = @facts, nil
+      # Dead helpers must not introduce parser globals or change the
+      # formatting bound for runtime values in the published dispatcher.
+      strings, @strings = @strings, @strings.dup
+      parsers = {@parse_slice, @parse_string, @parse_float}
       @sync_helpers.each do |helper|
         next if @helper_checked.includes?(helper.node.ref)
         @frame = Frame.new
@@ -172,6 +177,8 @@ module AdamasV2
         lower_sync_helper(helper.node, helper, dst, nil)
       end
       @frame = parent
+      @strings = strings
+      @parse_slice, @parse_string, @parse_float = parsers
       @storage = storage
       @facts = facts
       @cases, @local_edges, @profile_offsets, @has_loop = cases, edges, offsets, looped

@@ -266,16 +266,22 @@ describe "explicit Adamas module visibility" do
     end
   end
 
-  it "keeps the scalar C ABI for direct imports named format and format_into" do
+  it "keeps the scalar C ABI for direct imports named like numeric conversions" do
     with_adamas_modules do |project, session, compiler|
       File.write(File.join(project, "main.adm"), <<-ADM
         import "./dep"
         fun score(n : Int32) : Int32 no alloc
-          format_into(format(n), 1)
+          parse_float(format_into(format(parse_int(n)), 1))
         end
         ADM
       )
       File.write(File.join(project, "dep.adm"), <<-ADM
+        export def parse_int(n : Int32) : Int32 no alloc
+          n + 1
+        end
+        export def parse_float(n : Int32) : Int32 no alloc
+          n - 1
+        end
         export def format(n : Int32) : Int32 no alloc
           n + 1
         end

@@ -12,6 +12,47 @@ Apply the
 [language rules](ADAMAS_LANGUAGE_DESIGN_SDD.md) and
 [hybrid memory model](MEMORY_SDD.md) to both borrowed and owned forms.
 
+## Parsing decimal numbers
+
+**Step 89 · 2026-12-30.** Both operations consume one whole scheduled
+`String` or `Slice(UInt8)` and return a scalar. Use `match` or propagate
+the result with `try` in a `fails ParseError` helper or worker.
+
+| Call | Success type | Accepted ASCII decimal syntax |
+| --- | --- | --- |
+| `parse_int(input)` | `Int32` | `[+-]?[0-9]+` |
+| `parse_float(input)` | `Float64` | `[+-]?[0-9]+(\.[0-9]+)?([eE][+-]?[0-9]+)?` |
+
+Leading zeroes are allowed. Whitespace, embedded NUL, separators,
+base prefixes, non-ASCII digits, NaN and infinity are invalid. The
+parser checks syntax before reporting a range error. Both calls use
+the same exhaustive error type. Each offset counts bytes from the
+start of the supplied view, even inside a larger buffer.
+
+| Error | Offset |
+| --- | --- |
+| `ParseError::Invalid(i)` | First unexpected byte, or the input length for a missing digit. `"1e+"` gives 3. |
+| `ParseError::Overflow(i)` | First digit beyond the signed integer limit, or the input length if rounding the float would give infinity. |
+| `ParseError::Underflow(i)` | Input length when a nonzero decimal rounds to zero. Only `parse_float` produces this case. |
+
+Float conversion rounds to nearest with ties to even. Subnormals are
+valid. For example, `"5e-324"` gives the smallest positive binary64
+value and `"1e-324"` gives `Underflow(6)`. Both signs of exact zero
+produce the scheduler's canonical positive zero, which formats as `"0.0"`.
+
+The call reads the initialized bytes in place. It never changes their
+extent, retains a pointer, adds a terminator or creates a string copy.
+A view of an existing `ByteBuffer` is valid while its owner is live.
+The owner's allocation still counts towards the whole-program effect.
+A malformed view remains a bounds or lifetime error. No parsing error
+can turn an invalid view into a readable one.
+
+Parsing is synchronous. A very long borrowed field can delay another
+task until the next scheduling point. Use explicit field lengths for
+stream protocols. [The stream example](../spec/native/fixtures/hosted_scheduler/parse_stream.adm)
+handles a truncated read separately from a complete but malformed field
+and reuses the input buffer for output.
+
 ## Formatting numbers and strings
 
 **Step 88 · 2026-12-30.** Use one value per call in a scheduled
@@ -23,15 +64,16 @@ of other types.
 | --- | --- | --- |
 | `Int32`, `Int64` | Signed decimal, minus sign only for negatives | 11, 20 |
 | `UInt8`, `UInt32`, `UInt64` | Unsigned decimal, including `"0"` | 3, 10, 20 |
-| `Float32`, `Float64` | Shortest round-trip spelling at the declared precision, both zeroes become `"0.0"` | Longest spelling for that type in the lowered program |
+| `Float32`, `Float64` | Shortest round-trip spelling at the declared precision, both zeroes become `"0.0"` | 24 for runtime binary64 input, otherwise the longest spelling of that type in the lowered program |
 | `String` | Same decoded bytes as `text.encode` | Longest decoded string in the lowered program |
 
 For example, `255_u8` produces the three digits `255`. To preserve a
 single raw byte, use `copy_into` on an initialized byte array or tuple.
-Scheduled floats currently come from finite literals and can travel
-through tasks. The compiler prepares their spellings using the pinned
-Crystal formatter. Adding a new source of float bits requires revisiting
-the conversion and the bound together.
+For a closed set of float literals the compiler prepares spellings with
+the pinned Crystal formatter. When `parse_float` is present, the runtime
+can format any finite binary64 value. An indirect `Float64` then has a
+24-byte bound. Direct literals retain their exact lengths. Revisit both
+the conversion and the bound when adding new sources of float bits.
 
 - `format_into(dst, value)` replaces a task-local fixed buffer or a live,
   exclusively held `ByteBuffer`. Match the count or propagate with

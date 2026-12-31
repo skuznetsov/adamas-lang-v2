@@ -1,0 +1,133 @@
+async def float_text(mode : Int32) : String no alloc
+  if mode == 0
+    "0"
+  elsif mode == 1
+    "+12"
+  elsif mode == 2
+    "-12.50"
+  elsif mode == 3
+    "1e3"
+  elsif mode == 4
+    "1.25e-2"
+  elsif mode == 5
+    ""
+  elsif mode == 6
+    "+"
+  elsif mode == 7
+    ".5"
+  elsif mode == 8
+    "1."
+  elsif mode == 9
+    "1e"
+  elsif mode == 10
+    "1e+"
+  elsif mode == 11
+    " 1"
+  elsif mode == 12
+    "1 "
+  elsif mode == 13
+    "1e309"
+  elsif mode == 14
+    "1e-324"
+  elsif mode == 15
+    "1e309x"
+  elsif mode == 16
+    "5e-324"
+  elsif mode == 17
+    "1.00000000000000011102230246251565404236316680908203125"
+  else
+    "-0"
+  end
+end
+
+async def float_slice_text(mode : Int32) : String no alloc
+  if mode == 19
+    "x1.25e-2yz"
+  else
+    "x1e309yz"
+  end
+end
+
+async def dynamic_float(flag : Int32) : Float64 no alloc
+  if flag == 0
+    1.25
+  else
+    -0.125
+  end
+end
+
+fun parse_roundtrip(mode : Int32) : Int32 no alloc
+  buffer = StaticArray(UInt8, 64).uninitialized
+  if mode < 19
+    scope do
+      text = await float_text(mode)
+      match parse_float(text)
+      when ok(value)
+        if mode == 0 && value == 0.0
+          200
+        elsif mode == 1 && value == 12.0
+          201
+        elsif mode == 2 && value == -12.5
+          202
+        elsif mode == 3 && value == 1000.0
+          203
+        elsif mode == 4 && value == 0.0125
+          204
+        elsif mode == 16 && value == 5e-324
+          216
+        elsif mode == 17 && value == 1.0
+          217
+        elsif mode == 18 && value == 0.0
+          218
+        else
+          -1
+        end
+      when ParseError::Invalid(offset) then 1000 + offset
+      when ParseError::Overflow(offset) then 2000 + offset
+      when ParseError::Underflow(offset) then 3000 + offset
+      end
+    end
+  elsif mode < 21
+    scope do
+      text = await float_slice_text(mode)
+      match text.encode_into(buffer)
+      when ok(count)
+        outer = buffer.slice(0, count)
+        inner = outer.slice(1, count - 3)
+        match parse_float(inner)
+        when ok(value)
+          if mode == 19 && value == 0.0125
+            219
+          else
+            -2
+          end
+        when ParseError::Invalid(offset) then 1000 + offset
+        when ParseError::Overflow(offset) then 2000 + offset
+        when ParseError::Underflow(offset) then 3000 + offset
+        end
+      when BufferError::TooSmall(required) then -10 - required
+      end
+    end
+  elsif mode == 21
+    scope do
+      match format_into(buffer, await dynamic_float(0))
+      when ok(count)
+        view = buffer.slice(0, count)
+        match parse_float(view)
+        when ok(value)
+          if value == 1.25
+            221
+          else
+            -3
+          end
+        when ParseError::Invalid(offset) then 1000 + offset
+        when ParseError::Overflow(offset) then 2000 + offset
+        when ParseError::Underflow(offset) then 3000 + offset
+        end
+      when BufferError::TooSmall(required) then -20 - required
+      end
+    end
+  else
+    -100
+  end
+end
