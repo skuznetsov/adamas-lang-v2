@@ -162,16 +162,19 @@ module AdamasV2
           unsupported_span,
         )
       end
-      # Check declarations independently of reachability. Composite binders
-      # remain syntax-only and still fail if demanded by this scalar graph.
+      # Unsupported declarations and cycles must not disappear when their
+      # last consumer is removed from the selected scalar graph.
       if main_origin.tree.language_profile.experimental_adamas?
+        bodies = {} of ProjectNominalNodeRef => AdamasScalarGenericBody::Checked
         @index.inventory.events.each do |event|
           next unless event.generic_callable? && !event.callable_forall_list && event.callable_owner_category.root? &&
                       event.visibility.public? && event.receiver_category.none? &&
                       @index.sources.tree_for(event.source_ref.unit_key).language_profile.experimental_adamas?
           @budget.consume!(@index.sources.resolve(event.declaration).span)
-          next unless ProjectHirFormalShape.from_callable_type_formals(event, @index.sources).try(&.result_position)
-          check_generic_body!(event.declaration)
+          bodies[event.source_ref] = check_generic_body!(event.declaration)
+        end
+        if issue = AdamasScalarGenericBody.cycle_issue(bodies)
+          abort!(NativeDiagnosticCode::UnsupportedSyntax, issue.message, @index.sources.resolve(issue.node).span)
         end
       end
       root_refs = expression_roots(main_origin)
@@ -320,12 +323,13 @@ module AdamasV2
       end
     end
 
-    private def check_generic_body!(declaration : ProjectHirNodeHandle) : Nil
+    private def check_generic_body!(declaration : ProjectHirNodeHandle) : AdamasScalarGenericBody::Checked
       proof = @session.generic_body(declaration)
       if proof.is_a?(AdamasScalarGenericBody::Issue)
         code = proof.unsupported ? NativeDiagnosticCode::UnsupportedSyntax : NativeDiagnosticCode::InvalidType
         abort!(code, proof.message, @index.sources.resolve(proof.node).span)
       end
+      proof
     end
 
     private def checked_signature(

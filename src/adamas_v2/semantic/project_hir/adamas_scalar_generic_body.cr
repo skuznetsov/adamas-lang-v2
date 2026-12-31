@@ -62,6 +62,37 @@ module AdamasV2
       @checked[declaration.source_ref] ||= check_declaration(declaration)
     end
 
+    # Traverse symbolic declarations without requiring an instance. Use
+    # an explicit stack so a long unused chain cannot overflow the host.
+    def self.cycle_issue(bodies : Hash(ProjectNominalNodeRef, Checked)) : Issue?
+      done = Set(ProjectNominalNodeRef).new
+      active = Set(ProjectNominalNodeRef).new
+      bodies.each do |root, body|
+        next if done.includes?(root)
+        active << root
+        stack = [{root, body.calls.reverse!}]
+        until stack.empty?
+          owner, remaining = stack.last
+          unless call = remaining.pop?
+            stack.pop
+            active.delete(owner)
+            done << owner
+            next
+          end
+          target = call.candidate_declaration_ref
+          next if done.includes?(target)
+          site = call.call_site
+          unless active.add?(target)
+            return Issue.new(site.call, "recursive generic call '#{site.name}' is outside the scalar profile", true)
+          end
+          callee = bodies[target]?
+          return Issue.new(site.call, "missing checked generic declaration for '#{site.name}'", true) unless callee
+          stack << {target, callee.calls.reverse!}
+        end
+      end
+      nil
+    end
+
     private def check_declaration(declaration : ProjectHirNodeHandle) : Checked | Issue
       template = @templates[declaration.source_ref]?
       return Issue.new(declaration, "unknown generic declaration", true) unless template
@@ -70,7 +101,7 @@ module AdamasV2
       signature = template.signature
       shape = ProjectHirFormalShape.from_callable_type_formals(event, @sources)
       unless body && signature && shape && (result_position = shape.result_position)
-        return Issue.new(declaration, "expected a scalar generic signature and body", true)
+        return Issue.new(signature || declaration, "'#{event.name}' requires a scalar generic signature with bare type parameters and a result formal", true)
       end
       tree = @sources.tree_for(event.source_ref.unit_key)
       variables = shape.forall_variables

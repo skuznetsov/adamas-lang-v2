@@ -48,9 +48,11 @@ is `relay(7_i32)`, the second operand conflicts with rigid `U`. Renaming
 place of the literal fails even if both concrete arguments have equal types.
 
 1. **Declaration.** Before native demand traversal, check every direct
-   public `.adm` root definition with a supported explicit scalar signature
-   in the selected graph, including uncalled definitions. Map each
-   parameter to its declaration and formal ordinal. A single expression may project a
+   public `.adm` root definition with explicit type binders in the
+   selected graph, including uncalled definitions. Report a signature
+   outside the scalar profile as unsupported. Syntax and the G3 matcher
+   can still inspect composite binders. Map each scalar parameter to its
+   declaration and formal ordinal. A single expression may project a
    parameter or compose direct parenthesized scalar generic calls. Check
    operand expressions in authored order. A `Bool` or checked `Int32`
    literal has a concrete type. Reuse scalar lowering's integer payload
@@ -86,11 +88,13 @@ place of the literal fails even if both concrete arguments have equal types.
   for the subsequent concrete checks.
 * **Progress.** One fresh binding map per application suffices because
   each result projects a rigid input or a known primitive. No growing
-  type terms can be built. Direct self calls are unsupported. Active
-  concrete demands catch reachable indirect cycles. Expression nesting
-  and active demands each have a separate limit of 64. Revisit distinct
-  instance budgets, fresh variables and the occurs check before admitting
-  open recursive applications.
+  type terms can be built. Reject a self call immediately and inspect
+  the symbolic edges with an iterative depth-first walk before demanding
+  instances. Reject an edge into the active path even in an uncalled
+  component. A second edge to a completed callee is valid. Expression
+  nesting and active concrete demands each have a separate limit of 64.
+  Revisit distinct instance budgets, fresh variables and the occurs check
+  before admitting open recursive applications.
 * **Evidence.** The cold checker records a pending request per inner call
   in operand-first order, with its symbolic match and enclosing instance.
   A successful declaration check alone says nothing about executable
@@ -123,15 +127,39 @@ non-generic signatures as controls. Keep the explicit binder unambiguous.
 | G5 · private inference | Derive a direct forwarder from its body alone. Adding a caller cannot change an interface. |
 | Generic data and modules | Separate type and constant arguments such as `StaticArray(T, N)`. Check layout, ABI, borrow escape, move, drop, success and error channels per instance. Change an imported field layout with unchanged consumer bytes. |
 
-Do not infer duplication rights from type equality. `same(x, x)` is legal
-here because both scalar types are copyable. Before admitting owners, two
-consuming uses require an explicit copy capability or a different borrowing
-signature. Validate reclamation and effects on success, failure and
-cancellation. Keep `no alloc`, `no raise` and typed failure evidence
-separate. Bound the number of distinct instances as well as active depth
-before growing types enter this path. Future `explain` output should name
-the selected declaration, substitution, failed obligation and the source
-of each effect. No generic effect contract or exported ABI is admitted here.
+### Decisions for the next gates
+
+* **Literal evidence (G4b).** An unsuffixed integer may default to
+  `Int32` after independent witnesses have settled. Keep `pick(1, x)`
+  consistent with its root equivalent. A rigid `U` can include `Bool`,
+  so `same(x, 1)` cannot assume `U = Int32`. Neither can `same(x, [])`
+  assume a container. A known `Array(U)` can supply the element type in
+  `same(xs, [])`. With a solved `UInt8` witness, report an out-of-range
+  `300` at the literal in either argument order. Explicit suffixes keep
+  their own types. G4a uses only the existing scalar literal rules.
+* **Substitution order.** Before enabling nested input binders, carry the
+  ordered substitution from checked signature selection into lowering.
+  Reading bare binder positions from parameters is sufficient in G4a.
+  It cannot recover both `K` and `V` from one `Map(K, V)` parameter.
+* **Owners and effects.** In the proposed general profile, an
+  unconstrained `type T` grants no implicit copy. Account for each owner
+  by move, return or drop on every exit. Two consuming uses require a
+  declared copy capability or a different borrowing signature.
+  `same(x, x)` is valid today because the entire G4a domain is copyable.
+  Qualify that bound explicitly before widening the domain of an existing
+  signature. Ignoring a parameter can incur a drop. Include drops and
+  selected callees on success, failure and cancellation in `no alloc`,
+  `no raise` and typed failure checks. Keep those proofs separate.
+* **Specialization and ABI.** A shallow graph with `k` independent
+  Boolean or integer formals can demand `2^k` distinct bindings. Charge
+  unique specializations per declaration and per build before growing
+  terms enter the profile. Report the declaration, limit, count and
+  demanding site. A repeated demand must not consume a new instance.
+  G4a currently relies on the aggregate compile budget and depth guard.
+  A future native export must name a concrete instance and its checked
+  ABI. Generic source imports need a separate interface contract.
+  Future `explain` output should show the substitution, failed obligation
+  and source of every effect. G4a admits no generic effect or export ABI.
 
 ## Three ways to express a generic signature
 
@@ -364,11 +392,13 @@ Reuse completed specializations only where the
 permit it. In particular, a request-local variable, provisional method key,
 or bare source node reference cannot authorize shared or persistent reuse.
 
-The first slice refuses reachable recursive instances. A later same-instance
-recursive group can reserve one identity and solve a bounded dependency
-cycle if its result contracts and typed facts are available. A growing
-sequence such as `grow(T) -> grow(Array(T))` needs a separate
-specialization-count and depth guard, even with a declared result type.
+G4a also rejects uncalled cycles among explicit root declarations in the
+selected scalar graph. The native graph refuses reachable recursive
+instances. A later same-instance recursive group can reserve one identity
+and solve a bounded dependency cycle if its result contracts and typed
+facts are available. A growing sequence such as `grow(T) -> grow(Array(T))`
+needs a separate specialization-count and depth guard, even with a
+declared result type.
 Report a bounded failure rather than emitting an incomplete artifact.
 Layout, passing mode, allocation and reclamation are downstream
 obligations of the [layout](LAYOUT_ABI_SDD.md) and [memory](MEMORY_SDD.md)

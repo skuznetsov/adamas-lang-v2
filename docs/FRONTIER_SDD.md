@@ -29,9 +29,11 @@ Checking only concrete specializations would hide the error in
 `same(x, 1_i32)` when every consumer passed `Int32`. The
 [declaration checker](../src/adamas_v2/semantic/project_hir/adamas_scalar_generic_body.cr)
 uses the enclosing declaration and formal ordinal before native demand
-traversal, including uncalled eligible definitions in the selected graph.
-The cold checker keeps the inner calls pending. The native builder must
-reconcile each instance, authenticate macros and check the callee bodies.
+traversal. In the selected graph, uncalled explicit root generics also
+get checked. Unsupported composite signatures and cyclic dependencies
+refuse publication even without a caller. The cold checker keeps the
+inner calls pending. The native builder must reconcile each instance,
+authenticate macros and check the callee bodies.
 Publication independently verifies the ordered calls and their targets.
 
 [Product tests](../spec/native/adamas_generic_scalar_spec.cr) exercise a

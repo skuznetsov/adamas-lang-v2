@@ -202,6 +202,44 @@ describe "G4a rigid generic composition" do
     end
   end
 
+  {
+    "an Array"   => "def first(x : Array of type T) -> T; true; end",
+    "a callback" => "def first(f : type X -> type Y, x : X) -> Y; f(x); end",
+  }.each do |label, signature|
+    it "reports an uncalled generic with #{label} outside the selected scalar profile" do
+      source = "#{signature}\ndef id(x : type T) -> T; x; end\nid(7_i32)\n"
+      with_adamas_composition(source) do |product, output, _|
+        adamas_generic_scalar_expect_no_publication(product, output)
+        error = product.native_result.not_nil!.diagnostic.not_nil!
+        error.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+        error.message.should contain("first")
+        error.message.should contain("scalar generic")
+        error.range.as(AdamasV2::SourceSpan).start_byte.should be < signature.bytesize
+      end
+    end
+  end
+
+  it "checks cycles in uncalled declarations and allows a shared leaf reached by two paths" do
+    source = <<-ADAMAS
+      def outer(x : type T) -> T; same(left(x), right(x)); end
+      def left(x : type T) -> T; leaf(x); end
+      def right(x : type T) -> T; leaf(x); end
+      def leaf(x : type T) -> T; x; end
+      def same(a : type T, b : T) -> T; a; end
+      same(7_i32, 7_i32)
+      ADAMAS
+    with_adamas_composition(source) do |product, _, _|
+      product.compiled?.should be_true, product.native_result.try(&.diagnostic).try(&.message)
+    end
+    bad = source.sub("T; x; end", "T; outer(x); end")
+    with_adamas_composition(bad) do |product, output, _|
+      adamas_generic_scalar_expect_no_publication(product, output)
+      error = product.native_result.not_nil!.diagnostic.not_nil!
+      error.message.should contain("recursive")
+      error.range.as(AdamasV2::SourceSpan).start_byte.should eq(bad.byte_index("outer(x)"))
+    end
+  end
+
   it "agrees with scalar lowering on literal type and range inside a generic call" do
     source = <<-ADAMAS
       def pick(a : type T, b : type U) -> U; b; end
@@ -330,6 +368,7 @@ describe "G4a rigid generic composition" do
 
   {
     "same(x, 1_i32)"     => "1_i32",
+    "same(x, 1)"         => "1",
     "same(1_i32, x)"     => "x",
     "same(x, y)"         => "y",
     "same(x, id(y))"     => "id(y)",

@@ -904,6 +904,13 @@ refusal, a 64-body chain and the first excessive demand at 65. The cold
 checker must retain both inner requests for `same(id(x), x)` and refuse
 a foreign formal even in the same snapshot.
 
+At `49049616` a graph calling only `same(7_i32, 7_i32)` still published
+beside an uncalled Array or callback definition, or beside an uncalled
+mutually recursive pair. Reject unsupported explicit signatures at their
+source and cycles at the back edge. Retain the acyclic diamond with a
+shared leaf as a control. Re-run the same product tests after changing
+the set of admitted declarations.
+
 #### G4b through G4d
 
 For G4b add an empty literal with a known element type alongside an
