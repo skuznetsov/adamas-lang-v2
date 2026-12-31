@@ -5,7 +5,7 @@ private SELF_CALLS_SOURCE = File.read(File.join(__DIR__, "fixtures", "instance-s
 private SELF_CALLS_OUTPUT = "9\n15\n191920\n20255\n12\n10\n0\n11\n19\n3\n3\n50\n-70\n10\n10\n813\n13\n3\n"
 
 private SELF_CALL_RECURSION = "an Int32 method cannot call itself, directly or through another method"
-private SELF_CALL_TARGET    = "an Int32 method calls only methods of its own class that take and return Int32 values"
+private SELF_CALL_TARGET    = "an Int32 method calls only methods of its own class that take Int32 or Bool values and return an Int32"
 
 # A class with the given body of `pick` and the methods that it can call.
 private def self_call_source(body : String) : String

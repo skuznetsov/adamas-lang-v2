@@ -628,7 +628,7 @@ module AdamasV2
     protected def self.scalar_signature?(method : ProjectNativeInstanceMethod) : Bool
       parameters = method.parameters
       method.result_type.scalar? &&
-        parameters.all? { |parameter| parameter.value_type.kind.int32? && !parameter.instance_variable }
+        parameters.all? { |parameter| parameter.value_type.scalar? && !parameter.instance_variable }
     end
 
     protected def self.reference_forwarding_signature?(method : ProjectNativeInstanceMethod) : Bool
@@ -730,7 +730,8 @@ module AdamasV2
       receiver = tree.resolve(expression.children.first)
       return unless receiver.kind.var? && receiver.children.empty? && (id = receiver.name.try { |local| locals[local]? })
       target = inventory.resolve_method(owners[id], name, expression.children.size - 1)
-      {id, target} if target && target.result_type.kind.int32? && scalar_signature?(target)
+      return unless target && target.result_type.kind.int32? && scalar_signature?(target)
+      {id, target} if target.parameters.all?(&.value_type.kind.int32?)
     end
 
     # `a.total` and `a.total()` are the same call.

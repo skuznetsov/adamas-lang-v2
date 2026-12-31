@@ -4,10 +4,10 @@ private alias BoolLocalMatrix = AdamasV2::SpecSupport::NativeInstanceBuildMatrix
 private BOOL_LOCALS_SOURCE = File.read(File.join(__DIR__, "fixtures", "instance-bool-locals", "main.cr"))
 private BOOL_LOCALS_OUTPUT = "65\n0\n11001\n110\n10011\n5\n0\n15\n97\n-1\n3\n0\n94\n60\n2\n43021\n-5678\n54321\n4\n"
 
-private BOOL_OPERAND    = "a Bool local of an Int32 method stands only in a condition, in an assignment or as a Bool result"
+private BOOL_OPERAND    = "a Bool parameter or local of an Int32 method stands only in a condition, in an assignment, as a Bool argument or as a Bool result"
 private BOOL_MIXED      = "a local or a parameter of an Int32 method holds either Int32 values or Bool values"
 private BOOL_UNASSIGNED = "an Int32 method reads a local that some path does not assign"
-private BOOL_CONDITION  = "a condition in an Int32 method joins comparisons of two Int32 values, Bool locals and calls that return a Bool with '&&', '||' and '!'"
+private BOOL_CONDITION  = "a condition in an Int32 method joins comparisons of two Int32 values, Bool parameters, Bool locals and calls that return a Bool with '&&', '||' and '!'"
 private BOOL_STATEMENT  = "an Int32 method supports only Int32 and Bool assignments"
 
 # `pick` returns an Int32 and `test?` a Bool. Both can reach the other methods.

@@ -213,11 +213,8 @@ module AdamasV2
                         "ptr"
                       elsif allocation && ir.method.result_type.kind.reference? && !ir.return_choice
                         "void"
-                      elsif ir.method.result_type.kind.bool?
-                        # The body gives 1 or 0.
-                        "i32"
                       else
-                        llvm_type(ir.method.result_type)
+                        method_type(ir.method.result_type)
                       end
         # The plan seals the receiver at zero and each source formal in order.
         values = {0 => "%receiver"} of Int32 => String
@@ -228,7 +225,7 @@ module AdamasV2
             next if id == 0
             name = id == 1 ? "%argument" : "%argument_#{id}"
             values[id] = name
-            line << ", " << llvm_type(formal.value_type) << ' ' << name
+            line << ", " << method_type(formal.value_type) << ' ' << name
           end
           if factory_result
             factory_site_count.times do |site_index|
@@ -1499,6 +1496,11 @@ module AdamasV2
     # An array lives inside the object. It has no value carrier.
     private def field_carrier(type : ProjectNativeInstanceValueType) : String
       type.kind.int32_array? ? "[#{type.array_length} x i32]" : llvm_type(type)
+    end
+
+    # A Bool parameter or result of a method is 1 or 0.
+    private def method_type(type : ProjectNativeInstanceValueType) : String
+      type.kind.bool? ? "i32" : llvm_type(type)
     end
 
     private def llvm_type(type : ProjectNativeInstanceValueType) : String

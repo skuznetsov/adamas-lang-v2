@@ -161,7 +161,7 @@ module AdamasV2
         return unless entry && fields
         parameters = ir.method.parameters
         if ir.method.result_type.scalar? && (parameters.size == 1 || ir.int32_body?)
-          return unless parameters.all? { |parameter| parameter.value_type.kind.int32? && !parameter.instance_variable } &&
+          return unless parameters.all? { |parameter| parameter.value_type.scalar? && !parameter.instance_variable } &&
                         scalar_leaf?(ir, entry.klass, fields, methods)
         else
           # A forwarded result is one of two operands that main already owns.
@@ -561,7 +561,7 @@ module AdamasV2
                           methods[method]?.try(&.inventory.same?(ir.inventory)) &&
                           method.owner.same_type?(klass.type_key) && method.result_type.kind.int32? &&
                           (method.parameters.size == 1 || ir.int32_body?) &&
-                          method.parameters.all?(&.value_type.kind.int32?) &&
+                          method.parameters.all?(&.value_type.scalar?) &&
                           call.counter.nil? && call.argument_count == method.parameters.size
       call.argument_count.times.all? do |index|
         arg = call.argument_at(index)

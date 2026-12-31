@@ -10682,6 +10682,61 @@ describe "arguments computed for constructors" do
     expect_raises(ArgumentError) { issue.call(big, big.left_id, low.local_slot) }
   end
 
+  # A Bool argument is the value of its own condition. No other value of the
+  # caller can take its place, and the main program passes only its literal.
+  it "seals the Bool arguments of a call" do
+    program = build_foreign_graph_variant(<<-CRYSTAL)
+      class Cell
+        def initialize(@a : ::Int32)
+        end
+
+        def choose(on : ::Bool, x : ::Int32) : ::Int32
+          on ? @a : x
+        end
+
+        def rest(off : ::Bool, x : ::Int32) : ::Int32
+          off ? x : @a
+        end
+
+        def pick(f : ::Bool, x : ::Int32, g : ::Bool) : ::Int32
+          choose(f, x) &+ rest(g, x)
+        end
+      end
+
+      cell = Cell.new(1)
+      puts(cell.pick(true, 4, false))
+      CRYSTAL
+    ir = program.method_irs.find! { |entry| entry.method.name == "pick" }
+    first, second = ir.operations.select(&.kind.call_self?)
+    issue = ->(call : AdamasV2::ProjectNativeInstanceIRInnerCall) do
+      ops = ir.operations.map do |op|
+        next op unless op.same?(first)
+        AdamasV2::ProjectNativeInstanceIROperation.forge_for_spec(op.kind, op.result_id, 0, nil, nil, nil, nil, op.source, inner_call: call)
+      end
+      AdamasV2::ProjectNativeInstanceMethodIR.issue_for_spec(ir, ops)
+    end
+    inner_call = AdamasV2::ProjectNativeInstanceIRInnerCall
+    sealed = first.inner_call.not_nil!
+    {sealed.to_a, second.inner_call.not_nil!.to_a}.should eq({[1, 2], [3, 2]})
+    issue.call(inner_call.new(sealed.target, [1, 2]))
+    [[3, 2], [2, 2], [2, 1], [0, 2], [1, 1], [1, 3], [1]].each do |ids|
+      expect_raises(ArgumentError) { issue.call(inner_call.new(sealed.target, ids)) }
+    end
+    expect_raises(ArgumentError) { issue.call(inner_call.new(second.inner_call.not_nil!.target, [1, 2])) }
+
+    call = program.invocations.first
+    3.times.map { |index| call.argument_at(index) }.to_a.should eq([1, 4, 0])
+    3.times do |index|
+      value = call.argument_at(index).as(Int32)
+      program.with_factory_operand_for_spec(call, value_index: index, source_index: index, target_index: index)
+      [1 &- value, 2, -1].each do |wrong|
+        expect_raises(ArgumentError, "receiver call differs from exact source argument") do
+          program.with_factory_operand_for_spec(call, value_index: index, source_index: index, target_index: index, replacement: wrong)
+        end
+      end
+    end
+  end
+
   it "seals the zero fill of an object that a method creates" do
     program = build_foreign_graph_variant(<<-CRYSTAL)
       class Row

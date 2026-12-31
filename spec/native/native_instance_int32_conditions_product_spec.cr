@@ -139,7 +139,7 @@ describe "ProductCompiler conditions with '&&', '||' and '!' in Int32 methods" d
   end
 
   it "refuses other conditions" do
-    condition = "a condition in an Int32 method joins comparisons of two Int32 values, Bool locals and calls that return a Bool with '&&', '||' and '!'"
+    condition = "a condition in an Int32 method joins comparisons of two Int32 values, Bool parameters, Bool locals and calls that return a Bool with '&&', '||' and '!'"
     supported = "an Int32 method supports only Int32 and Bool assignments"
     unassigned = "an Int32 method reads a local that some path does not assign"
     {

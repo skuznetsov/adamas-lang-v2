@@ -148,6 +148,33 @@ describe "no alloc instance methods" do
       ADM
   end
 
+  it "follows calls that pass a Bool" do
+    check_method_contract(<<-ADM, output: "22\n8\n-301\n")
+      class Cell
+        def initialize(@value : ::Int32)
+        end
+        def move(delta : ::Int32, back : ::Bool) : ::Int32 no alloc
+          back = !back if delta > 100
+          @value += back ? -delta : delta
+        end
+      end
+
+      class Holder
+        def initialize(@cell : ::Cell)
+        end
+        def twice(back : ::Bool, delta : ::Int32) : ::Int32 no alloc
+          @cell.move(delta, back) + @cell.move(delta, delta < 0 || back)
+        end
+      end
+
+      cell = Cell.new(5)
+      owner = Holder.new(cell)
+      puts(owner.twice(false, 4))
+      puts(owner.twice(true, 6))
+      puts(owner.twice(false, 101))
+      ADM
+  end
+
   it "keeps a private object on the invocation's stack when main and a sibling allocate on the heap" do
     source = method_contract_source(<<-ADM)
       def fresh(value : ::Int32) : ::Cell

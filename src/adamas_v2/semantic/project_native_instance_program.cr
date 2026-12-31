@@ -770,7 +770,9 @@ module AdamasV2
         argument_node = unwrap_source_node(source)
         argument_type = parameters[index].value_type
         argument = instruction.argument_at(index)
-        argument_matches = if argument.is_a?(Int32)
+        argument_matches = if argument.is_a?(Int32) && argument_type.kind.bool?
+                             argument_node.kind.bool_literal? && argument == (argument_node.value == "true" ? 1 : 0)
+                           elsif argument.is_a?(Int32)
                              payload = argument_node.integer_literal
                              argument_type.kind.int32? && argument_node.kind.number_literal? && payload &&
                                payload.kind.decimal? && !payload.raw_spelling.ends_with?("_i64") &&
@@ -1585,6 +1587,10 @@ module AdamasV2
         return ProjectNativeInstanceScalarRef.new(lower_expression!(origin, node))
       end
       return int32_literal!(origin, operand) if type.kind.int32?
+      if type.kind.bool?
+        return operand.value == "true" ? 1 : 0 if operand.kind.bool_literal?
+        raise refusal("NonBoolLiteral", "a Bool argument of a call in the main program is true or false", handle(origin, operand.ref))
+      end
       expected_owner = type.nominal_key.not_nil!
       if computed && operand.kind.call? && operand.call_form.try(&.receiver_parenthesized?) == true && operand.children.size >= 2
         invocation = lower_receiver_call!(origin, operand, ProjectNativeInstanceTypeKind::Reference)

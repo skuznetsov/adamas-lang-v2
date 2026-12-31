@@ -10,11 +10,11 @@ module AdamasV2
     # A body with a loop or an array access always takes this lane. One with a
     # call belongs to the lanes of allocating methods, unless the receiver of
     # each call is that of the method or an instance variable. A body that the
-    # field sequence covers stays there. Those lanes need a parameter and an
-    # Int32 result, so any other method always comes here. The scan does not
+    # field sequence covers stays there. Those lanes need a parameter and only
+    # Int32 types, so any other method always comes here. The scan does not
     # recurse.
     def self.applies?(origin : ProjectSourceOrigin, method : ProjectNativeInstanceMethod, body : SyntaxNode) : Bool
-      return true if method.parameters.empty? || method.result_type.kind.bool?
+      return true if method.parameters.empty? || method.result_type.kind.bool? || !bool_parameters(method).empty?
       calls = false
       pending = [body]
       while node = pending.pop?
@@ -221,6 +221,10 @@ module AdamasV2
       node.name if node.kind.var? && node.children.empty? && node.name != "self"
     end
 
+    def self.bool_parameters(method : ProjectNativeInstanceMethod) : Set(String)
+      method.parameters.select(&.value_type.kind.bool?).map(&.name).to_set
+    end
+
     # The receiver has the value ID 0 and the parameters follow it in order.
     def self.parameter_id(method : ProjectNativeInstanceMethod, name : String) : Int32?
       method.parameters.index { |parameter| parameter.name == name }.try(&.+(1))
@@ -281,8 +285,8 @@ module AdamasV2
       @operations = [] of ProjectNativeInstanceIROperation
       @next_id = @method.parameters.size + 1
       @slots = {} of String => Int32
-      # The locals that hold a Bool. Any other one holds an Int32.
-      @bools = Set(String).new
+      # The parameters and locals that hold a Bool. Any other one holds an Int32.
+      @bools = ProjectNativeInt32BodySource.bool_parameters(@method).as(Set(String))
       @next_slot = 0
       @next_label = 0
       # The locals that have a value here. Nil after a jump.
@@ -486,8 +490,12 @@ module AdamasV2
       ProjectNativeInt32BodySource.bool?(@origin, @inventory, @method, node, @bools)
     end
 
+    # A parameter that the body does not assign has no slot.
     private def read_local(node : SyntaxNode, name : String) : Int32
       slot = @slots[name]?
+      if slot.nil? && (id = ProjectNativeInt32BodySource.parameter_id(@method, name))
+        return id
+      end
       unless slot && locals.includes?(name)
         raise refusal("UnassignedMethodLocal", "an Int32 method reads a local that some path does not assign", node)
       end
@@ -550,7 +558,7 @@ module AdamasV2
         test = binding(node, "!=")
       else
         operands = ProjectNativeInt32BodySource.operands(@origin, node, ProjectNativeInt32BodySource::COMPARISONS) ||
-                   raise refusal("UnsupportedMethodCondition", "a condition in an Int32 method joins comparisons of two Int32 values, Bool locals and calls that return a Bool with '&&', '||' and '!'", node)
+                   raise refusal("UnsupportedMethodCondition", "a condition in an Int32 method joins comparisons of two Int32 values, Bool parameters, Bool locals and calls that return a Bool with '&&', '||' and '!'", node)
         left_id = value(operands[0], depth + 1)
         right_id = value(operands[1], depth + 1)
         test = binding(node)
@@ -579,7 +587,7 @@ module AdamasV2
     end
 
     # A Bool is the Int32 1 or 0. It leaves the method or an arm or goes to a
-    # local, and a condition compares it with 0. No field or parameter holds
+    # local or a parameter, and a condition compares it with 0. No field holds
     # one.
     private def truth(node : SyntaxNode, depth : Int32) : Int32
       check_depth(node, depth)
@@ -619,7 +627,7 @@ module AdamasV2
     end
 
     private def bool_operand(node : SyntaxNode) : ProjectNativeInstanceIRRefusal
-      refusal("BoolOperand", "a Bool local of an Int32 method stands only in a condition, in an assignment or as a Bool result", node)
+      refusal("BoolOperand", "a Bool parameter or local of an Int32 method stands only in a condition, in an assignment, as a Bool argument or as a Bool result", node)
     end
 
     private def missing_branch_value(node : SyntaxNode) : ProjectNativeInstanceIRRefusal
@@ -651,10 +659,6 @@ module AdamasV2
         return issue { |id| ProjectNativeInstanceIROperation.binary_int32(id, left, right, binding(node), handle(node)) }
       end
       if name = ProjectNativeInt32BodySource.variable(node)
-        slot = @slots[name]?
-        if slot.nil? && (id = ProjectNativeInt32BodySource.parameter_id(@method, name))
-          return id
-        end
         raise bool_operand(node) if @bools.includes?(name)
         return read_local(node, name)
       end
@@ -677,11 +681,13 @@ module AdamasV2
     private def inner_call(node : SyntaxNode, call : ProjectNativeInt32BodySource::InnerCall, depth : Int32, result : ProjectNativeInstanceTypeKind) : Int32
       unless selected = ProjectNativeInt32BodySource.inner_call_target(@inventory, @method, call, result)
         where = call.variable ? "of the object in a reference field" : "of its own class"
-        raise refusal("UnresolvedMethodCall", "an Int32 method calls only methods #{where} that take and return Int32 values", node)
+        raise refusal("UnresolvedMethodCall", "an Int32 method calls only methods #{where} that take Int32 or Bool values and return an Int32", node)
       end
       target, holder = selected
       check_macros(node)
-      ids = call.arguments.map { |argument| value(argument, depth + 1) }
+      ids = call.arguments.map_with_index do |argument, index|
+        target.parameters[index].value_type.kind.bool? ? truth(argument, depth + 1) : value(argument, depth + 1)
+      end
       sealed = ProjectNativeInstanceIRInnerCall.new(@lower_target.call(target, handle(node)), ids)
       return issue { |id| ProjectNativeInstanceIROperation.call_field(id, holder, sealed, handle(node)) } if holder
       issue { |id| ProjectNativeInstanceIROperation.call_self(id, sealed, handle(node)) }
@@ -786,8 +792,8 @@ module AdamasV2
       @cursor = 0
       @next_id = @method.parameters.size + 1
       @slots = [] of String
-      # The names of the locals that hold 1 or 0 for a Bool.
-      @bools = Set(String).new
+      # The names of the parameters and locals that hold 1 or 0 for a Bool.
+      @bools = ProjectNativeInt32BodySource.bool_parameters(@method).as(Set(String))
       # Nil after a jump.
       @assigned = Set(String).new.as(Set(String)?)
       # False after a jump and after a loop that never ends.
@@ -991,7 +997,9 @@ module AdamasV2
     private def called(node : SyntaxNode, call : ProjectNativeInt32BodySource::InnerCall, depth : Int32, kind : ProjectNativeInstanceTypeKind) : Int32
       target, holder = ProjectNativeInt32BodySource.inner_call_target(@inventory, @method, call, kind) ||
                        raise ArgumentError.new("invalid call in an Int32 body")
-      ids = call.arguments.map { |argument| value(argument, depth + 1) }
+      ids = target.parameters.zip(call.arguments).map do |parameter, argument|
+        parameter.value_type.kind.bool? ? truth(argument, depth + 1) : value(argument, depth + 1)
+      end
       op = take(holder ? ProjectNativeInstanceIROperationKind::CallField : ProjectNativeInstanceIROperationKind::CallSelf, result: @next_id, receiver: 0, field: holder, target: target)
       raise ArgumentError.new("call in an Int32 body has other arguments") unless op.inner_call.not_nil!.to_a == ids
       result!(op, node)
@@ -1034,6 +1042,9 @@ module AdamasV2
     private def read_bool(node : SyntaxNode) : Int32?
       name = ProjectNativeInt32BodySource.variable(node)
       return unless name && @bools.includes?(name)
+      if !@slots.includes?(name) && (id = ProjectNativeInt32BodySource.parameter_id(@method, name))
+        return id
+      end
       raise ArgumentError.new("Int32 body reads an unassigned local") unless locals.includes?(name)
       result!(take(:local_read, result: @next_id, slot: @slots.index!(name)), node)
     end
@@ -1160,11 +1171,11 @@ module AdamasV2
           op = take(:bitwise_xor_int32, result: @next_id, left: operand_id, right: constant_id, operator: ProjectNativeCoreBindingOperation::Int32Complement)
         end
       elsif name = ProjectNativeInt32BodySource.variable(node)
+        raise ArgumentError.new("Int32 value in an Int32 body is a Bool") if @bools.includes?(name)
         if !@slots.includes?(name) && (id = ProjectNativeInt32BodySource.parameter_id(@method, name))
           return id
         end
         raise ArgumentError.new("Int32 body reads an unassigned local") unless locals.includes?(name)
-        raise ArgumentError.new("Int32 value in an Int32 body is a Bool") if @bools.includes?(name)
         op = take(:local_read, result: @next_id, slot: @slots.index!(name))
       elsif node.kind.instance_variable?
         op = take(:field_read, result: @next_id, receiver: 0, field: field!(node))

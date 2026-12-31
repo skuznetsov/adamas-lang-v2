@@ -489,8 +489,8 @@ the next object of a chain is refused. In such a caller, only a
 field can hold the receiver: a call on the result of a call is refused.
 
 [A condition](../spec/native/native_instance_int32_conditions_product_spec.cr)
-is one comparison, one call that returns a Bool or one Bool local, or several
-that `&&`, `||` and `!` join. The last one is the operation of the `if` or the loop. Each
+is one comparison, one call that returns a Bool, one Bool parameter or local,
+or several that `&&`, `||` and `!` join. The last one is the operation of the `if` or the loop. Each
 earlier one is a test that either continues or jumps to a later label, so a
 part runs only if the ones before it did not decide the result. `!` swaps the
 two targets and adds no operation. A chain such as `a < b < c`, a Bool literal
@@ -501,22 +501,31 @@ instead of an Int32. Its result, each `return` and each arm of a conditional
 result is a condition, `true` or `false`. The IR has no Boolean values. The
 result is the Int32 1 or 0, and a condition that calls the method compares it
 with 0. The type of a method still decides where its calls can stand. A call
-that returns a Bool is a condition, the value of a Bool local, the result of
-another such method, or a statement whose value is not used. So a Bool never
-meets Int32 arithmetic, and an Int32 is never a condition. No parameter, field
-or argument holds a Bool, `==` does not compare two of them, and the main
-program cannot print one.
+that returns a Bool is a condition, the value of a Bool local or argument, the
+result of another such method, or a statement whose value is not used. So a Bool
+never meets Int32 arithmetic, and an Int32 is never a condition. No field holds
+a Bool, `==` does not compare two of them, and the main program cannot print
+one.
 
 [A local can hold a Bool](../spec/native/native_instance_bool_locals_product_spec.cr).
 Its first assignment decides this. The value is then a condition, `true`,
 `false`, another Bool local, or a conditional value with such arms. The slot
 of the local holds the Int32 1 or 0, as the result of such a method does. The
 local can stand in a condition, in another
-assignment and as a Bool result. It cannot be an operand, an argument, an
-index or the value of a field. A local that holds both types is refused:
+assignment, as a Bool argument and as a Bool result. It cannot be an operand,
+an index or the value of a field. A local that holds both types is refused:
 Crystal gives it the type `Bool | Int32`. The check of the method seal finds
 the Bool locals again in the source. It does not read them from the IR, where
 both types look the same.
+
+[A parameter can have the type Bool](../spec/native/native_instance_bool_parameters_product_spec.cr)
+too, in any position. It is then used as a Bool local, and the body can assign
+it. In a call on `self` or on the object in a field, its argument is a
+condition, `true`, `false` or a conditional value with such arms, evaluated in
+its place from left to right. The main program passes only `true` or `false`.
+The generated function takes the Int32 1 or 0. A method with such a parameter
+has no reference parameters and creates no objects, and a method that creates
+objects cannot call it directly. A constructor has no Bool parameters.
 
 An assignment in the right side of `&&` counts where the whole `&&` holds, but
 only if no code before that side assigns the same local. One in the right side

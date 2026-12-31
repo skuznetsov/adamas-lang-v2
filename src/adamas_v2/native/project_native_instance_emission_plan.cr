@@ -286,7 +286,7 @@ module AdamasV2
         types = ir.method.physical_parameter_types
         valid_arity = formals.size == 2 ||
                       ((ir.allocation || ir.int32_body?) &&
-                       types.all? { |type| type.kind.reference? || type.kind.int32? })
+                       types.all? { |type| type.kind.reference? || type.kind.int32? || (type.kind.bool? && ir.int32_body?) })
         unless valid_arity && formals.size == types.size && supported && operations.last.kind.return_value? &&
                formals.each_with_index.all? { |formal, i| formal.value_id == i && formal.value_type.same_type?(types[i]) }
           raise ProjectNativeInstanceEmissionPlanError.new("UnsupportedMethodABI", "emission requires exact receiver-first formals and a supported instance method body")
@@ -309,7 +309,7 @@ module AdamasV2
       end
       op.receiver_id == 0 && target.inventory.same?(@program.inventory) && target.method.owner.same_type?(owner) &&
         target.allocation_count == 0 && target.reference_tail.nil? && !@program.method_index?(target.method).nil? &&
-        target.method.result_type.scalar? && parameters.size == call.size && parameters.all?(&.value_type.kind.int32?)
+        target.method.result_type.scalar? && parameters.size == call.size && parameters.all?(&.value_type.scalar?)
     end
 
     private def validate_allocation_operations?(

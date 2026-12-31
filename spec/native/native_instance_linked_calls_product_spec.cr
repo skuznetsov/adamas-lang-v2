@@ -7,7 +7,7 @@ private LINKED_CALLS_OUTPUT = "3\n904\n101011\n5\n41\n-1\n43\n44451\n46060\n1\n2
 private LINKED_CYCLES_SOURCE = File.read(File.join(__DIR__, "fixtures", "instance-linked-cycles", "main.cr"))
 private LINKED_CYCLES_OUTPUT = "30707\n71212\n7\n121203\n121205\n7\n121818\n5\n"
 
-private LINKED_CALL_TARGET = "an Int32 method calls only methods of the object in a reference field that take and return Int32 values"
+private LINKED_CALL_TARGET = "an Int32 method calls only methods of the object in a reference field that take Int32 or Bool values and return an Int32"
 
 # A holder with the given body of `pick`, and the methods that it can reach.
 private def linked_call_source(body : String) : String
