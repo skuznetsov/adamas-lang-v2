@@ -41,6 +41,10 @@ every repeat, break, normal scope exit and cancellation.
 [G6h](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6h-reinitializing-a-moved-field)
 allows initializing an empty owning field by move or successful
 allocation. A repeat must restore the entry state of each field.
+[G6i](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6i-reinitializing-an-owning-subtree)
+restores an entire nested owning field after a partial move. The new
+value must be complete before the remaining old fields drop in reverse
+registration order.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.

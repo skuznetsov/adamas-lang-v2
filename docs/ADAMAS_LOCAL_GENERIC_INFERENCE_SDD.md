@@ -25,8 +25,10 @@ and releases per leaf across scheduled branches.
 loop exits and scope cancellation.
 [G6h](#g6h-reinitializing-a-moved-field) restores a vacant field before
 a loop repeats and accounts for each generation in cleanup and heap bounds.
+[G6i](#g6i-reinitializing-an-owning-subtree) restores a whole nested
+field after a partial move and preserves runtime drop order.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6h-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6i-verification).
 
 ## Goal and starting point
 
@@ -611,6 +613,8 @@ same-block restriction to conditional arms.
 [G6g](#g6g-ownership-across-loops-and-scopes) extends the check to loops
 and nested task scopes. [G6h](#g6h-reinitializing-a-moved-field)
 permits initialization of a vacant leaf.
+[G6i](#g6i-reinitializing-an-owning-subtree) extends initialization to
+a nested owning structure.
 
 A specialization can own one built-in `ByteBuffer` in an allocating,
 single-file hosted program. The following fragment runs in the successful
@@ -957,6 +961,16 @@ aborting their children. This order relies on the prohibition of
 child loans from parent-owned buffers. Revisit it before admitting
 such loans. A terminal failure or cancellation uses the existing task
 cleanup, including for a move whose next allocation failed.
+
+**Before admitting user destructors or owners with borrowed fields,**
+check cleanup across lexical depths. A G6h refill or G6i replacement
+can register an outer field after an inner local. A jump leaving both
+blocks then frees the new outer field first. Normal fallthrough leaves
+the inner block first. The current independent buffers permit either
+sequence. If an inner destructor can still use outer storage, unwind
+inner blocks first, then use reverse registration order within each
+block. Test the same replacement on fallthrough, jumps and task abort.
+
 The compiler adds no runtime tracking field or extra allocation.
 The allocating hosted profile and invocation-wide `no alloc` gate are
 unchanged. Heap estimates can still include unreachable allocation events
@@ -998,9 +1012,9 @@ continuing path. Reading a hole, overwriting a live or possibly live
 field, writing through a loan and reviving a consumed aggregate are
 errors. The previous owner's last use still governs extraction. A view
 of a sibling or of the extracted local can remain live. A whole move or
-loan requires all leaves again. Whole binding reassignment, subtree
-replacement, mutation of a live projected buffer and user destructors
-remain outside this profile.
+loan requires all leaves again. [G6i](#g6i-reinitializing-an-owning-subtree) adds
+whole subtree initialization. Whole binding reassignment, mutation of
+a live projected buffer and user destructors remain outside this profile.
 
 The [join](../src/adamas_v2/native/scheduler/owner_branches.cr) keeps
 a vacancy only when all edges carry it. A missing obligation after
@@ -1040,6 +1054,81 @@ after changes to projection lookup, ownership joins, destination passing,
 worker admission, I/O cleanup or heap bounds. A stale read, a duplicate
 or missing free, a drop in static field order when registration differs,
 or an underestimated second iteration refutes the contract.
+
+## G6i. Reinitializing an owning subtree
+
+In the single-file hosted scheduler an owning field can be restored
+after moving or releasing some or all of its buffers. The constructor
+can reuse a surviving field. For an `Inner(T)` with fields `left : T`,
+`tag : Int32` and `right : T`, this loop swaps the two buffers without
+allocating a replacement payload.
+
+```crystal
+while i < limit
+  old = wrap.item.left.move
+  wrap.item = Inner(ByteBuffer).new(wrap.item.right.move, 8, old.move)
+  i += 1
+end
+```
+
+Alternatively, use `wrap.item = fresh.move` with a complete value of the
+same specialization. Both forms restore the whole field, including its
+scalar data. A previously extracted `old = wrap.item.move` keeps its
+original tag even if an enclosing field is subsequently replaced. The
+compiler copies the frame words of a reusable projection into the new
+local. It transfers buffer descriptors without copying payload bytes.
+
+**What a write requires.** Resolve the stored field under a local owner.
+Every covered buffer must have a definite state and at least one must
+be vacant. Reject a fully live destination, an uncertain join, an
+outstanding loan of any survivor, a write through a loan, an incomplete
+source or a different nominal specialization with the same layout.
+A disjoint sibling can stay borrowed. The check precedes evaluation
+of the replacement. Whole binding reassignment remains outside G6i.
+
+The [field index](../src/adamas_v2/native/scheduler/owner_refill.cr)
+reserves all buffer slots below each written field. Each vacancy
+remembers the depth of the move or release. Moving a whole field
+prevents a deeper write from reviving its stale metadata, even when
+both projections start at the same offset. A release of a partially
+moved field closes its earlier holes at the enclosing depth. At a
+[join](../src/adamas_v2/native/scheduler/owner_branches.cr) keep the
+shallowest depth among definitely vacant paths. A consumed root has
+no remaining slots to initialize. A repeat must restore the entry state
+of every outer slot, including vacancy depth.
+
+**Order and interruption.** [Lowering](../src/adamas_v2/native/scheduler/owner_subtree.cr)
+has three obligations.
+
+1. Evaluate the operands in source order. Register each successfully
+   acquired buffer in its own slot. A complete aggregate move updates
+   all its registrations in one scheduler step. Cancellation cannot
+   observe a prefix of that move.
+2. After the last operand succeeds, determine which old fields still
+   belong to the destination. An operand may have moved a survivor
+   into the new value or handed it to an awaited worker. On failure
+   or cancellation before installation, ordinary cleanup sees the
+   registrations acquired so far, including the old survivors.
+   Previous moves and worker handoffs are not undone.
+3. In one scheduler step drop just the survivors in reverse runtime
+   registration order, install the replacement descriptors in field
+   order and publish the scalar words. The new fields inherit the
+   destination's scope. The extracted owners and disjoint fields
+   retain their own lifetimes. A subsequent exit drops each remaining
+   registration once, newest first.
+
+The 64 descriptor slots include reserved fields and staged operands.
+The frame bound includes independent metadata. Heap accounting charges
+both generations while they overlap and follows field transfers across
+iterations. The G6h conservative bounds and `no alloc` restriction still
+apply. Owning `ByteBuffer` values require an allocating invocation.
+
+Run the [G6i probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6i-verification)
+after changes to projection identity, joins, descriptor order, worker
+admission, cancellation, frame reuse or heap analysis. Stale metadata,
+a partial move visible during cancellation, a missing or repeated free,
+a change to a disjoint owner or a peak below the live capacities refutes
+the contract.
 
 ### Decisions for the next gates
 

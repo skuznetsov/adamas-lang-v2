@@ -17,6 +17,7 @@ module AdamasV2
       @possible = 0_u64
       @definite = UInt64::MAX
       @vacant = UInt64::MAX
+      @vacant_at = {} of Int32 => Int32
       @continues = false
 
       def initialize(@frame : Frame)
@@ -33,7 +34,9 @@ module AdamasV2
         live = empty = 0_u64
         owners.each do |region|
           bit = 1_u64 << region.slot
-          if region.vacant
+          if depth = region.vacant_at
+            # A whole move on either path requires a whole replacement.
+            @vacant_at[region.slot] = Math.min(@vacant_at[region.slot]? || depth, depth)
             empty |= bit
             next
           end
@@ -73,7 +76,7 @@ module AdamasV2
           if !vacant && (home = region.home)
             @frame.heap.try { |heap| heap.owners[region.slot] = HeapCapacity.new(home: home) }
           end
-          region.copy_with(conditional: !vacant && (@definite & bit) == 0, vacant: vacant)
+          region.copy_with(conditional: !vacant && (@definite & bit) == 0, vacant_at: vacant ? @vacant_at[region.slot] : nil)
         end
         true
       end

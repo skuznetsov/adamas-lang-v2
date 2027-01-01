@@ -25,7 +25,7 @@ The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md) separates the target langua
 
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
-| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. G6a checks static array keys and scheduled value layouts. G6b exports generic value structs across Adamas modules. G6c checks move-only wrappers. G6d adds individual field moves, inferred reads and reverse partial cleanup. G6e ends named loans after their last use. G6f joins conditional moves and cleanup obligations per field. G6g checks loop repeats and scope exits. G6h restores vacant fields before a repeat. | Check partial moves of nested aggregates before admitting replacement of a whole subtree. |
+| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. G6a checks static array keys and scheduled value layouts. G6b exports generic value structs across Adamas modules. G6c checks move-only wrappers. G6d adds individual field moves, inferred reads and reverse partial cleanup. G6e ends named loans after their last use. G6f joins conditional moves and cleanup obligations per field. G6g checks loop repeats and scope exits. G6h restores vacant fields before a repeat. G6i restores a nested owning structure while preserving drop order. | Check binding identity and lifetime at joins before admitting whole local reassignment. |
 | English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in` and `not in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
@@ -1373,6 +1373,52 @@ crystal spec spec/native/adamas_scheduler_linux_spec.cr -e G6e
 Rollback removes field initialization, descriptor relocation, selective
 cleanup and capacity widening together. G6g's repeat equality remains
 in force. The public ABI and `no alloc` eligibility are unchanged.
+
+### G6i. Reinitializing an owning subtree
+
+For [G6i](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6i-reinitializing-an-owning-subtree),
+extend field initialization to a complete, exactly typed replacement.
+Reserve all covered descriptors and distinguish a moved aggregate from a
+collection of independently vacated leaves. Group the changes to the drop
+order for each whole move. Keep fallible evaluation outside the final
+installation step.
+
+#### G6i verification
+
+Use the same pinned compiler and native manifest as G6h.
+
+```sh
+crystal spec spec/native/adamas_scheduler_{subtree_drop,refill_drop,loan_ends,branch_heap}_spec.cr -e G6i
+crystal spec spec/native/adamas_scheduler_{subtree_drop,refill_drop,edge_drop,branch_drop,multi_owner_lifetime}_spec.cr
+```
+
+Repeat the [G6h regression commands](#g6h-verification) for ownership,
+scopes, buffers, CLI heap explanations and Linux object checks.
+
+* In the [native client](../spec/native/adamas_scheduler_subtree_drop_spec.cr),
+  trace addresses and capacities in debug and release. At the same
+  installation site, changing just the registration order must reverse
+  the frees of the old 17- and 23-byte survivors. Force OOM at each of
+  the three replacement allocations. At a channel rendezvous, cancel
+  a task moving a three-field aggregate. Require 23, 17, 11 on cleanup.
+  The [interrupted read](../spec/native/adamas_scheduler_refill_drop_spec.cr)
+  exercises a staged operand, a live survivor, an extracted owner and
+  a partially filled buffer through cancellation and typed failures.
+* The [source cases](../spec/native/adamas_scheduler_loan_ends_spec.cr)
+  exercise local and worker transfers inside the constructor, reads
+  before release, metadata after enclosing writes, exchanges, repeats,
+  cancellation and branch joins. Reject live or uncertain destinations,
+  deeper writes after a whole move, live loans and different types with
+  identical storage.
+* The [heap checks](../spec/native/adamas_scheduler_branch_heap_spec.cr)
+  require 104 bytes when two generations of 23 and 29 bytes overlap,
+  102 with a later 50-byte temporary, and 59 after a completed transfer.
+  Reject a finite claim for an unknown capacity. A move cycle must
+  terminate without dropping either possible field size.
+
+Rollback removes subtree initialization, depth tracking and projected
+metadata snapshots together. Keep the G6h leaf contract, public ABI
+and invocation-wide allocation check intact.
 
 ## Iteration and additional language candidates
 

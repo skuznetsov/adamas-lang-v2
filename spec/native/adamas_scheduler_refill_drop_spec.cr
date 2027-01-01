@@ -183,14 +183,27 @@ describe "G6h moved ByteBuffer field refill across scheduler edges" do
   end
 end
 
+private def interrupted_refill(mode : String, replacement : String, expected : Int32, allocations : Int32, types : String = "")
+  root = File.join(__DIR__, "fixtures/hosted_scheduler")
+  original = File.read(File.join(root, "generic_owner_lifetime.adm"))
+  before = "payload = try await feed.read_exactly(3)\n  packet = Packet(ByteBuffer).new(payload.move, 5)"
+  original.should contain(before)
+  source = types + original.sub(before, replacement)
+  # Modes 4 and 5 return before the first packet. Other modes include a
+  # cancelled exact read after one byte arrived, EOF and typed failures.
+  count = "(mode == 4 || mode == 5 ? 1 : #{allocations})"
+  client = File.read(File.join(root, "owned_lifetime.c"))
+    .sub("run(0, 3, 0xfe9d);", "run(0, 3, #{expected});")
+    .sub("before + 1 && heap_observed_releases() == freed + 1",
+      "before + #{count} && heap_observed_releases() == freed + #{count}")
+  client.should contain("freed + #{count}")
+  AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, interposer: File.join(root, "heap_observe.c"))
+end
+
 describe "G6h interrupted field initialization" do
   {"debug", "release"}.each do |mode|
     it "drops both generations on exact read failure, parked cancellation and later exits (#{mode})" do
-      root = File.join(__DIR__, "fixtures/hosted_scheduler")
-      original = File.read(File.join(root, "generic_owner_lifetime.adm"))
-      before = "payload = try await feed.read_exactly(3)\n  packet = Packet(ByteBuffer).new(payload.move, 5)"
-      original.should contain(before)
-      source = original.sub(before, <<-ADM)
+      interrupted_refill(mode, <<-ADM, 0xfea2, 2)
         packet = Packet(ByteBuffer).new((try ByteBuffer.new(11)), 5)
         previous = packet.payload.move
         packet.payload = try await feed.read_exactly(3)
@@ -198,14 +211,33 @@ describe "G6h interrupted field initialization" do
           return -13
         end
         ADM
-      # Modes 4 and 5 return before the first packet. All other modes now
-      # allocate twice, including a cancelled read after one byte arrived.
-      client = File.read(File.join(root, "owned_lifetime.c"))
-        .sub("run(0, 3, 0xfe9d);", "run(0, 3, 0xfea2);")
-        .sub("before + 1 && heap_observed_releases() == freed + 1",
-          "before + (mode == 4 || mode == 5 ? 1 : 2) && heap_observed_releases() == freed + (mode == 4 || mode == 5 ? 1 : 2)")
-      client.should contain("freed + (mode == 4 || mode == 5 ? 1 : 2)")
-      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", source, client, interposer: File.join(root, "heap_observe.c"))
+    end
+  end
+end
+
+describe "G6i interrupted subtree initialization" do
+  {"debug", "release"}.each do |mode|
+    it "cleans up old, staged and partially read buffers on cancellation and failure (#{mode})" do
+      types = <<-ADM
+        struct Frame(T)
+          getter extra : T
+          getter payload : T
+          getter bias : Int32
+          def initialize(@extra : T, @payload : T, @bias : Int32)
+          end
+        end
+
+        ADM
+      interrupted_refill(mode, <<-ADM, 0xfea4, 4, types)
+        initial = Frame(ByteBuffer).new((try ByteBuffer.new(11)), (try ByteBuffer.new(17)), 5)
+        wrap = Packet(Frame(ByteBuffer)).new(initial.move, 9)
+        previous = wrap.payload.payload.move
+        wrap.payload = Frame(ByteBuffer).new((try ByteBuffer.new(23)), (try await feed.read_exactly(3)), 7)
+        packet = wrap.payload.move
+        if previous.capacity != 17 || packet.extra.capacity != 23
+          return -13
+        end
+        ADM
     end
   end
 end

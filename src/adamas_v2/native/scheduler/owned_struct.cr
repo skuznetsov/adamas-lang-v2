@@ -2,11 +2,15 @@ module AdamasV2
   private class SchedulerProgram
     # base is the metadata word in the current frame. offset is relative
     # to the owning root, so two getters of one field share one capability.
-    private record OwnerPlace, root : String, base : Int32, offset : Int32, kind : Kind
+    private record OwnerPlace, root : String, base : Int32, offset : Int32, kind : Kind, depth : Int32 = 0 do
+      def covers?(region : OwnedRegion) : Bool
+        region.name == root && region.offset >= offset && region.offset < offset + kind.width
+      end
+    end
 
     private def live_regions(place : OwnerPlace) : Array(OwnedRegion)
       @frame.owners.select do |r|
-        !r.vacant && r.name == place.root && r.offset >= place.offset && r.offset < place.offset + place.kind.width
+        !r.vacant && place.covers?(r)
       end
     end
 
@@ -43,7 +47,7 @@ module AdamasV2
         return unless parent && parent.kind.owns_buffer? && (index = parent.kind.readers[node.name]?)
         check_visible_types(node, @reader_types[{parent.kind, node.name.not_nil!}]?)
         delta = parent.kind.fields.first(index).sum(&.width)
-        place = OwnerPlace.new(parent.root, parent.base + delta, parent.offset + delta, parent.kind.fields[index])
+        place = OwnerPlace.new(parent.root, parent.base + delta, parent.offset + delta, parent.kind.fields[index], parent.depth + 1)
       end
       if place.kind.owns_buffer?
         regions = live_regions(place)

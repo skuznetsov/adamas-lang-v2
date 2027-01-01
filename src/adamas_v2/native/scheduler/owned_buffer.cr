@@ -5,7 +5,11 @@ module AdamasV2
     # A nil name reserves the slot while later operands can still fail.
     private record OwnedRegion, slot : Int32, name : String?, offset : Int32,
       depth : Int32, loop_head : Int32?, scopes : Int32, conditional : Bool = false,
-      home : OwnerHome? = nil, vacant : Bool = false
+      home : OwnerHome? = nil, vacant_at : Int32? = nil do
+      def vacant : Bool
+        !vacant_at.nil?
+      end
+    end
 
     private def add_owner(slot : Int32, name : String?, offset : Int32) : Nil
       @owner_slots = Math.max(@owner_slots, slot + 1)
@@ -47,15 +51,20 @@ module AdamasV2
     end
 
     private def emit_drops(regions : Array(OwnedRegion)) : Nil
+      if code = drop_code(regions)
+        emit(code)
+      end
+    end
+
+    private def drop_code(regions : Array(OwnedRegion)) : String?
       regions = regions.reject(&.vacant)
       return if regions.empty?
       if regions.size > 1 && regions.any?(&.home)
         # Different paths can register the same field at different times.
         mask = regions.reduce(0_u64) { |bits, region| bits | (1_u64 << region.slot) }
-        emit("ad_owned_drop_mask(r, t, UINT64_C(#{mask}));")
-        return
+        return "ad_owned_drop_mask(r, t, UINT64_C(#{mask}));"
       end
-      emit(regions.reverse.map { |region| "ad_owned_drop(r, t, #{region.slot});" }.join(" "))
+      regions.reverse.map { |region| "ad_owned_drop(r, t, #{region.slot});" }.join(" ")
     end
 
     private def forget_owners(regions : Array(OwnedRegion)) : Nil
@@ -84,23 +93,17 @@ module AdamasV2
       unless @frame.depth == @frame.owner_statement_depth
         reject(node, "a buffer cannot move or release in a loop test or short-circuit operand")
       end
-      if release
-        if place.kind == Kind::OwnedBytes
-          region = regions.first
-          if region.home
-            index = @frame.owners.index(region).not_nil!
-            @frame.owners[index] = region.copy_with(vacant: true)
-          end
-        else
-          # A whole release closes even the empty fields of the subtree.
-          @frame.owners.reject! do |r|
-            r.vacant && r.name == place.root && r.offset >= place.offset && r.offset < place.offset + place.kind.width
-          end
+      if refillable?(place, regions.first)
+        if release
+          # Closing a partial subtree also closes its prior leaf holes.
+          @frame.owners.map! { |r| place.covers?(r) ? r.copy_with(vacant_at: place.depth) : r }
+          return regions
         end
-        return regions
+        return extract_fields(node, regions, transfer, place.depth)
       end
-      if place.kind == Kind::OwnedBytes && regions.first.home
-        return [extract_field(node, regions.first, transfer)]
+      if release
+        @frame.owners.reject! { |r| r.vacant && place.covers?(r) }
+        return regions
       end
       # Reorder immediately, before evaluating the next constructor field.
       # The runtime must agree even on an interrupted or cancelled path.

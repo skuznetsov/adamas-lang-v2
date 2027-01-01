@@ -20,6 +20,18 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Reinitializing an owning subtree
+
+**Step 109 · 2026-12-31.** [G6i](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6i-reinitializing-an-owning-subtree)
+allows `wrap.item = fresh.move` or a complete constructor after moving
+or releasing part of `wrap.item`. A whole move updates the drop order
+in one step. After successful evaluation, drop only old survivors in
+reverse registration order and install the new descriptors and metadata
+together. [Probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6i-verification)
+cover cancellation during extraction and I/O, failed operands,
+registration order, sibling loans and overlapping heap capacities.
+Recheck on changes to projection identity, storage, handoff or cleanup.
+
 ## Reinitializing a moved field
 
 **Step 108 · 2026-12-31.** [G6h](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6h-reinitializing-a-moved-field)
@@ -9339,8 +9351,9 @@ result annotation guard, G3 invariant HIR matching,
 [G6d field moves](#multiple-owners-and-field-moves),
 [G6e inferred loan ends](#inferred-loan-ends),
 [G6f conditional moves](#conditional-moves-at-branch-joins),
-[G6g ownership across loops and scopes](#ownership-across-loops-and-scopes) and
-[G6h field reinitialization](#reinitializing-a-moved-field) are implemented
+[G6g ownership across loops and scopes](#ownership-across-loops-and-scopes),
+[G6h field reinitialization](#reinitializing-a-moved-field) and
+[G6i subtree reinitialization](#reinitializing-an-owning-subtree) are implemented
 within their stated profiles.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).

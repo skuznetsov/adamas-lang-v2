@@ -869,3 +869,212 @@ describe "G6h storage identity, loans and invalid refills" do
     LoanHost.refuse_descriptor(source, "allocates a ByteBuffer", "NoAllocUnproven")
   end
 end
+
+private SUBTREE_TYPES = <<-ADM
+  struct Inner(T)
+    getter left : T
+    getter tag : Int32
+    getter right : T
+    def initialize(@left : T, @tag : Int32, @right : T)
+    end
+  end
+  struct Wrapper(T, B)
+    getter item : T
+    getter spare : B
+    def initialize(@item : T, @spare : B)
+    end
+  end
+
+  ADM
+
+private SUBTREE_INIT = <<-ADM
+  item = Inner(ByteBuffer).new(p.left.move, 3, p.right.move)
+  wrap = Wrapper(Inner(ByteBuffer), ByteBuffer).new(item.move, (try "EF".encode))
+
+  ADM
+
+describe "G6i nested owning subtree replacement" do
+  it "preserves the moved leaf and a sibling loan while installing new metadata" do
+    loan_check(SUBTREE_INIT + <<-ADM, 65880769, 5, SUBTREE_TYPES)
+      v = wrap.spare.slice
+      old = wrap.item.left.move
+      wrap.item = Inner(ByteBuffer).new((try "XY".encode), 7, (try "ST".encode))
+      old[0] * 1000000 + wrap.item.left[0] * 10000 + wrap.item.tag * 100 + v[0]
+      ADM
+  end
+
+  it "keeps the old aggregate's metadata independent after a whole field extraction" do
+    loan_check(SUBTREE_INIT + <<-ADM, 3076583, 5, SUBTREE_TYPES)
+      old = wrap.item.move
+      fresh = Inner(ByteBuffer).new((try "XY".encode), 7, (try "ST".encode))
+      wrap.item = fresh.move
+      old.tag * 1000000 + wrap.item.tag * 10000 + old.left[0] * 100 + wrap.item.right[0]
+      ADM
+  end
+end
+
+private SUBTREE_FRESH = "Inner(ByteBuffer).new((try \"XY\".encode), 7, (try \"ST\".encode))"
+
+describe "G6i nested ownership guards" do
+  {
+    {"wrap.item = #{SUBTREE_FRESH}", "requires a definitely moved"},
+    {"wrap.item.left.release\nwrap.item = #{SUBTREE_FRESH}\nwrap.item = #{SUBTREE_FRESH}", "requires a definitely moved"},
+    {"wrap.item.left.release\nif true\nwrap.item.right.release\nend\nwrap.item = #{SUBTREE_FRESH}", "may have been moved or released"},
+    {"wrap.item.left.release\nv = wrap.item.right.slice\nwrap.item = #{SUBTREE_FRESH}\nv[0]", "while a byte slice is borrowed"},
+    {"v = wrap.item.right.slice\nwhile true\nn = v[0]\nwrap.item.left.release\nwrap.item = #{SUBTREE_FRESH}\nend", "while a byte slice is borrowed"},
+    {"old = wrap.item.move\nwrap.item.left = try \"XY\".encode", "requires a definitely moved"},
+    {"old = wrap.item.move\nwrap.item.left = try \"XY\".encode\nwrap.item = #{SUBTREE_FRESH}", "whole moved subtree"},
+    {"if true\nwrap.item.left.release\nwrap.item.right.release\nelse\nwrap.item.release\nend\nwrap.item.left = try \"XY\".encode\nwrap.item = #{SUBTREE_FRESH}", "whole moved subtree"},
+    {"wrap.item.left.release\nwrap.release\nwrap.item = #{SUBTREE_FRESH}", "requires a definitely moved"},
+    {"wrap.item.left.release\nwrap.item = Pair(ByteBuffer).new((try \"XY\".encode), (try \"ST\".encode))", "exact owning specialization"},
+    {"wrap.item.left.release\nfresh = #{SUBTREE_FRESH}\nwrap.item = fresh", "explicit move"},
+    {"wrap.item.left.release\nfresh = #{SUBTREE_FRESH}\nfresh.right.release\nwrap.item = fresh.move", "partially moved"},
+    {"wrap.item.left.release\nfresh = #{SUBTREE_FRESH}\nwrap.item = fresh.move\nfresh.tag", "moved or released"},
+    {"wrap.item.left.release\nfresh = #{SUBTREE_FRESH}\nv = fresh.right.slice\nwrap.item = fresh.move\nv[0]", "while a byte slice is borrowed"},
+    {"while true\nwrap.item.left.release\nif true\nnext\nend\nwrap.item = #{SUBTREE_FRESH}\nend", "loop may repeat"},
+  }.each do |body, reason|
+    it "rejects #{body.lines.first} through #{body.lines.last} (#{reason})" do
+      LoanHost.refuse_descriptor(loan_owner(SUBTREE_INIT + body + "\n0", SUBTREE_TYPES), reason)
+    end
+  end
+end
+
+describe "G6i nested transfers and repeated initialization" do
+  it "reuses a survivor in the constructor and restores the entry state on both repeats" do
+    loan_check(SUBTREE_INIT + <<-ADM, 65676575, 3, SUBTREE_TYPES)
+      i = 0
+      n = 0
+      while i < 2
+        old = wrap.item.left.move
+        n = n * 100 + old[0]
+        wrap.item = Inner(ByteBuffer).new(wrap.item.right.move, 8, old.move)
+        i += 1
+        if i == 1
+          next
+        end
+      end
+      n * 10000 + wrap.item.left[0] * 100 + wrap.item.right[0] + wrap.item.tag
+      ADM
+  end
+
+  it "evaluates a survivor read before dropping it and publishing the new metadata" do
+    loan_check(SUBTREE_INIT + <<-ADM, 886783, 5, SUBTREE_TYPES)
+      wrap.item.left.release
+      wrap.item = Inner(ByteBuffer).new((try "XY".encode), wrap.item.right[0], (try "ST".encode))
+      wrap.item.left[0] * 10000 + wrap.item.tag * 100 + wrap.item.right[0]
+      ADM
+  end
+
+  it "lets an awaited constructor argument transfer a survivor to a worker" do
+    loan_check(SUBTREE_INIT + <<-ADM, 886865, 4, SUBTREE_TYPES)
+      old = wrap.item.left.move
+      wrap.item = Inner(ByteBuffer).new((try "XY".encode), (await consume(wrap.item.right.move)), old.move)
+      wrap.item.left[0] * 10000 + wrap.item.tag * 100 + wrap.item.right[0]
+      ADM
+  end
+
+  it "hands off new metadata and storage in field order after either branch restores the subtree" do
+    relay = <<-ADM
+      async def relay(w : Wrapper(Inner(ByteBuffer), ByteBuffer)) : Int32
+        w.item.left[0] * 1000000 + w.item.tag * 10000 + w.item.right[0] * 100 + w.spare[0]
+      end
+
+      ADM
+    loan_check(SUBTREE_INIT + <<-ADM, 88078369, 5, SUBTREE_TYPES + relay)
+      wrap.item.left.release
+      if wrap.spare[0] == 69
+        wrap.item = #{SUBTREE_FRESH}
+      else
+        fresh = #{SUBTREE_FRESH}
+        wrap.item = fresh.move
+      end
+      await relay(wrap.move)
+      ADM
+  end
+
+  it "retains a descendant's metadata across an enclosing replacement" do
+    box = <<-ADM
+      struct Box(T)
+        getter value : T
+        getter id : Int32
+        def initialize(@value : T, @id : Int32)
+        end
+      end
+
+      ADM
+    loan_check(<<-ADM, 3071165, 4, SUBTREE_TYPES + box)
+      item = Inner(ByteBuffer).new(p.left.move, 3, p.right.move)
+      part = Box(Inner(ByteBuffer)).new(item.move, 5)
+      outer = Box(Box(Inner(ByteBuffer))).new(part.move, 13)
+      old = outer.value.value.move
+      fresh = #{SUBTREE_FRESH}
+      outer.value = Box(Inner(ByteBuffer)).new(fresh.move, 11)
+      old.tag * 1000000 + outer.value.value.tag * 10000 + outer.value.id * 100 + old.left[0]
+      ADM
+  end
+
+  it "exchanges two complete subtrees through an independent local" do
+    loan_check(<<-ADM, 88036783, 4, SUBTREE_TYPES)
+      item = Inner(ByteBuffer).new(p.left.move, 3, p.right.move)
+      next_item = #{SUBTREE_FRESH}
+      both = Pair(Inner(ByteBuffer)).new(item.move, next_item.move)
+      old = both.left.move
+      both.left = both.right.move
+      both.right = old.move
+      both.left.left[0] * 1000000 + both.right.tag * 10000 + both.right.right[0] * 100 + both.left.right[0]
+      ADM
+  end
+end
+
+describe "G6i subtree boundaries" do
+  it "rejects an allocating subtree replacement under the entry point's no alloc contract" do
+    source = loan_owner(SUBTREE_INIT + "wrap.item.left.release\nwrap.item = #{SUBTREE_FRESH}\nwrap.item.tag", SUBTREE_TYPES)
+    source = source.sub(/async def consume.*?\nend\n/m, "").sub("fun exercise() : Int32", "fun exercise() : Int32 no alloc")
+    LoanHost.refuse_descriptor(source, "allocates a ByteBuffer", "NoAllocUnproven")
+  end
+
+  it "requires exact nominal identity even at identical offsets and widths" do
+    types = SUBTREE_TYPES + SUBTREE_TYPES.split("struct Wrapper").first.sub("Inner(T)", "Other(T)")
+    body = SUBTREE_INIT + "wrap.item.left.release\nwrap.item = #{SUBTREE_FRESH.sub("Inner(", "Other(")}\n0"
+    LoanHost.refuse_descriptor(loan_owner(body, types), "exact owning specialization")
+  end
+
+  it "rejects a surviving subtree loan and a write through a borrowed root" do
+    body = <<-ADM
+      first = Inner(ByteBuffer).new(p.left.move, 3, p.right.move)
+      second = #{SUBTREE_FRESH}
+      rows = Pair(Inner(ByteBuffer)).new(first.move, second.move)
+      wrap = Wrapper(Pair(Inner(ByteBuffer)), ByteBuffer).new(rows.move, (try "QR".encode))
+      wrap.item.left.left.release
+      view = wrap.item.right.borrow
+      first_new = #{SUBTREE_FRESH}
+      second_new = #{SUBTREE_FRESH}
+      wrap.item = Pair(Inner(ByteBuffer)).new(first_new.move, second_new.move)
+      view.tag
+      ADM
+    LoanHost.refuse_descriptor(loan_owner(body, SUBTREE_TYPES), "struct loan is live")
+    alias_body = SUBTREE_INIT + "view = wrap.borrow\nview.item = #{SUBTREE_FRESH}\n0"
+    LoanHost.refuse_descriptor(loan_owner(alias_body, SUBTREE_TYPES), "of a local owner")
+  end
+
+  it "uses the new contents after a cancelled inner scope or a normal exit" do
+    loan_check(SUBTREE_INIT + <<-ADM, 88783, 7, SUBTREE_TYPES)
+      i = 0
+      while i < 2
+        scope do
+          wrap.item.left.release
+          match i == 0
+          when true
+            wrap.item = #{SUBTREE_FRESH}
+            scope.cancel
+          when false
+            fresh = #{SUBTREE_FRESH}
+            wrap.item = fresh.move
+          end
+        end
+        i += 1
+      end
+      wrap.item.left[0] * 1000 + wrap.item.tag * 100 + wrap.item.right[0]
+      ADM
+  end
+end

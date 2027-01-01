@@ -835,7 +835,14 @@ module AdamasV2
           from = children(rhs).first
           place = owner_place(from).not_nil!
           regions = consume_owned(from)
-          @frame.locals[name] = Local.new(place.base, place.kind, @frame)
+          # A later write to this projection or an enclosing field must
+          # not mutate the extracted aggregate's scalar metadata.
+          slot = place.base
+          if place.kind != Kind::OwnedBytes && @frame.owners.any? { |r| place.covers?(r) && r.vacant }
+            slot = allocate(target, place.kind)
+            emit(assign_value(slot, frame_value(place.base, place.kind)))
+          end
+          @frame.locals[name] = Local.new(slot, place.kind, @frame)
           bind_owned(name, place.kind, regions.map(&.slot))
           return true
         end

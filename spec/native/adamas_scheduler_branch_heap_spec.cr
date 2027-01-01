@@ -287,3 +287,90 @@ describe "G6h heap bounds after a field refill" do
     report.peak_bytes.should eq(46_i64)
   end
 end
+
+private def subtree_report(body : String, result : String = "w.item.left.capacity + w.item.right.capacity")
+  workers = <<-ADM
+    struct Pair(T)
+      getter left : T
+      getter right : T
+      def initialize(@left : T, @right : T)
+      end
+    end
+    struct Box(T)
+      getter item : T
+      def initialize(@item : T)
+      end
+    end
+    async def take(item : Pair(ByteBuffer)) : Int32
+      item.left.capacity + item.right.capacity
+    end
+    async def replace(limit : Int32) : Int32 fails AllocationError
+      scope do
+        pair = Pair(ByteBuffer).new((try ByteBuffer.new(11)), (try ByteBuffer.new(17)))
+        w = Box(Pair(ByteBuffer)).new(pair.move)
+        i = 0
+        #{body}
+        #{result}
+      end
+    end
+    ADM
+  SchedulerBranchHeapSpec.report("match await replace(limit)\nwhen ok(n) then n\nelse -1\nend", workers)
+end
+
+describe "G6i nested replacement heap accounting" do
+  it "retains both generations through the last constructor argument" do
+    report = subtree_report <<-ADM
+      while i < limit
+        old = w.item.left.move
+        w.item = Pair(ByteBuffer).new((try ByteBuffer.new(23)), (try ByteBuffer.new(29)))
+        i += 1
+      end
+      ADM
+    # On trip two the old 23 and 29 are both live with both new buffers.
+    report.peak_bytes.should eq(104_i64)
+    report.owner_slots.should eq(5)
+    report.sites.size.should eq(4)
+  end
+
+  it "widens both fields across a branch and removes all staged slots at commit" do
+    body = <<-ADM
+      while i < limit
+        tmp = try ByteBuffer.new(50)
+        tmp.release
+        if i == 0
+          w.item.left.release
+          w.item = Pair(ByteBuffer).new((try ByteBuffer.new(23)), (try ByteBuffer.new(29)))
+        end
+        i += 1
+      end
+      ADM
+    report = subtree_report(body)
+    report.peak_bytes.should eq(102_i64)
+    report.owner_slots.should eq(4)
+    subtree_report(body.sub("new(29)", "new(limit)")).peak_bytes.should be_nil
+  end
+
+  it "performs a whole transfer with a fresh replacement and no stale capacity" do
+    report = subtree_report(<<-ADM, "n + tmp.capacity")
+      w.item.left.release
+      w.item = Pair(ByteBuffer).new((try ByteBuffer.new(23)), (try ByteBuffer.new(13)))
+      n = await take(w.item.move)
+      tmp = try ByteBuffer.new(59)
+      ADM
+    report.transfers.should eq(2)
+    report.peak_bytes.should eq(59_i64)
+  end
+
+  it "keeps move cycles finite when a replacement consumes a survivor" do
+    report = subtree_report <<-ADM
+      while i < limit
+        old = w.item.left.move
+        w.item = Pair(ByteBuffer).new(w.item.right.move, old.move)
+        i += 1
+      end
+      tail = try ByteBuffer.new(31)
+      ADM
+    report.peak_bytes.should eq(65_i64)
+    report.sites.size.should eq(3)
+  end
+end

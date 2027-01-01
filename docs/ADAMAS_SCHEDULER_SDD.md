@@ -1237,6 +1237,12 @@ pointer travels in a task word or survives a yield.
   slot across iterations. An extracted local can require an additional
   descriptor. A failed read cannot publish a new owner. On each exit,
   drop only registered owners in reverse registration order.
+  [G6i](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6i-reinitializing-an-owning-subtree)
+  extends this to nested owning fields. A whole move changes the drop
+  order in one dispatch. Constructor arguments can suspend and hand off
+  fields. After the last argument succeeds, one dispatch drops just the
+  old survivors, rehomes all new descriptors and writes the metadata.
+  Cancellation before that step cleans up the actual registrations.
   Other tasks choose independently. Captures, copies, channel payloads,
   task results and C exports of the owner are outside this profile.
 - [`adamas explain`](FRONTIER_SDD.md#explaining-scheduled-programs)

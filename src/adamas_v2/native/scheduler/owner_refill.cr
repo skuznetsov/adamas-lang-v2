@@ -10,6 +10,12 @@ module AdamasV2
     # that binding. The compile-time slot never changes across a repeat.
     private class OwnerHome
       getter capacities = [] of HeapCapacity
+
+      # Shallowest written projection that contains this leaf.
+      def initialize(@depth : Int32)
+      end
+
+      getter depth : Int32
     end
 
     private def field_path(node : SyntaxNode) : Tuple(SyntaxNode, Array(String))?
@@ -39,7 +45,7 @@ module AdamasV2
 
     # Resolve the stored offset even when this is the last missing
     # field. Reading the parent would incorrectly require a live leaf.
-    private def refill_offset(kind : Kind, path : Array(String), site : SyntaxNode? = nil) : Int32?
+    private def refill_place(root : String, base : Int32, kind : Kind, path : Array(String), site : SyntaxNode? = nil) : OwnerPlace?
       offset = 0
       path.each do |name|
         return unless index = kind.readers[name]?
@@ -47,13 +53,17 @@ module AdamasV2
         offset += kind.fields.first(index).sum(&.width)
         kind = kind.fields[index]
       end
-      offset if kind == Kind::OwnedBytes
+      OwnerPlace.new(root, base + offset, offset, kind, path.size) if kind.owns_buffer?
     end
 
     private def field_home(name : String, kind : Kind, region : OwnedRegion) : OwnerHome?
       return unless paths = @frame.field_writes[name]?
-      return unless paths.any? { |path| refill_offset(kind, path) == region.offset }
-      home = OwnerHome.new
+      depth = paths.compact_map do |path|
+        place = refill_place(name, 0, kind, path)
+        path.size if place && place.covers?(region)
+      end.min?
+      return unless depth
+      home = OwnerHome.new(depth)
       if heap = @frame.heap
         home.capacities << heap.owners[region.slot]
         heap.owners[region.slot] = HeapCapacity.new(home: home)
@@ -61,22 +71,30 @@ module AdamasV2
       home
     end
 
-    # Local extraction needs a new descriptor while the old field's
-    # slot stays reserved. A worker handoff empties the slot itself.
-    private def extract_field(node : SyntaxNode, region : OwnedRegion, transfer : Bool) : OwnedRegion
-      index = @frame.owners.index(region).not_nil!
-      @frame.owners[index] = region.copy_with(vacant: true)
-      if transfer
-        emit("ad_owned_touch(t, #{region.slot});") if @frame.owners.size > 1
-        return region
+    private def refillable?(place : OwnerPlace, region : OwnedRegion) : Bool
+      # All projections covering one leaf are on the same path. An
+      # ancestor can be restored only if a write covers it as a whole.
+      !!region.home.try { |home| home.depth <= place.depth }
+    end
+
+    # A local extraction needs fresh slots while a handoff vacates the
+    # originals. In either case cancellation must see the whole move.
+    private def extract_fields(node : SyntaxNode, regions : Array(OwnedRegion), transfer : Bool, depth : Int32) : Array(OwnedRegion)
+      actions = [] of String
+      moved = regions.map do |region|
+        index = @frame.owners.index(region).not_nil!
+        @frame.owners[index] = region.copy_with(vacant_at: depth)
+        if transfer
+          actions << "ad_owned_touch(t, #{region.slot});" if @frame.owners.size > 1
+          next region
+        end
+        slot = available_owner(node)
+        add_owner(slot, nil, 0)
+        actions << relocate_owner(region.slot, slot)
+        @frame.owners.last
       end
-      slot = available_owner(node)
-      add_owner(slot, nil, 0)
-      if heap = @frame.heap
-        heap.owners[slot] = heap.owners.delete(region.slot).not_nil!
-      end
-      emit("ad_owned_rehome(r, t, #{region.slot}, #{slot});")
-      @frame.owners.last
+      emit(actions.join(" ")) unless actions.empty?
+      moved
     end
 
     private def refill_field(node : SyntaxNode, rhs : SyntaxNode, tail : Bool) : Nil
@@ -87,40 +105,59 @@ module AdamasV2
       name = root.name.not_nil!
       binding = @frame.locals[name]?
       unless binding && binding.kind.owns_buffer? && binding.owner.same?(@frame) && !binding.loan &&
-             (offset = refill_offset(binding.kind, fields, node))
-        reject(node, "expected a stored ByteBuffer field of a local owner")
+             (place = refill_place(name, binding.slot, binding.kind, fields, node))
+        reject(node, "expected a stored ByteBuffer field or owning subtree of a local owner")
       end
-      hole = @frame.owners.find { |r| r.name == name && r.offset == offset }
-      unless hole && hole.vacant && (home = hole.home)
-        reject(node, "field initialization requires a definitely moved or released ByteBuffer field")
-      end
-      slot = hole.slot
       while rhs.kind.expressions_paren? && rhs.child_count == 1
         rhs = children(rhs).first
       end
+      if place.kind != Kind::OwnedBytes
+        refill_subtree(node, place, rhs)
+        return
+      end
+      hole = @frame.owners.find { |r| place.covers?(r) }
+      unless hole && hole.vacant && hole.home
+        reject(node, "field initialization requires a definitely moved or released ByteBuffer field")
+      end
+      check_vacancy(node, place, hole)
+      slot = hole.slot
       if rhs.kind.try_propagation?
-        # A fresh allocation can go straight into the reserved slot.
-        # Only the success edge below restores the field.
+        # Only the immediate producer may reuse a vacant leaf directly.
         value = expression(rhs, bind_owner: true, refill: slot)
         reject(rhs, "field initialization requires a fresh ByteBuffer") unless value.kind == Kind::OwnedBytes
       elsif owned_operation?(rhs, "move")
         source = children(rhs).first
         reject(rhs, "field initialization requires a ByteBuffer move") unless owner_place(source).not_nil!.kind == Kind::OwnedBytes
         from = consume_owned(source, transfer: true).first.slot
-        emit("ad_owned_rehome(r, t, #{from}, #{slot});")
-        @frame.owners.reject! { |r| r.slot == from && !r.vacant }
-        if heap = @frame.heap
-          heap.owners[slot] = heap.owners.delete(from).not_nil!
-        end
+        emit(relocate_owner(from, slot))
       else
         reject(rhs, "field initialization requires try or an explicit ByteBuffer move")
       end
+      publish_field(hole)
+    end
+
+    private def check_vacancy(node : SyntaxNode, place : OwnerPlace, region : OwnedRegion) : Nil
+      if (depth = region.vacant_at) && depth < place.depth
+        reject(node, "initialize the whole moved subtree before accessing its fields")
+      end
+    end
+
+    private def relocate_owner(from : Int32, slot : Int32) : String
+      @frame.owners.reject! { |r| r.slot == from && !r.vacant }
       if heap = @frame.heap
-        home.capacities << heap.owners[slot]
-        heap.owners[slot] = HeapCapacity.new(home: home)
+        heap.owners[slot] = heap.owners.delete(from).not_nil!
+      end
+      "ad_owned_rehome(r, t, #{from}, #{slot});"
+    end
+
+    private def publish_field(hole : OwnedRegion) : Nil
+      if heap = @frame.heap
+        home = hole.home.not_nil!
+        home.capacities << heap.owners[hole.slot]
+        heap.owners[hole.slot] = HeapCapacity.new(home: home)
       end
       index = @frame.owners.index(hole).not_nil!
-      @frame.owners[index] = hole.copy_with(vacant: false)
+      @frame.owners[index] = hole.copy_with(vacant_at: nil)
     end
   end
 end

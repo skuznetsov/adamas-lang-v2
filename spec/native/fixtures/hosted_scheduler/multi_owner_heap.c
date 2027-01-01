@@ -5,7 +5,7 @@
 
 // Only the request sizes in the owner lifetime tests are observed. Keep
 // the original address after free so the client can check drop order.
-enum { TRACE_ALLOC = 1, TRACE_FREE = 2, TRACE_CAPACITY = 10 };
+enum { TRACE_ALLOC = 1, TRACE_FREE = 2, TRACE_CAPACITY = 16 };
 
 struct trace_event {
     int kind;
@@ -30,7 +30,7 @@ static void unlock_trace(void)
 
 static void append(int kind, void *pointer, size_t requested)
 {
-    // Keep one extra event so an unexpected tenth event fails the trace.
+    // Keep extra entries so unexpected cleanup events remain visible.
     if (length < TRACE_CAPACITY)
         events[length++] = (struct trace_event){kind, (uintptr_t)pointer, requested};
 }
@@ -71,7 +71,9 @@ int multi_owner_trace_get(size_t index, int *kind, uintptr_t *pointer, size_t *r
 
 static void *observe_malloc(size_t requested)
 {
-    if (requested != 11 && requested != 17 && requested != 23) return malloc(requested);
+    if (requested != 11 && requested != 17 && requested != 23 &&
+        requested != 29 && requested != 31 && requested != 37 && requested != 41)
+        return malloc(requested);
     size_t expected = requested;
     void *pointer = atomic_compare_exchange_strong(&fail_request, &expected, 0) ? NULL : malloc(requested);
     lock_trace();
