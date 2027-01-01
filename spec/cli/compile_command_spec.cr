@@ -566,7 +566,7 @@ describe AdamasV2::CompileCommand do
         paths << path
         text = File.read(path)
         text.should eq(header + pause * i + "  bytes.release\n" + pause * (6 - i) + "  42\nend\n")
-        steps[i] += "ad_buffer_release(r, t);"
+        steps[i] += "ad_owned_drop(r, t, 0);"
         case i
         when 0 then text += "\n"            # changed capture
         when 1 then run += 8                # changed layout
