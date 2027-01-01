@@ -363,6 +363,20 @@ describe "hosted scalar export refusal" do
     end
   end
 
+  {"1u64", "1_u8", "0b1", "1_i128"}.each do |literal|
+    it "refuses the literal #{literal} without publishing either artifact" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("hosted-scalar-export-literal") do |project|
+        source = "fun checked(value : UInt64) : UInt64; value + #{literal}; end"
+        result = compile_hosted_scalar_export(project, "main.adm", source)
+        diagnostic = result.native_result.not_nil!.diagnostic.not_nil!
+        diagnostic.code.should eq(AdamasV2::NativeDiagnosticCode::UnsupportedSyntax)
+        diagnostic.message.should contain("only Int32 and UInt64 literals are admitted")
+        span = diagnostic.range.as(AdamasV2::SourceSpan)
+        source.byte_slice(span.start_byte.to_i32, (span.end_byte - span.start_byte).to_i32).should eq(literal)
+      end
+    end
+  end
+
   it "refuses a standalone UInt64 result before publishing the executable" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("standalone-uint64-result") do |project|
       source = "amount = 4_u64\namount + 1_u64\n"

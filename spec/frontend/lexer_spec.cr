@@ -1006,7 +1006,7 @@ describe AdamasV2::Lexer do
     end
   end
 
-  it "keeps hexadecimal UInt8 literals bounded and preserves other numeric families as opaque input" do
+  it "keeps hexadecimal UInt8 literals bounded and 128-bit values beyond 64 bits opaque" do
     unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://hex-u8-boundary", "root")
     {"0x00_u8" => 0_i64, "0x80_u8" => 128_i64, "0xc0_u8" => 192_i64, "0xff_u8" => 255_i64, "0x000000000000000000ff_u8" => 255_i64}.each do |source, _expected|
       revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
@@ -1022,6 +1022,16 @@ describe AdamasV2::Lexer do
     end
 
     ["0xff_u16", "0xff_u128", "0xff_i128", "0xf_f_u8"].each do |source|
+      revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
+      result = AdamasV2::Lexer.new(revision).lex
+
+      result.status.should eq(AdamasV2::LexStatus::Complete)
+      result.items.size.should eq(1)
+      result.items.first.as(AdamasV2::LexToken).value.should eq(source)
+      result.reconstruct(revision).should eq(source.to_slice)
+    end
+
+    ["0x10000000000000000_u128", "0x8000000000000000_i128"].each do |source|
       revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
       result = AdamasV2::Lexer.new(revision).lex
 
@@ -1051,7 +1061,7 @@ describe AdamasV2::Lexer do
     malformed.diagnostic.offending_range.end_byte.should eq(2_i64)
     result.reconstruct(revision).should eq(missing_digits.to_slice)
 
-    ["0xff", "0xff_u16", "0xff_u128", "0xff_i32", "0xff_i128", "0xf_f_u8", "0x0_u9", "0x100_u8", "0x10000000000000000_u8", "0x"].each do |source|
+    ["0xff", "0xff_u16", "0x10000000000000000_u128", "0xff_i32", "0xff_i128", "0xf_f_u8", "0x0_u9", "0x100_u8", "0x10000000000000000_u8", "0x"].each do |source|
       revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
       result = AdamasV2::Lexer.new(revision).lex
       ledger = result.raw_ledger
@@ -1206,10 +1216,10 @@ describe AdamasV2::Lexer do
 
   it "rejects forged invalid-suffix diagnostics over valid hexadecimal integer families" do
     unit = AdamasV2::SourceUnitKey.new("lexer-spec", "mem://forged-integer-suffix", "root")
-    ["0xff_u8", "0xff_u16", "0xff_u32", "0xff_u64", "0xff_u128"].each do |source|
+    ["0xff_u8", "0xff_u16", "0xff_u32", "0xff_u64", "0xff_u128", "0x10000000000000000_u128"].each do |source|
       revision = AdamasV2::SourceRevision.capture(unit, source.to_slice)
       normal = AdamasV2::Lexer.new(revision).lex
-      if source.ends_with?("_u8") || source.ends_with?("_u32")
+      if source.starts_with?("0xff")
         normal.status.should eq(AdamasV2::LexStatus::Complete)
       else
         normal.status.should eq(AdamasV2::LexStatus::UnsupportedSyntax)

@@ -3239,6 +3239,8 @@ describe AdamasV2::NativeInstanceOptimizationSchedule do
     {
       {"item.link(0).unknown(0).read(1)", /UnsupportedLocalAllocationCall/},
       {"item.link(0).link(value).read(1)", /NonInt32Literal/},
+      {"item.link(0).link(1_u8).read(1)", /NonInt32Literal/},
+      {"item.link(0).link(0b1).read(1)", /NonInt32Literal/},
       {"item.link(0).link(1).step(1)", /UnsupportedLocalAllocationCall/},
       {"item.link(value).read(1)", /NonInt32Literal/},
       {"item.link(0).step(1)", /UnsupportedLocalAllocationCall/},

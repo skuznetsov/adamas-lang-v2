@@ -1362,7 +1362,7 @@ describe AdamasV2::Parser do
     triple_span.end_byte.should eq(triple_span.start_byte + 3)
 
     parser_slice_result("-9223372036854775808").status.should eq(AdamasV2::ParseStatus::Complete)
-    parser_slice_result("9223372036854775808").status.should eq(AdamasV2::ParseStatus::Unsupported)
+    parser_slice_result("-9223372036854775809").status.should eq(AdamasV2::ParseStatus::Unsupported)
   end
 
   it "locates unsupported exponentiation at its operator" do

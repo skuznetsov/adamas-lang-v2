@@ -273,7 +273,7 @@ module AdamasV2
         end
       when 0x2b_u8, 0x2d_u8
         if @position + 1 < @bytes.size && decimal_digit?(@bytes[@position + 1].to_i32)
-          unless scan_decimal_float_literal
+          unless scan_decimal_float_literal || scan_typed_integer_literal
             unless scan_base_aware_integer(signed: true)
               unless scan_decimal_int64_literal(signed: true)
                 unless scan_decimal_bare_int64_literal(signed: true)
@@ -301,12 +301,12 @@ module AdamasV2
       when 0x00_u8
         scan_unsupported(LexUnsupportedKind::Syntax)
       else
-        if byte == 0x30_u8 && @position + 1 < @bytes.size && @bytes[@position + 1].in?(0x78_u8, 0x58_u8)
-          unless scan_base_aware_integer
+        if byte == 0x30_u8 && @position + 1 < @bytes.size && @bytes[@position + 1] == 0x78_u8
+          unless scan_typed_integer_literal || scan_base_aware_integer
             scan_hex_uint8_or_unsupported
           end
         elsif decimal_digit?(byte.to_i32)
-          unless scan_decimal_float_literal
+          unless scan_decimal_float_literal || scan_typed_integer_literal
             unless scan_base_aware_integer
               unless scan_decimal_int64_literal
                 unless scan_decimal_uint64_literal
@@ -323,6 +323,16 @@ module AdamasV2
           scan_identifier_or_unsupported
         end
       end
+    end
+
+    private def scan_typed_integer_literal : Bool
+      start = @position
+      result = TypedIntegerLiteral.scan(@bytes, start)
+      return false if result.nil? || identifier_part_or_end_at?(result.finish_byte)
+
+      @position = result.finish_byte
+      add_token(LexTokenKind::IntegerLiteral, source_text(start, @position), start, @position)
+      true
     end
 
     private def scan_decimal_float_literal : Bool

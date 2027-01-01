@@ -112,7 +112,7 @@ describe "base-aware integer literal spellings" do
     end
   end
 
-  it "rejects malformed or out-of-range admitted forms and leaves other suffix families unsupported" do
+  it "rejects malformed or out-of-range forms and leaves an uppercase prefix unsupported" do
     {
       {"0x10000000000000000", AdamasV2::ParseStatus::Rejected},
       {"-0x8000000000000001", AdamasV2::ParseStatus::Rejected},
@@ -127,7 +127,7 @@ describe "base-aware integer literal spellings" do
       {"01_i32", AdamasV2::ParseStatus::Rejected},
       {"0xffffffffffffffff_u32", AdamasV2::ParseStatus::Rejected},
       {"0X30", AdamasV2::ParseStatus::Unsupported},
-      {"0x30_i64", AdamasV2::ParseStatus::Unsupported},
+      {"0X30_u8", AdamasV2::ParseStatus::Unsupported},
     }.each do |spelling, expected_status|
       parsed = radix_literal_parse("x = #{spelling}\n")
       parsed.status.should eq(expected_status), "#{spelling}: #{parsed.issue.try(&.message)}"

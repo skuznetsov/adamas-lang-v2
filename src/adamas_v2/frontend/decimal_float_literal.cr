@@ -33,8 +33,8 @@ module AdamasV2
   # convert to Float32/Float64 or decide whether a value is semantically
   # usable as an array length.
   module DecimalFloatLiteral
-    FLOAT32_SUFFIX = "_f32"
-    FLOAT64_SUFFIX = "_f64"
+    FLOAT32_SUFFIX = "f32"
+    FLOAT64_SUFFIX = "f64"
 
     def self.scan(bytes : Bytes, start_byte : Int32 = 0) : DecimalFloatLiteralResult
       return DecimalFloatLiteralResult.new(DecimalFloatLiteralStatus::NotCandidate, start_byte) if start_byte < 0 || start_byte >= bytes.size
@@ -85,14 +85,16 @@ module AdamasV2
 
       kind = FloatLiteralKind::Float64
       has_typed_suffix = false
-      if bytes_match?(bytes, cursor, FLOAT32_SUFFIX)
+      # The underscore before the type is optional.
+      suffix_start = cursor < bytes.size && bytes[cursor] == 0x5f_u8 ? cursor + 1 : cursor
+      if bytes_match?(bytes, suffix_start, FLOAT32_SUFFIX)
         kind = FloatLiteralKind::Float32
         has_typed_suffix = true
-        cursor += FLOAT32_SUFFIX.bytesize
-      elsif bytes_match?(bytes, cursor, FLOAT64_SUFFIX)
+        cursor = suffix_start + FLOAT32_SUFFIX.bytesize
+      elsif bytes_match?(bytes, suffix_start, FLOAT64_SUFFIX)
         kind = FloatLiteralKind::Float64
         has_typed_suffix = true
-        cursor += FLOAT64_SUFFIX.bytesize
+        cursor = suffix_start + FLOAT64_SUFFIX.bytesize
       end
 
       has_float_marker = has_fraction || has_exponent || has_typed_suffix

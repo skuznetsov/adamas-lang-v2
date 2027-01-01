@@ -317,13 +317,13 @@ describe "bare decimal integer literals" do
     end
   end
 
-  it "reports positive 2^63 as outside the candidate Int64 checkpoint" do
-    # Crystal infers this unsuffixed value as UInt64; this checkpoint admits
-    # only signed Int64 bare decimals and must refuse it as unsupported syntax.
+  it "reads positive 2^63 as UInt64" do
     result = BareDecimalLiteralSpecSupport.parse("9_223_372_036_854_775_808")
 
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::IntegerOutOfRange)
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    payload = BareDecimalLiteralSpecSupport.number_nodes(result.tree.not_nil!).first.integer_literal.not_nil!
+    payload.kind.should eq(AdamasV2::IntegerLiteralKind::TypedUInt64)
+    payload.value.should eq(9_223_372_036_854_775_808_u64)
   end
 
   it "rejects a value below Int64 minimum without wrapping" do

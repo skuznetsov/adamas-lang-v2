@@ -141,13 +141,20 @@ describe "bare decimal native guard" do
     end
   end
 
-  it "refuses inferred Int64 magnitudes before publishing output or staging" do
+  it "refuses every other integer type before publishing output or staging" do
     workspace = BareDecimalNativeWorkspace.new
     begin
       {
         {"int32-successor", "2_147_483_648"},
         {"int64-maximum", "9_223_372_036_854_775_807"},
         {"int64-minimum", "-9_223_372_036_854_775_808"},
+        {"uint64-inferred", "9_223_372_036_854_775_808"},
+        {"uint8-suffix", "1u8"},
+        {"int16-suffix", "-1_i16"},
+        {"int32-suffix", "1i32"},
+        {"int128-suffix", "1_i128"},
+        {"binary", "0b11"},
+        {"octal", "0o17"},
       }.each do |label, spelling|
         revision = bare_decimal_native_revision("#{spelling}\n", label)
         parsed = AdamasV2::Parser.new(revision).parse

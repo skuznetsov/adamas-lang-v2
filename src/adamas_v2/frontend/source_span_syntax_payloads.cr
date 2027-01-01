@@ -10,6 +10,17 @@ module AdamasV2
     HexUInt32
     DecimalInt32
     DecimalUInt32
+    # Kinds of TypedIntegerLiteral: named after the type alone, in any base.
+    TypedInt8
+    TypedUInt8
+    TypedInt16
+    TypedUInt16
+    TypedInt32
+    TypedUInt32
+    TypedInt64
+    TypedUInt64
+    TypedInt128
+    TypedUInt128
   end
 
   enum FloatLiteralKind

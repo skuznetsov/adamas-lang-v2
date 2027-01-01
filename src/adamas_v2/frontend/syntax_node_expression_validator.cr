@@ -199,7 +199,10 @@ module AdamasV2
                               decoded.value == payload.value &&
                               node.value == decoded.normalized_value && @layout.span_matches?(node.span, spelling)
                           else
-                            false
+                            typed = TypedIntegerLiteral.inspect(spelling)
+                            !typed.nil? && typed.kind == payload.kind &&
+                              typed.value.class == payload.value.class && typed.value == payload.value &&
+                              node.value == typed.normalized_value && @layout.span_matches?(node.span, spelling)
                           end
                         else
                           false

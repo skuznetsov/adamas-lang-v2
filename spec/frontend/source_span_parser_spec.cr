@@ -1153,16 +1153,10 @@ describe "SourceSpan whole-unit syntax contract" do
     String.new(result.revision.bytes[literal.span.start_byte.to_i...literal.span.end_byte.to_i]).should eq(payload.raw_spelling)
   end
 
-  it "keeps rejected and valid-but-deferred UInt64 neighbors tree-free" do
+  it "keeps rejected UInt64 neighbors tree-free" do
     ["01_u64", "0_0_u64", "1__0_u64", "1__u64", "18_446_744_073_709_551_616_u64"].each do |source|
       result = parse_source_span_probe(source)
       result.status.should eq(AdamasV2::ParseStatus::Rejected)
-      result.tree.should be_nil
-    end
-
-    ["1u64", "+1_u64", "0x1_u64", "18_446_744_073_709_551_615"].each do |source|
-      result = parse_source_span_probe(source)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
       result.tree.should be_nil
     end
 

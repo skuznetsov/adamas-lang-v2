@@ -8,6 +8,7 @@ module AdamasV2
     @parse_receiver_postfix : Proc(NodeRef, StatementContext, ExpressionParseContext, NodeRef)
     @materialize : Proc(ExpressionValue, ExpressionParseContext, NodeRef)
     @transfer_entry_guard : CommonTransferEntryGuard
+    @numeric_literals : NumericLiteralParser
 
     def initialize(
       @session : ParseSession,
@@ -16,6 +17,7 @@ module AdamasV2
       @materialize : Proc(ExpressionValue, ExpressionParseContext, NodeRef),
     )
       @transfer_entry_guard = CommonTransferEntryGuard.new(@session)
+      @numeric_literals = NumericLiteralParser.new(@session)
     end
 
     def parse(
@@ -64,11 +66,7 @@ module AdamasV2
           end
 
           @session.consume_item
-          right = if operator.kind == LexTokenKind::FloatLiteral
-                    unsigned_signed_float(operator)
-                  else
-                    unsigned_signed_integer(operator)
-                  end
+          right = parse_digits_after_sign(operator)
           right = @session.with_scan_decision(LexScanDecision::IndexRead) do
             @parse_receiver_postfix.call(right, context, expression_context)
           end
@@ -288,51 +286,24 @@ module AdamasV2
         token.value.byte_at(0).in?(0x2b_u8, 0x2d_u8)
     end
 
-    private def unsigned_signed_float(token : ParseToken) : NodeRef
-      spelling = token.value.byte_slice(1, token.value.bytesize - 1)
-      result = DecimalFloatLiteral.inspect(spelling)
-      unless result.status.valid? && result.finish_byte == spelling.bytesize
-        @session.reject(token.span, ParseIssueCode::LexicalError, "malformed decimal float literal")
+    # Pin first reads the signed number and then, after splitting the sign off as
+    # an operator, the digits alone. Both spellings have to be valid, and
+    # `a -2147483648` has an Int64 operand.
+    private def parse_digits_after_sign(token : ParseToken) : NodeRef
+      digits = token.value.byte_slice(1, token.value.bytesize - 1)
+      span = @session.source_span(token.span.start_byte + 1, token.span.end_byte)
+      return @numeric_literals.parse_float(digits, span) if token.kind.float_literal?
+
+      @numeric_literals.decode_integer(token.value, token.span)
+      begin
+        @numeric_literals.decode_integer(digits, span)
+      rescue abort : ParserAbort
+        # Only the lowest value of a suffixed type is valid with its sign alone.
+        # 128-bit values are admitted only within 64 bits, so there it may fit.
+        raise abort if digits.ends_with?("i128")
+        @session.reject(span, ParseIssueCode::IntegerOutOfRange, "integer does not fit its type without the sign")
       end
-
-      digit_span = @session.source_span(token.span.start_byte + 1, token.span.end_byte)
-      normalized = result.normalized_value || raise ArgumentError.new("valid decimal float requires normalized source text")
-      kind = result.kind || raise ArgumentError.new("valid decimal float requires a type kind")
-      payload = FloatLiteralPayload.new(spelling, kind)
-      @session.append(SyntaxNodeKind::NumberLiteral, digit_span, value: normalized, float_literal: payload)
-    end
-
-    private def unsigned_signed_integer(token : ParseToken) : NodeRef
-      spelling = token.value.byte_slice(1, token.value.bytesize - 1)
-      int64_result = DecimalInt64Literal.inspect(spelling)
-      if int64_result.status.valid?
-        digit_span = @session.source_span(token.span.start_byte + 1, token.span.end_byte)
-        value = int64_result.value || raise ArgumentError.new("valid decimal Int64 result requires a value")
-        normalized = int64_result.normalized_value || raise ArgumentError.new("valid decimal Int64 result requires normalized text")
-        payload = IntegerLiteralPayload.new(spelling, value, IntegerLiteralKind::Decimal)
-        return @session.append(SyntaxNodeKind::NumberLiteral, digit_span, value: normalized, integer_literal: payload)
-      elsif int64_result.status.out_of_range?
-        digit_span = @session.source_span(token.span.start_byte + 1, token.span.end_byte)
-        @session.reject(digit_span, ParseIssueCode::IntegerOutOfRange, "integer is outside the admitted Int64 range")
-      end
-
-      bare_result = DecimalBareInt64Literal.inspect(spelling)
-      if bare_result.status.valid?
-        digit_span = @session.source_span(token.span.start_byte + 1, token.span.end_byte)
-        value = bare_result.value || raise ArgumentError.new("valid bare decimal Int64 result requires a value")
-        normalized = bare_result.normalized_value || raise ArgumentError.new("valid bare decimal Int64 result requires normalized text")
-        payload = IntegerLiteralPayload.new(spelling, value, IntegerLiteralKind::Decimal)
-        return @session.append(SyntaxNodeKind::NumberLiteral, digit_span, value: normalized, integer_literal: payload)
-      elsif bare_result.status.out_of_range?
-        digit_span = @session.source_span(token.span.start_byte + 1, token.span.end_byte)
-        @session.reject(digit_span, ParseIssueCode::IntegerOutOfRange, "integer is outside the admitted Int64 range")
-      end
-
-      value = spelling.to_i64?
-      @session.unsupported(token.span, "integer is outside the admitted Int64 range") unless value
-      digit_span = @session.source_span(token.span.start_byte + 1, token.span.end_byte)
-      payload = IntegerLiteralPayload.new(spelling, value.not_nil!, IntegerLiteralKind::Decimal)
-      @session.append(SyntaxNodeKind::NumberLiteral, digit_span, value: spelling, integer_literal: payload)
+      @numeric_literals.parse_integer(digits, span)
     end
 
     private def ensure_operand_after!(operator : ParseToken, context : StatementContext) : Nil

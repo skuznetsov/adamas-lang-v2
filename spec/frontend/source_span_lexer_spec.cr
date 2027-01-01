@@ -30,8 +30,8 @@ describe "SourceSpan lexer boundaries" do
     lexed.reconstruct(revision).should eq(source.to_slice)
   end
 
-  it "keeps other numeric families and separated hex spelling unsupported" do
-    ["0xff_u16", "0xff_u128", "0xf_f_u8"].each do |source|
+  it "keeps 128-bit values beyond 64 bits and an uppercase prefix unsupported" do
+    ["0x10000000000000000_u128", "0x8000000000000000_i128", "0XFF_u8"].each do |source|
       revision, lexed = source_span_lex(source)
       lexed.status.should eq(AdamasV2::LexStatus::UnsupportedSyntax)
       lexed.items.size.should eq(1)
