@@ -366,6 +366,20 @@ module AdamasV2
       @cursor.skip_horizontal_and_comments
     end
 
+    # Header gaps are authenticated later as spaces, line breaks and comments;
+    # a backslash before a line break is none of these.
+    def refuse_line_continuation!(trivia : ParseTrivia, owner : String) : Nil
+      return unless trivia.kind.line_continuation?
+      unsupported(trivia.span, "line continuations inside #{owner} are outside the parser slice")
+    end
+
+    # The lexer keeps a `?` or `!` suffix with the name; C declarations are
+    # validated without one.
+    def refuse_suffixed_name!(name : ParseToken, owner : String) : Nil
+      return unless name.value.ends_with?('?') || name.value.ends_with?('!')
+      unsupported(name.span, "#{owner} with a '?' or '!' suffix are outside the parser slice")
+    end
+
     def skip_horizontal_space : Nil
       while trivia = @cursor.raw_item_at(0).as?(ParseTrivia)
         break unless trivia.kind.horizontal_space?

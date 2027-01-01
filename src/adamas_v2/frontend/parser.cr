@@ -185,7 +185,7 @@ module AdamasV2
       allow_instance_variable_assignments : Bool? = nil,
       allow_class_variable_op_assignments : Bool? = nil,
     ) : NodeRef
-      @session.with_multi_assignment_statement_route(context, slot) do
+      statement = @session.with_multi_assignment_statement_route(context, slot) do
         if context.method_body?
           @session.with_empty_typed_hash_preflight do
             parse_statement_inner(
@@ -205,6 +205,29 @@ module AdamasV2
             allow_class_variable_op_assignments
           )
         end
+      end
+      refuse_indirect_root_definition!(statement, slot) if context.top_level?
+      statement
+    end
+
+    # Control, exception and call-block bodies outside a definition keep the
+    # TopLevel context, but the root owns callable definitions and type aliases
+    # only as direct statements. The body slot is what tells the two apart.
+    private def refuse_indirect_root_definition!(statement : NodeRef, slot : StatementSlot) : Nil
+      return unless slot.in?(StatementSlot::ControlBody, StatementSlot::ExceptionBody, StatementSlot::CallBlockBody)
+
+      declaration = @session.node_for(statement)
+      if declaration.kind.visibility_modifier?
+        wrapped = declaration.children.first?
+        return unless wrapped
+        declaration = @session.node_for(wrapped)
+      end
+
+      case declaration.kind
+      when .function_def?, .method_def?, .abstract_method_def?
+        unsupported(@session.span_for(statement), "definitions inside root control bodies are outside the parser slice")
+      when .type_alias?
+        unsupported(@session.span_for(statement), "root type aliases are supported only as direct source declarations")
       end
     end
 

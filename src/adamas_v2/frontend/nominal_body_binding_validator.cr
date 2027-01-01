@@ -229,6 +229,9 @@ module AdamasV2
         else
           node.children.each { |child| walk_expression(node_for(child), macro_names) }
         end
+      when .lib_aggregate_field?
+        # Foreign field names are declarations, not reads of nominal locals.
+        walk_type_syntax(last_child(node), macro_names)
       when .custom_collection_literal?
         unless node.children.size == 2
           raise ArgumentError.new("nominal binding: CustomCollectionLiteral requires type head and brace body")

@@ -112,6 +112,7 @@ module AdamasV2
           unless field_name_token?(first)
             @session.reject(first.span, ParseIssueCode::UnexpectedToken, "expected a C field name after ','")
           end
+          @session.refuse_suffixed_name!(first, "C field names")
           @session.consume_item
           names << @session.append(SyntaxNodeKind::Var, first.span, name: first.value)
 

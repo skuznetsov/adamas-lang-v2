@@ -473,6 +473,16 @@ module AdamasV2
       nil
     end
 
+    # A default on a later line needs a nominal owner, with or without a
+    # visibility modifier in front of the root definition.
+    def root_multiline_default_refusal(header : DefinitionHeaderParts) : Tuple(SourceSpan, String)?
+      return unless header.parameters.any?(&.has_default)
+      layout = SyntaxSourceLayout.new(@session.revision)
+      return if layout.line_terminator_free?(header.signature_span.start_byte, header.signature_span.end_byte)
+
+      {header.signature_span, "multiline root def signatures with defaults are outside the parser slice"}
+    end
+
     def parse_prefix(keyword : ParseToken, name_description : String) : DefinitionPrefixParts
       @session.consume_item
       skip_header_trivia
@@ -690,6 +700,7 @@ module AdamasV2
       offset = 0
       while item = @session.raw_item_at(offset)
         break unless item.is_a?(ParseTrivia)
+        @session.refuse_line_continuation!(item, "a definition header")
         offset += 1
       end
       @session.advance_raw(offset) if offset > 0

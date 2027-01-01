@@ -108,12 +108,7 @@ module AdamasV2
         end
       end
 
-      layout = SyntaxSourceLayout.new(@session.revision)
-      if !layout.line_terminator_free?(header.signature_span.start_byte, header.signature_span.end_byte) &&
-         header.parameters.any? { |parameter| parameter.has_default }
-        return {header.signature_span, "multiline root def signatures with defaults are outside the parser slice"}
-      end
-      nil
+      @definitions.root_multiline_default_refusal(header)
     end
 
     private def build_typed_function(

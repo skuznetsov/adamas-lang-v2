@@ -430,11 +430,12 @@ describe "SourceSpan whole-unit syntax contract" do
       result.tree.should be_nil
       result.root.should be_nil
     end
+  end
 
-    uppercase = parse_source_span_probe("class Probe\n  def value\n    receiver.@Field\n  end\nend\n")
-    uppercase.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    uppercase.tree.should be_nil
-    uppercase.root.should be_nil
+  it "reads an instance variable whose name starts with an uppercase letter" do
+    result = parse_source_span_probe("class Probe\n  def value\n    receiver.@Field\n  end\nend\n")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.tree.not_nil!.nodes.find(&.kind.read_instance_var?).not_nil!.name.should eq("@Field")
   end
 
   it "rejects forged non-expression, empty, malformed-span, hidden-dot, and metadata read nodes" do

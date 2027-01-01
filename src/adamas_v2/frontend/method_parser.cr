@@ -32,12 +32,13 @@ module AdamasV2
     ) : NodeRef
       @session.with_definition_scope do
         @session.with_bindings(Set(String).new) do
-          _header, name, receiver_ref, signature = project_header(
+          header, name, receiver_ref, signature = project_header(
             keyword,
             context,
             visibility_wrapped,
             allow_abstract_receiver: true
           )
+          refuse_unowned_abstract_parameters!(header)
           signature_node = @session.node_for(signature)
           children = [] of NodeRef
           children << receiver_ref.not_nil! if receiver_ref
@@ -105,7 +106,8 @@ module AdamasV2
         @session.unsupported(prefix.receiver.not_nil!.span, "root receiver-qualified definitions are outside the parser slice")
       end
       refuse_unprojectable_header_parts!(header, context)
-      if refusal = @definitions.method_signature_layout_refusal(header)
+      if refusal = @definitions.method_signature_layout_refusal(header) ||
+                   (context.top_level? ? @definitions.root_multiline_default_refusal(header) : nil)
         @session.unsupported(refusal[0], refusal[1])
       end
 
@@ -170,6 +172,21 @@ module AdamasV2
           @session.unsupported(evidence, "root visibility method header form requires a nominal MethodDef owner")
         end
       end
+    end
+
+    # Block parameters, keyword-only separators and defaults on a later line
+    # belong to a method with a body; no abstract owner is proven for them.
+    private def refuse_unowned_abstract_parameters!(header : DefinitionHeaderParts) : Nil
+      header.parameters.each do |parameter|
+        next unless formal = parameter.special_node
+        construct = @session.node_for(formal).kind.method_keyword_separator? ? "keyword-only separators" : "block parameters"
+        @session.unsupported(@session.span_for(formal), "#{construct} in abstract methods are outside the parser slice")
+      end
+      return unless header.parameters.any? { |parameter| parameter.has_default || parameter.instance_variable }
+      layout = SyntaxSourceLayout.new(@session.revision)
+      return if layout.line_terminator_free?(header.signature_span.start_byte, header.signature_span.end_byte)
+
+      @session.unsupported(header.signature_span, "multiline abstract method signatures with defaults are outside the parser slice")
     end
 
     private def root_visibility_projection_excludes?(parameter : DefinitionParameterParts) : Bool

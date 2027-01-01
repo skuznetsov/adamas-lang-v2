@@ -1024,6 +1024,11 @@ module AdamasV2
     ) : Bool
       return false if index == 0
       slot_start = index - 1
+      # A splat, a block marker or an external name can stand before the
+      # internal name in its slot.
+      if slot_start > 0 && (tokens[slot_start].text.in?("*", "**", "&") || tokens[slot_start].identifier)
+        slot_start -= 1
+      end
       return false unless tokens[slot_start].text.in?("(", ",")
 
       opening = if tokens[slot_start].text == "("

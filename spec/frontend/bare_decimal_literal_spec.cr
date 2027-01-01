@@ -239,13 +239,19 @@ describe "bare decimal integer literals" do
     end
   end
 
-  it "preserves current unsupported member spellings without treating them as malformed source" do
-    ["2.@_value", "2.@Upper"].each do |source|
-      result = BareDecimalLiteralSpecSupport.parse(source)
+  it "preserves the current unsupported member spelling without treating it as malformed source" do
+    result = BareDecimalLiteralSpecSupport.parse("2.@_value")
 
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-      result.tree.should be_nil
-    end
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.tree.should be_nil
+  end
+
+  it "reads an instance variable with an uppercase name after an integer" do
+    result = BareDecimalLiteralSpecSupport.parse("2.@Upper")
+
+    result.status.should eq(AdamasV2::ParseStatus::Complete)
+    read = result.tree.not_nil!.nodes.find(&.kind.read_instance_var?).not_nil!
+    read.name.should eq("@Upper")
   end
 
   it "authenticates integer endpoints while admitting common range parsing" do

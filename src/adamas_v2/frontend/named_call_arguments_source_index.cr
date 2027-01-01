@@ -323,6 +323,12 @@ module AdamasV2
           cursor += 1
         end
         token = tokens[cursor]?
+        # The internal name after an external one, as in `def add(to do : T)`.
+        internal = tokens[cursor + 1]?
+        if token && internal && (token.identifier || token.text == "<literal>") && internal.identifier &&
+           cursor + 1 < closing && ContextualNameGrammar.internal_parameter_spelling?(internal.text)
+          @spans << {internal.start_byte, internal.end_byte}
+        end
         # `fun` also accepts every keyword as a parameter name. The colon
         # separates `if : T` from an unnamed type.
         if token && token.identifier && (ContextualNameGrammar.internal_parameter_spelling?(token.text) ||

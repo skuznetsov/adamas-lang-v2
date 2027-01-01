@@ -166,6 +166,11 @@ module AdamasV2
   end
 
   private class IfChainSourceIndex
+    # Every spelling that owns a later bare `end` when it opens a statement.
+    BLOCK_OPENERS = {
+      "if", "unless", "while", "until", "case", "begin", "def", "class", "module", "struct", "enum", "lib", "annotation",
+    }
+
     private class ControlFrame
       getter kind : String
       getter start_byte : Int64
@@ -433,7 +438,7 @@ module AdamasV2
             expression_control = !definition_name_token && !parameter_name_token && bare_keyword && expects_expression && expression_control_keyword?(word)
             if bare_keyword && !definition_name_token && !parameter_name_token && (match_opener || statement_start || special_control_word || prefix_target || expression_control)
               process_statement_keyword(word, word_start, cursor, stack, statement_open_kind, scope.start_byte, scope.end_byte)
-              if {"if", "unless", "while", "until", "case", "def", "class", "module", "struct", "enum", "begin"}.includes?(word)
+              if BLOCK_OPENERS.includes?(word)
                 statement_open_kind = word
                 definition_name_pending = word == "def"
               elsif word == "fun"
@@ -515,8 +520,11 @@ module AdamasV2
       scope_end_byte : Int64,
     ) : Nil
       case word
-      when "if", "unless", "while", "until", "case", "def", "class", "module", "struct", "enum", "begin"
+      when .in?(BLOCK_OPENERS)
         stack << ControlFrame.new(word, start_byte, end_byte, scope_start_byte, scope_end_byte)
+      when "union"
+        # An ordinary name everywhere except directly inside a library.
+        stack << ControlFrame.new(word, start_byte, end_byte, scope_start_byte, scope_end_byte) if stack.last?.try(&.kind) == "lib"
       when "do"
         # Crystal's while ... do shares the While frame and has one final end.
         stack << ControlFrame.new("do", start_byte, end_byte, scope_start_byte, scope_end_byte) unless statement_open_kind == "while"
@@ -617,7 +625,7 @@ module AdamasV2
     private def prefix_opener?(prefix : String, word : String) : Bool
       case prefix
       when "visibility"
-        word.in?("def", "module", "class", "struct", "enum", "abstract")
+        word.in?("def", "module", "class", "struct", "enum", "lib", "annotation", "abstract")
       when "abstract", "visibility_abstract"
         word == "class"
       else

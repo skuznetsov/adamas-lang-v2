@@ -501,8 +501,9 @@ module AdamasV2
 
         member_parent = parent_index[method_index]
         if member_parent >= 0 && @nodes[member_parent].kind.visibility_modifier? && method.children.size == 2
-          unless owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper: true)
-            raise ArgumentError.new("multiline visibility-wrapped method requires a receiver-free MethodDef in the final NominalBody")
+          unless owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper: true) ||
+                 (!special_parameter && owner_validator.root_wrapped?(method_index, parent_index))
+            raise ArgumentError.new("multiline visibility-wrapped method requires a receiver-free MethodDef at the root or in the final NominalBody")
           end
         elsif special_parameter && !owner_validator.valid?(method_index, parent_index, allow_visibility_wrapper: false)
           raise ArgumentError.new("multiline default or instance-variable parameters require a direct receiver-free nominal MethodDef")

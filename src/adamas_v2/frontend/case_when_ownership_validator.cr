@@ -341,7 +341,7 @@ module AdamasV2
 
       unless plain_wrapper?(node) && node.span.start_byte == children.first.span.start_byte &&
              node.span.end_byte == children.last.span.end_byte &&
-             children.all? { |child| case_statement_node?(child.kind) }
+             children.all? { |child| CaseWhenOwnershipValidator.statement_kind?(child.kind) }
         raise ArgumentError.new("#{label} requires one or more admitted direct statements")
       end
       validate_statement_gaps!(children, label)
@@ -359,7 +359,7 @@ module AdamasV2
                            keyword.end_byte < children.first.span.start_byte &&
                            (gap_has_line_break?(keyword.end_byte, children.first.span.start_byte) ||
                              (inline_gap && children.size == 1)) &&
-                           children.all? { |child| case_statement_node?(child.kind) }
+                           children.all? { |child| CaseWhenOwnershipValidator.statement_kind?(child.kind) }
                        end
       unless node.name.nil? && node.value.nil? && node.call_form.nil? && !node.path_is_absolute &&
              !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
@@ -517,7 +517,9 @@ module AdamasV2
         kind.in?(SyntaxNodeKind::Assign, SyntaxNodeKind::Unless)
     end
 
-    private def case_statement_node?(kind : SyntaxNodeKind) : Bool
+    # The case parser refuses every other statement by the same rule, so that an
+    # arm never reaches this validator with a node it cannot own.
+    def self.statement_kind?(kind : SyntaxNodeKind) : Bool
       SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind) ||
         kind.in?(SyntaxNodeKind::Assign, SyntaxNodeKind::MultiAssign, SyntaxNodeKind::Unless, SyntaxNodeKind::Return,
           SyntaxNodeKind::Break, SyntaxNodeKind::Next, SyntaxNodeKind::FailureReturn)

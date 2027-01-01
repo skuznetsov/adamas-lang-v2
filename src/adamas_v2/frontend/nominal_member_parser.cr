@@ -279,6 +279,9 @@ module AdamasV2
       unless declaration && declaration.kind.keyword? && declaration.value == "def"
         return parse_visibility_expression_after_prefix(keyword, visibility, statements, context)
       end
+      if receiver = receiver_after_line_break(declaration)
+        @session.unsupported(receiver.span, "a visible receiver method requires 'self' on the line of its 'def'")
+      end
       receiver_header = visibility_self_receiver_header?(declaration)
       selected_statements = receiver_header ? receiver_statements : statements
       method = if receiver_header
@@ -365,6 +368,24 @@ module AdamasV2
                           end
         statements.call(context, visibility_slot)
       end
+    end
+
+    # The wrapper of a receiver method authenticates a horizontal gap after
+    # `def`, while an ordinary method header may continue on the next line.
+    private def receiver_after_line_break(declaration : ParseToken) : ParseToken?
+      first = @session.raw_item_at(0).as?(ParseToken)
+      return nil unless first && first.same_occurrence?(declaration)
+
+      offset = 1
+      line_break = false
+      while trivia = @session.raw_item_at(offset).as?(ParseTrivia)
+        line_break ||= trivia.kind.newline?
+        offset += 1
+      end
+      return nil unless line_break
+
+      receiver = @session.raw_item_at(offset).as?(ParseToken)
+      receiver if receiver && receiver.kind.keyword? && receiver.value == "self"
     end
 
     private def visibility_self_receiver_header?(declaration : ParseToken) : Bool

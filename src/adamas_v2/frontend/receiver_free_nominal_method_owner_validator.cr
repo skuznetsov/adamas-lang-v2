@@ -7,13 +7,20 @@ module AdamasV2
     def initialize(@nodes : Array(SyntaxNode), @layout : SyntaxSourceLayout)
     end
 
+    # A private or protected method that is a direct statement of the source.
+    # It has no nominal owner, so only ordinary parameters may use this proof.
+    def root_wrapped?(method_index : Int32, parent_index : Array(Int32)) : Bool
+      return false unless method = receiver_free_method(method_index)
+      wrapper_index = parent_index[method_index]?
+      return false unless wrapper_index && wrapper_index >= 0 && valid_visibility_wrapper?(@nodes[wrapper_index], method)
+
+      # The root is the statement itself or the sequence that holds it.
+      sequence_index = parent_index[wrapper_index]? || return false
+      sequence_index < 0 || (@nodes[sequence_index].kind.expressions? && parent_index[sequence_index]? == -1)
+    end
+
     def valid?(method_index : Int32, parent_index : Array(Int32), allow_visibility_wrapper : Bool) : Bool
-      return false unless method_index >= 0
-      method = @nodes[method_index]?
-      return false unless method && method.kind.method_def? && method.children.size == 2 &&
-                          method.children[0].index.to_i32 >= 0 &&
-                          @nodes[method.children[0].index.to_i32].kind.method_signature? &&
-                          @nodes[method.children[1].index.to_i32].kind.method_body?
+      return false unless method = receiver_free_method(method_index)
 
       member_index = method_index
       method_parent = parent_index[method_index]?
@@ -90,6 +97,16 @@ module AdamasV2
 
       (body.kind.nominal_body? && owner.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef)) ||
         (body.kind.enum_body? && owner.kind.enum_def?)
+    end
+
+    private def receiver_free_method(method_index : Int32) : SyntaxNode?
+      return unless method_index >= 0
+      method = @nodes[method_index]?
+      return unless method && method.kind.method_def? && method.children.size == 2 &&
+                    method.children[0].index.to_i32 >= 0 &&
+                    @nodes[method.children[0].index.to_i32].kind.method_signature? &&
+                    @nodes[method.children[1].index.to_i32].kind.method_body?
+      method
     end
 
     private def valid_visibility_wrapper?(wrapper : SyntaxNode, method : SyntaxNode) : Bool

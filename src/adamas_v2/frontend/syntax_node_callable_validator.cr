@@ -159,7 +159,7 @@ module AdamasV2
         unless valid_children && valid_restriction &&
                (node.value.nil? || inline_binder) && node.call_form.nil? &&
                !node.path_is_absolute && !node.is_struct && !node.is_abstract && node.visibility.nil? && node.end_span.nil? &&
-               name && @layout.valid_identifier_spelling?(name) && name_span && external_name_is_valid &&
+               name && valid_method_parameter_spelling?(node.kind, name) && name_span && external_name_is_valid &&
                valid_method_parameter_name_span?(node.kind, name, name_span) &&
                parameter_start == node.span.start_byte && parameter_end == node.span.end_byte && source_gap_is_valid &&
                (!restriction.nil? || !default.nil? || node.span.end_byte == name_span.end_byte)
@@ -588,6 +588,13 @@ module AdamasV2
       element.span.end_byte
     end
 
+    # `@Name` may start with an uppercase letter; a plain parameter may not.
+    private def valid_method_parameter_spelling?(kind : SyntaxNodeKind, name : String) : Bool
+      return @layout.valid_instance_variable_spelling?("@#{name}") if kind.instance_variable_parameter?
+
+      @layout.valid_identifier_spelling?(name)
+    end
+
     private def valid_method_parameter_name_span?(kind : SyntaxNodeKind, name : String, span : SourceSpan) : Bool
       if kind.instance_variable_parameter?
         @layout.span_matches?(span, "@#{name}")
@@ -609,7 +616,7 @@ module AdamasV2
       external_name = metadata.name
       internal_name = name.not_nil!
       internal_span = name_span.not_nil!
-      @layout.valid_identifier_spelling?(external_name, false) &&
+      @layout.valid_identifier_spelling?(external_name) &&
         !Lexer::KEYWORDS.includes?(external_name) && external_name != internal_name &&
         @layout.span_matches?(metadata.span, external_name) &&
         metadata.span.end_byte < internal_span.start_byte &&

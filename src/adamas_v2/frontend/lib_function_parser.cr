@@ -28,6 +28,7 @@ module AdamasV2
         end
 
         function_name = name.not_nil!
+        @session.refuse_suffixed_name!(function_name, "FFI function names")
         @session.consume_item
         children = [] of NodeRef
 
@@ -66,6 +67,7 @@ module AdamasV2
         unless token.kind.identifier? || token.kind.constant? || token.kind.string_literal?
           @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected an FFI external name after '='")
         end
+        @session.refuse_suffixed_name!(token, "FFI external names") unless token.kind.string_literal?
         @session.consume_item
         return @session.append(
           SyntaxNodeKind::LibExternalName,
@@ -168,6 +170,7 @@ module AdamasV2
     private def parse_parameter(first : ParseToken, context : StatementContext) : NodeRef
       if ffi_parameter_name_candidate?(first)
         name = first
+        @session.refuse_suffixed_name!(name, "FFI parameter names")
         @session.consume_item
         @session.with_scan_decision(LexScanDecision::TypeColon) do
           # This decision must be active while trivia is scanned: a type slot
@@ -302,6 +305,7 @@ module AdamasV2
     private def skip_parameter_trivia : Nil
       while item = @session.raw_item_at(0)
         break unless item.is_a?(ParseTrivia)
+        @session.refuse_line_continuation!(item, "an FFI function header")
         @session.advance_raw(1)
       end
     end

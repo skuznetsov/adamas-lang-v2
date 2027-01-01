@@ -471,8 +471,14 @@ module AdamasV2
       case parent.kind
       when .expressions?, .nominal_body?, .when_body?, .else_arm?, .block?, .proc_literal_body?
         parent.children.includes?(node.ref)
-      when .if?, .unless?, .while?, .until?
+      when .if?, .unless?
+        parent.children[1]? == node.ref || parent.children[2]? == node.ref
+      when .while?, .until?
         parent.children[1]? == node.ref
+      when .begin_expression?, .exception_handler?
+        parent.children.first? == node.ref
+      when .rescue_arm?, .exception_else_arm?, .exception_ensure_arm?
+        parent.children.last? == node.ref
       else
         false
       end

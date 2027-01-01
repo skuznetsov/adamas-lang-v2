@@ -291,13 +291,18 @@ module AdamasV2
 
     def valid_instance_variable_spelling?(name : String) : Bool
       return false unless name.starts_with?('@') && name.bytesize > 1
-      valid_identifier_spelling?(name.byte_slice(1, name.bytesize - 1), allow_suffix: false)
+      valid_variable_name_characters?(name.byte_slice(1, name.bytesize - 1))
     end
 
     def valid_class_variable_spelling?(name : String) : Bool
       return false unless name.starts_with?("@@") && name.bytesize > 2
 
-      characters = name.byte_slice(2, name.bytesize - 2).chars
+      valid_variable_name_characters?(name.byte_slice(2, name.bytesize - 2))
+    end
+
+    # The names behind `@` and `@@` may start with an uppercase letter.
+    private def valid_variable_name_characters?(name : String) : Bool
+      characters = name.chars
       return false if characters.empty? || !valid_identifier_start?(characters.first.ord)
 
       characters[1...characters.size].all? { |character| valid_identifier_part?(character.ord) }

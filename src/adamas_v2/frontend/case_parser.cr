@@ -454,6 +454,9 @@ module AdamasV2
         if @session.empty_typed_hash_expression?(statement)
           @session.unsupported(@session.span_for(statement), "empty typed hashes are outside Case arm statement slots")
         end
+        unless CaseWhenOwnershipValidator.statement_kind?(@session.node_for(statement).kind)
+          @session.unsupported(@session.span_for(statement), "this statement is outside Case arm statement slots")
+        end
         statement
       end
     end
