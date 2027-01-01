@@ -11,7 +11,7 @@ private TRIO_TYPE = <<-ADM
 
   ADM
 
-private SUBTREE_DROP_SOURCE = TRIO_TYPE + <<-ADM
+private WRAPPED_TRIO_TYPE = TRIO_TYPE + <<-ADM
   struct Wrapper(T, B)
     getter inner : T
     getter spare : B
@@ -20,6 +20,9 @@ private SUBTREE_DROP_SOURCE = TRIO_TYPE + <<-ADM
     end
   end
 
+  ADM
+
+private SUBTREE_DROP_SOURCE = WRAPPED_TRIO_TYPE + <<-ADM
   async def replace(kind : Int32) : Int32 fails AllocationError
     initial = Trio(ByteBuffer).new((try ByteBuffer.new(11)), (try ByteBuffer.new(17)), (try ByteBuffer.new(23)))
     spare = try ByteBuffer.new(29)
@@ -66,16 +69,19 @@ private TRIO_CHECK = <<-C
   extern int multi_owner_trace_get(size_t, int *, uintptr_t *, size_t *);
   extern void multi_owner_fail_request(size_t);
 
+  static size_t peak;
+
   /* Positive IDs allocate, negative IDs free the same pointer. */
   static int check(int kind, int result, const int *events) {
     struct exercise_result out = {0};
-    static const size_t sizes[] = {0, 11, 17, 23, 29, 31, 37, 41};
+    static const size_t sizes[] = {0, 11, 17, 23, 29, 31, 37, 41, 43, 47};
     uintptr_t address[sizeof sizes / sizeof *sizes] = {0};
     multi_owner_trace_reset();
     if (result < 0) multi_owner_fail_request((size_t)-result);
     if (exercise(kind, &out) || out.cleanup) return 1;
     if (out.value != result) return 2;
-    size_t length = 0;
+    size_t length = 0, live = 0;
+    peak = 0;
     while (events[length]) ++length;
     if (multi_owner_trace_count() != length) return 3;
     for (size_t i = 0; i < length; ++i) {
@@ -87,9 +93,15 @@ private TRIO_CHECK = <<-C
       if (step > 0) {
         if (event != 1) return 6;
         address[id] = pointer;
-      } else if (event != 2 || !address[id] || address[id] != pointer) return 7;
+        if (pointer) live += size;
+        if (live > peak) peak = live;
+      } else {
+        if (event != 2 || !address[id] || address[id] != pointer || live < size) return 7;
+        live -= size;
+        address[id] = 0;
+      }
     }
-    return 0;
+    return live ? 8 : 0;
   }
 
   C
@@ -310,6 +322,127 @@ describe "G6k whole local restoration after conditional field moves" do
   end
 end
 
+private NESTED_CONDITIONAL_RESTORE_SOURCE = TRIO_TYPE + <<-ADM
+  struct Envelope(T, B)
+    getter item : T
+    getter before : B
+    getter after : B
+    def initialize(@item : T, @before : B, @after : B)
+    end
+  end
+
+  async def replace(kind : Int32) : Int32 fails AllocationError
+    initial = Trio(ByteBuffer).new((try ByteBuffer.new(11)), (try ByteBuffer.new(17)), (try ByteBuffer.new(23)))
+    before = try ByteBuffer.new(29)
+    after = try ByteBuffer.new(31)
+    outer = Envelope(Trio(ByteBuffer), ByteBuffer).new(initial.move, before.move, after.move)
+    old = outer.item.left.move
+    outer.item.left = try ByteBuffer.new(37)
+
+    selected = 0
+    if kind != 5
+      if kind < 2
+        if kind == 0
+          moved = outer.item.left.move
+          selected = moved.capacity
+        else
+          moved = outer.item.right.move
+          selected = moved.capacity
+        end
+      else
+        match kind
+        when 2
+          moved = outer.item.left.move
+          selected = moved.capacity
+        when 3
+          moved = outer.item.right.move
+          selected = moved.capacity
+        else
+          outer.item.release
+        end
+      end
+
+      outer.item = Trio(ByteBuffer).new((try ByteBuffer.new(41)), (try ByteBuffer.new(43)), (try ByteBuffer.new(47)))
+    end
+    old.capacity * 10000000 + selected * 1000000 + outer.item.left.capacity * 10000 + outer.item.middle.capacity * 100 + outer.item.right.capacity + outer.before.capacity * 10 + outer.after.capacity
+  end
+
+  fun exercise(kind : Int32) : Int32
+    scope do
+      match await replace(kind)
+      when ok(n) then n
+      when AllocationError::OutOfMemory(size) then 0 - size
+      else -1
+      end
+    end
+  end
+  ADM
+
+private NESTED_CONDITIONAL_RESTORE_CLIENT = TRIO_CHECK + <<-C
+  int main(void) {
+    alarm(10);
+    /* Arm locals drop before staging. The refill (6) is newer than middle (2). */
+    static const int left[] = {1, 2, 3, 4, 5, 6, -6, 7, 8, 9, -3, -2, -9, -8, -7, -1, -5, -4, 0};
+    static const int right[] = {1, 2, 3, 4, 5, 6, -3, 7, 8, 9, -6, -2, -9, -8, -7, -1, -5, -4, 0};
+    static const int left_first[] = {1, 2, 3, 4, 5, 6, -6, 7, -1, -5, -4, -3, -2, 0};
+    static const int right_first[] = {1, 2, 3, 4, 5, 6, -3, 7, -6, -1, -5, -4, -2, 0};
+    static const int left_second[] = {1, 2, 3, 4, 5, 6, -6, 7, 8, -7, -1, -5, -4, -3, -2, 0};
+    static const int right_second[] = {1, 2, 3, 4, 5, 6, -3, 7, 8, -7, -6, -1, -5, -4, -2, 0};
+    static const int left_last[] = {1, 2, 3, 4, 5, 6, -6, 7, 8, 9, -8, -7, -1, -5, -4, -3, -2, 0};
+    static const int right_last[] = {1, 2, 3, 4, 5, 6, -3, 7, 8, 9, -8, -7, -6, -1, -5, -4, -2, 0};
+    static const int empty[] = {1, 2, 3, 4, 5, 6, -6, -3, -2, 7, 8, 9, -9, -8, -7, -1, -5, -4, 0};
+    static const int empty_last[] = {1, 2, 3, 4, 5, 6, -6, -3, -2, 7, 8, 9, -8, -7, -1, -5, -4, 0};
+    static const int unchanged[] = {1, 2, 3, 4, 5, 6, -6, -1, -5, -4, -3, -2, 0};
+    int status;
+    for (int kind = 0; kind < 4; ++kind) {
+      int base = 50 * kind;
+      const int *full = kind % 2 ? right : left;
+      const int *first = kind % 2 ? right_first : left_first;
+      const int *second = kind % 2 ? right_second : left_second;
+      const int *last = kind % 2 ? right_last : left_last;
+      int selected = kind % 2 ? 23 : 37;
+      int result = 110414668 + selected * 1000000;
+      if ((status = check(kind, result, full))) return base + status;
+      if (peak != (kind % 2 ? 256u : 242u)) return base + 9;
+      if ((status = check(kind, -41, first))) return base + 10 + status;
+      if ((status = check(kind, -43, second))) return base + 20 + status;
+      if ((status = check(kind, -47, last))) return base + 30 + status;
+    }
+    if ((status = check(4, 110414668, empty))) return 200 + status;
+    if (peak != 202) return 209;
+    if ((status = check(4, -47, empty_last))) return 210 + status;
+    if ((status = check(5, 110372044, unchanged))) return 220 + status;
+    if (peak != 148) return 229;
+    return 0;
+  }
+  C
+
+describe "G6l whole nested restoration after conditional field moves" do
+  it "bounds the same live siblings, extracted buffer and staged values as the pointer traces" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("subtree-peak") do |dir|
+      path = File.join(dir, "trace.adm")
+      File.write(path, NESTED_CONDITIONAL_RESTORE_SOURCE)
+      snapshot = AdamasV2::SpecSupport::HostedCleanup.session(dir).run(root_path: path)
+      snapshot.readiness.ready_for_semantic_phase?.should be_true
+      compiler = AdamasV2::NativeSliceCompiler.new(AdamasV2::SpecSupport.toolchain_manifest_path, scheduler_explain: true)
+      result = compiler.compile(snapshot, File.join(dir, "out"), AdamasV2::PinnedCrystalProfileLock::TARGET, "release")
+      result.success?.should be_true, result.diagnostic.try(&.message)
+      heap = result.explanation.not_nil!.heap.not_nil!
+      # Two siblings (29 + 31), the extracted left (widened to 41),
+      # all three possible survivors and all three replacement operands.
+      heap.peak_bytes.should eq(363_i64)
+      heap.sites.size.should eq(9)
+    end
+  end
+
+  {"debug", "release"}.each do |mode|
+    it "restores nested item leaves across if and match with exact pointer traces (#{mode})" do
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", NESTED_CONDITIONAL_RESTORE_SOURCE, NESTED_CONDITIONAL_RESTORE_CLIENT,
+        interposer: File.join(__DIR__, "fixtures/hosted_scheduler/multi_owner_heap.c"))
+    end
+  end
+end
+
 module AdamasV2
   # Exercise actual ownership lowering for every case without running
   # the native linker hundreds of times. Native traces above check drop.
@@ -382,5 +515,69 @@ describe "G6k vacancy proof across nested joins" do
       end
     end
     checked.should eq(729)
+  end
+end
+
+describe "G6l projections across nested joins" do
+  it "matches concrete paths before and after replacing a child with an outside sibling" do
+    # Each path can leave any subset of three holes or consume the parent.
+    # The untouched middle leaf makes a parent release distinct from any subset.
+    fields = ["inner.left", "inner.right", "spare"]
+    arms = (0...8).map do |bits|
+      holes = fields.each_with_index.compact_map { |field, i| "p.#{field}.release" if bits.bit(i) == 1 }
+      bits.zero? ? "yield_now()" : holes.join("\n")
+    end
+    arms << "p.release"
+    fresh = "Trio(ByteBuffer).new((try ByteBuffer.new(11)), (try ByteBuffer.new(17)), (try ByteBuffer.new(23)))"
+    wrap = "Wrapper(Trio(ByteBuffer), ByteBuffer).new(q.move, (try ByteBuffer.new(29)), 43)"
+    checked = 0
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("subtree-join") do |dir|
+      path = File.join(dir, "cases.adm")
+      (0...arms.size).to_a.each_repeated_permutation(3) do |exits|
+        child = exits.all? { |bits| (bits & 3) != 0 }
+        parent = exits.all? { |bits| (bits & 4) != 0 }
+        {false, true}.each do |restore_parent|
+          source = WRAPPED_TRIO_TYPE + <<-ADM
+            async def restore(key : Int32) : Int32 fails AllocationError
+              q = #{fresh}
+              p = #{wrap}
+              if key == 0
+                #{arms[exits[0]]}
+              else
+                match key == 1
+                when true
+                  #{arms[exits[1]]}
+                when false
+                  #{arms[exits[2]]}
+                end
+              end
+              p.inner = #{fresh}
+              #{restore_parent ? "next_item = #{fresh}\np = #{wrap.sub("q.move", "next_item.move")}" : ""}
+              p.inner.middle.capacity
+            end
+            fun exercise(key : Int32) : Int32
+              scope do
+                match await restore(key)
+                when ok(n) then n
+                else -1
+                end
+              end
+            end
+            ADM
+          File.write(path, source)
+          snapshot = AdamasV2::SpecSupport::HostedCleanup.session(dir).run(root_path: path)
+          snapshot.readiness.ready_for_semantic_phase?.should be_true, source
+          error = AdamasV2.root_join_error(snapshot)
+          if child && (!restore_parent || parent)
+            error.should be_nil, "#{error}\n#{source}"
+          else
+            error.should_not be_nil, source
+            error.not_nil!.should contain(child ? "root initialization requires" : "subtree"), "#{error}\n#{source}"
+          end
+          checked += 1
+        end
+      end
+    end
+    checked.should eq(1458)
   end
 end

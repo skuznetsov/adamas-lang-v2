@@ -31,8 +31,10 @@ field after a partial move and preserves runtime drop order.
 local or worker parameter after a whole or partial transfer.
 [G6k](#g6k-whole-structure-initialization-after-conditional-moves)
 allows the moved fields to differ across continuing branches.
+[G6l](#g6l-conditional-restoration-of-nested-structures) applies the same
+rule inside a nested field while protecting its ancestors and siblings.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6k-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6l-verification).
 
 ## Goal and starting point
 
@@ -1089,13 +1091,14 @@ compiler copies the frame words of a reusable projection into the new
 local. It transfers buffer descriptors without copying payload bytes.
 
 **What a write requires.** Resolve the stored field under a local owner.
-Every covered buffer must have a definite state and at least one must
-be vacant. Reject a fully live destination, an uncertain join, an
+G6i requires a definite state for each covered buffer and at least one
+vacancy. Reject a fully live destination, an unproved vacancy, an
 outstanding loan of any survivor, a write through a loan, an incomplete
 source or a different nominal specialization with the same layout.
 A disjoint sibling can stay borrowed. The check precedes evaluation
 of the replacement. G6j applies these checks to a local at depth zero.
-G6k relaxes the definite-state requirement only at that depth.
+G6k permits conditional owners at depth zero. [G6l](#g6l-conditional-restoration-of-nested-structures)
+extends that proof to nested assignments.
 
 The [field index](../src/adamas_v2/native/scheduler/owner_refill.cr)
 reserves all buffer slots below each written field. Each vacancy
@@ -1104,7 +1107,7 @@ prevents a deeper write from reviving its stale metadata, even when
 both projections start at the same offset. A release of a partially
 moved field closes its earlier holes at the enclosing depth. At a
 [join](../src/adamas_v2/native/scheduler/owner_branches.cr) keep the
-shallowest depth among definitely vacant paths. A consumed root without
+shallowest possible loss, even for a conditional slot. A consumed root without
 a whole local write has no remaining slots to initialize. A repeat must
 restore the entry state of every outer slot, including vacancy depth.
 
@@ -1242,8 +1245,9 @@ supply a vacancy. For each root, record the following facts.
    snapshot. A particular conditional leaf may still be live.
 3. A definite leaf or subtree can be filled separately. Filling the
    last common hole removes the justification it supplied. A vacancy
-   proved among the conditional leaves survives, since no separate
-   write can touch those leaves. Whole publication clears both facts.
+   proved among conditional leaves survives a disjoint write. G6l
+   invalidates overlapping proofs on a nested write. Whole publication
+   clears both facts.
    A repeat must reproduce the entry snapshot, including this proof.
 
 For example, if both arms release `left` and only one releases `right`,
@@ -1261,10 +1265,10 @@ dispatch. A failed allocation or cancelled read before that step leaves
 cleanup responsible for the registered old and staged values.
 
 A conditional field remains unavailable for reads, borrows, moves,
-explicit release and individual initialization. Conditional nested
-destinations still require repair inside each arm. No predicate
-correlation, new task state or runtime allocation is needed for the
-proof. `adamas explain` charges possible survivors during staging,
+explicit release and individual initialization. G6l allows a whole
+nested destination with its own proof. No predicate correlation,
+new task state or runtime allocation is needed for the proof.
+`adamas explain` charges possible survivors during staging,
 even when mutually exclusive. Allocating calls still fail transitive
 `no alloc` checking.
 
@@ -1272,6 +1276,78 @@ Run the [G6k probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6k-verifi
 after changes to binding identity, ownership joins, descendant writes,
 loan ends, repeat checks, cleanup or heap accounting. Revisit the proof
 before permitting any separate write to a conditional field.
+
+## G6l. Conditional restoration of nested structures
+
+In the hosted single-file profile, a complete assignment can repair
+a nested owning field after different branches consume different parts
+of that field. A live view of an outside sibling remains valid.
+
+```crystal
+view = wrap.spare.slice
+if take_left
+  old = wrap.item.left.move
+else
+  old = wrap.item.right.move
+end
+wrap.item = Inner(ByteBuffer).new((try "XY".encode), 7, (try "ST".encode))
+wrap.item.tag + view[0]
+```
+
+**Two checks before staging.** Every continuing path must have given up
+at least one buffer inside `wrap.item`. Moving only `wrap.spare` on one
+arm fails this test. Every ancestor must also remain available on every
+path. A move of `wrap.item` itself permits complete replacement of that
+field. A move of `wrap` blocks the same assignment, even if both places
+have exactly the same offset and owning leaves. Restore the moved
+ancestor as a whole first. Individual writes still require a definitely
+vacant leaf. A conditional leaf cannot be used as a source.
+
+**How the join distinguishes these cases.** For every reserved leaf the
+[field index](../src/adamas_v2/native/scheduler/owner_refill.cr) walks its
+stored layout once, recording each enclosing structure down from the
+shallowest possible write. Group slots by binding, word offset and
+depth at join entry. Aliased readers of one field have the same group.
+A group can prove a vacancy only while all its slots remain represented.
+
+* Keep the shallowest possible move or release depth on each slot,
+  including conditional slots. A missing binding on any continuing edge
+  blocks descendant writes through later joins too. A depth on a
+  conditional slot never makes that slot definitely empty.
+* Apply the [G6k count](#g6k-whole-structure-initialization-after-conditional-moves)
+  separately to each group. An incoming conditional vacancy counts once
+  only if the entire set of slots that proves it lies within the group.
+  Exclude common holes from the resulting set. The result fits in the
+  existing 64-slot domain regardless of nesting depth.
+* Groups are nested or disjoint. Keep the smallest proven set containing
+  each conditional slot. A proof inside a child also holds for its
+  parent. The converse fails when the set crosses siblings. Store these
+  masks and depths in the ordinary branch and loop snapshots.
+
+**Publication.** [Check](../src/adamas_v2/native/scheduler/owner_subtree.cr)
+the full destination and overlapping loans before staging. Check the
+exact specialization while staging the operands in source order. A definite survivor may itself move into the
+new value. Recompute the old survivors after staging, drop only their
+active registrations in reverse order and publish the complete value in
+one dispatch. Failure or cancellation during staging cleans up the
+registered operands and old owners on the actual path.
+
+Clear any vacancy proof that mentions a replaced slot, including a
+proof carried by an untouched sibling. For example, one arm gives up
+`item.left` and `spare`, the other only `item.right`. Replacing `item`
+makes the second path intact, so another whole write to the parent
+must fail. If both arms also gave up different leaves of an independent
+sibling, that sibling's own proof still permits replacing the parent.
+The compiler does not reconstruct correlations between later predicates.
+
+All new facts live in the compiler. Runtime task layout, dispatch and
+cleanup primitives stay unchanged. `adamas explain` still charges live
+siblings, possible survivors and staged operands together. A constructor
+that allocates a buffer still fails a transitive `no alloc` check.
+
+Repeat the [G6l probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6l-verification)
+when changing layout, slot identity, continuing edges, snapshot equality,
+loan checks, publication, cleanup or heap accounting.
 
 ### Decisions for the next gates
 

@@ -25,7 +25,7 @@ The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md) separates the target langua
 
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
-| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. G6a checks static array keys and scheduled value layouts. G6b exports generic value structs across Adamas modules. G6c checks move-only wrappers. G6d adds individual field moves, inferred reads and reverse partial cleanup. G6e ends named loans after their last use. G6f joins conditional moves and cleanup obligations per field. G6g checks loop repeats and scope exits. G6h restores vacant fields before a repeat. G6i restores a nested owning structure while preserving drop order. G6j restores owning locals and worker parameters. G6k accepts different missing fields at the same whole assignment. | Check aliasing and partial cleanup before widening the set of replaceable types. |
+| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. G6a checks static array keys and scheduled value layouts. G6b exports generic value structs across Adamas modules. G6c checks move-only wrappers. G6d adds individual field moves, inferred reads and reverse partial cleanup. G6e ends named loans after their last use. G6f joins conditional moves and cleanup obligations per field. G6g checks loop repeats and scope exits. G6h restores vacant fields before a repeat. G6i restores a nested owning structure while preserving drop order. G6j restores owning locals and worker parameters. G6k accepts different missing fields at the same whole assignment. G6l checks nested assignments and ancestor availability per path. | Check aliasing and partial cleanup before widening the set of replaceable types. |
 | English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in` and `not in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
@@ -1494,7 +1494,7 @@ crystal spec spec/native/adamas_scheduler_{subtree_drop,refill_drop,edge_drop,br
 * The [source probes](../spec/native/adamas_scheduler_loan_ends_spec.cr)
   cover worker arguments, repeated transfers, cancellation, loop exits,
   common repairs and independent roots. Reject an intact alternative,
-  a conditional source or nested target, a live view, a stale proof,
+  a conditional source, a moved ancestor, a live view, a stale proof,
   a 65th descriptor and transitive allocation under `no alloc`.
 * The [heap probe](../spec/native/adamas_scheduler_branch_heap_spec.cr)
   charges both possible survivors and both staged buffers. With field
@@ -1504,6 +1504,50 @@ crystal spec spec/native/adamas_scheduler_{subtree_drop,refill_drop,edge_drop,br
 
 Rollback restores the G6j refusal of conditional destinations and
 removes the extra join fact. Retain the guarded runtime cleanup.
+
+### G6l. Conditional restoration of nested structures
+
+For [G6l](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6l-conditional-restoration-of-nested-structures),
+check vacancy inside the exact destination and ancestor availability
+on every continuing path. Invalidate all overlapping vacancy proofs at
+publication. Preserve independent sibling proofs and live sibling views.
+
+#### G6l verification
+
+Use the pinned compiler and native manifest. Repeat the [G6h regression
+groups](#g6h-verification) and check both the nested and root cases.
+
+```sh
+crystal spec spec/native/adamas_scheduler_{subtree_drop,refill_drop,loan_ends,branch_heap}_spec.cr -e G6l
+crystal spec spec/native/adamas_scheduler_{subtree_drop,refill_drop,edge_drop,branch_drop,multi_owner_lifetime}_spec.cr
+```
+
+* The [join oracle](../spec/native/adamas_scheduler_subtree_drop_spec.cr)
+  lowers 1,458 programs. Each of three exits can release any subset of
+  two nested fields and an outside sibling, or release the parent.
+  Try the child assignment alone and with a subsequent parent assignment.
+  Compare against the concrete holes on each path. Retain G6k's 729
+  separate cases for root initialization and common leaf repairs.
+* In debug and release, compare the addresses and free order of the
+  same nine allocations across moves, a whole child release and injected
+  failures at each new operand. Two siblings must outlive publication.
+  The traced live payload peaks are 242 and 256 bytes after opposite
+  moves, 202 after whole child release and 148 when replacement is
+  skipped. The same program must report a conservative 363-byte bound
+  including widened capacities for old and new generations.
+  [Interrupt an exact read](../spec/native/adamas_scheduler_refill_drop_spec.cr)
+  after staging a buffer and check cancellation, EOF and typed errors.
+* The [loan and ownership probes](../spec/native/adamas_scheduler_loan_ends_spec.cr)
+  include identical offsets at three depths, a parent move hidden by
+  another join, two independent subtrees, a live overlapping loan, a
+  disjoint view, a moved operand from the target, loop repeats, breaks,
+  scope cancellation and a transitive `no alloc` rejection.
+* The [heap checks](../spec/native/adamas_scheduler_branch_heap_spec.cr)
+  require a 104-byte bound across repeats with four slots, an unknown
+  bound for a dynamic operand and a 131-byte peak after release.
+
+Rollback restores G6k's root-only proof and the refusal of conditional
+nested writes. Keep G6i's staging and guarded cleanup.
 
 ## Iteration and additional language candidates
 

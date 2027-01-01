@@ -4,20 +4,19 @@ module AdamasV2
     # A missing entry denotes a consumed binding, never an empty field.
     private def refill_subtree(node : SyntaxNode, place : OwnerPlace, rhs : SyntaxNode) : Nil
       fields = @frame.owners.select { |r| place.covers?(r) }
-      vacancy = fields.any?(&.vacant)
-      if fields.any?(&.conditional)
-        reject_conditional_owner(node) unless place.depth == 0
-        vacancy ||= fields.any?(&.conditional_gap)
-        unless vacancy
-          reject(node, "root initialization requires a moved or released field on every continuing path")
-        end
+      subject = place.depth == 0 ? "root" : "subtree"
+      target_mask = fields.reduce(0_u64) { |bits, field| bits | (1_u64 << field.slot) }
+      fields.each { |field| check_vacancy(node, place, field) }
+      unless fields.size == place.kind.owner_offsets.size && fields.all? { |field| refillable?(place, field) }
+        reject(node, "#{subject} initialization requires a definitely moved or released field")
       end
-      unless fields.size == place.kind.owner_offsets.size && fields.all?(&.home) && vacancy
-        subject = place.depth == 0 ? "root" : "subtree"
+      unless fields.any? { |field| field.vacant || field.proves_gap_in?(target_mask) }
+        if fields.any?(&.conditional)
+          reject(node, "#{subject} initialization requires a moved or released field on every continuing path")
+        end
         reject(node, "#{subject} initialization requires a definitely moved or released field")
       end
       fields.each do |field|
-        check_vacancy(node, place, field)
         if @frame.borrowed_slot?(field.slot)
           reject(node, "cannot replace a subtree while a byte slice is borrowed or a struct loan is live")
         end
@@ -47,6 +46,13 @@ module AdamasV2
         targets.each_with_index do |target, i|
           io << relocate_owner(value.owner_slots.not_nil![i], target.slot)
           publish_field(target)
+        end
+        # A parent's witness can also be carried by an untouched sibling.
+        # A write invalidates every witness that counted a replaced leaf.
+        if fields.any?(&.conditional)
+          @frame.owners.map! do |region|
+            (region.conditional_gap & target_mask).zero? ? region : region.copy_with(conditional_gap: 0_u64)
+          end
         end
         io << assign_value(place.base, value)
       end

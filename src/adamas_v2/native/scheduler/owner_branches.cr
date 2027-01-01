@@ -14,25 +14,26 @@ module AdamasV2
     private class OwnerJoin
       @entry : Array(OwnedRegion)
       @capacities : Hash(Int32, HeapCapacity)?
+      @present = UInt64::MAX
       @possible = 0_u64
       @definite = UInt64::MAX
       @vacant = UInt64::MAX
       @vacant_at = {} of Int32 => Int32
       @continues = false
 
-      # Only whole-local writes reserve every slot across all branches.
-      # Group by the enclosing binding, never by the type of its fields.
-      private record Root, slots : UInt64 = 0_u64, minimum : Int32 = Int32::MAX
-      @roots = {} of String => Root
+      private record Projection, slots : UInt64 = 0_u64, minimum : Int32 = Int32::MAX
+      @projections = {} of Tuple(String, Int32, Int32) => Projection
 
       def initialize(@frame : Frame)
         @entry = @frame.owners.dup
         @capacities = @frame.heap.try(&.owners.dup)
         @entry.each do |region|
-          next unless region.home.try(&.depth) == 0
-          name = region.name.not_nil!
-          root = @roots[name]? || Root.new
-          @roots[name] = Root.new(root.slots | (1_u64 << region.slot))
+          next unless (name = region.name) && (home = region.home)
+          home.projections.each do |offset, depth|
+            key = {name, offset, depth}
+            previous = @projections[key]? || Projection.new
+            @projections[key] = Projection.new(previous.slots | (1_u64 << region.slot))
+          end
         end
       end
 
@@ -42,27 +43,30 @@ module AdamasV2
 
       def edge(owners : Array(OwnedRegion)) : Nil
         @continues = true
-        live = empty = gaps = 0_u64
+        live = empty = present = 0_u64
         owners.each do |region|
           bit = 1_u64 << region.slot
+          present |= bit
           if depth = region.vacant_at
-            # A whole move on either path requires a whole replacement.
+            # Preserve ancestor loss even when another edge is live.
             @vacant_at[region.slot] = Math.min(@vacant_at[region.slot]? || depth, depth)
+          end
+          if region.vacant
             empty |= bit
             next
           end
-          gaps |= bit if region.conditional_gap
           @possible |= bit
           live |= bit unless region.conditional
         end
+        @present &= present
         @definite &= live
         @vacant &= empty
-        @roots.each do |name, root|
-          # An inner join can guarantee one more vacancy among the
-          # conditional leaves. Count that fact only once per root.
-          missing = (empty & root.slots).popcount.to_i
-          missing += 1 unless (gaps & root.slots).zero?
-          @roots[name] = root.copy_with(minimum: missing) if missing < root.minimum
+        @projections.each do |key, projection|
+          # An inherited set counts once and only inside an enclosing place.
+          slots = projection.slots
+          missing = (empty & slots).popcount.to_i
+          missing += 1 if owners.any? { |region| region.proves_gap_in?(slots) }
+          @projections[key] = projection.copy_with(minimum: missing) if missing < projection.minimum
         end
       end
 
@@ -89,11 +93,15 @@ module AdamasV2
           empty && (@vacant & (1_u64 << region.slot)) == 0
         end
         # A common hole may be refilled separately. Only a vacancy
-        # beyond all common holes survives such a write as a root fact.
-        gaps = 0_u64
-        @roots.each_value do |root|
-          gaps |= root.slots if root.minimum > (@vacant & root.slots).popcount
+        # beyond all common holes survives such a write in this projection.
+        gaps = @projections.values.compact_map do |projection|
+          slots = projection.slots
+          next unless (@present & slots) == slots
+          slots & @possible & ~@definite if projection.minimum > (@vacant & slots).popcount
         end
+        # Field sets are nested or disjoint. Prefer the smallest witness
+        # so that replacing a sibling cannot erase an independent proof.
+        gaps.sort_by!(&.popcount)
         @frame.owners.map! do |region|
           bit = 1_u64 << region.slot
           vacant = (@vacant & bit) != 0
@@ -101,8 +109,11 @@ module AdamasV2
             @frame.heap.try { |heap| heap.owners[region.slot] = HeapCapacity.new(home: home) }
           end
           conditional = !vacant && (@definite & bit) == 0
-          region.copy_with(conditional: conditional, vacant_at: vacant ? @vacant_at[region.slot] : nil,
-            conditional_gap: conditional && (gaps & bit) != 0)
+          # An unreserved ancestor move removes the binding outright.
+          # Depth -1 blocks every descendant, including after another join.
+          depth = (@present & bit).zero? ? -1 : @vacant_at[region.slot]?
+          gap = gaps.find { |mask| (mask & bit) != 0 } || 0_u64
+          region.copy_with(conditional: conditional, vacant_at: depth, conditional_gap: gap)
         end
         true
       end

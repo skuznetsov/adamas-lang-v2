@@ -468,3 +468,25 @@ describe "G6k conditional root heap accounting" do
     refill_report(tail, "tail.capacity").peak_bytes.should eq(131_i64)
   end
 end
+
+describe "G6l conditional subtree heap accounting" do
+  it "keeps possible survivors charged through the last staged operand across repeats" do
+    body = <<-ADM
+      while i < limit
+        if i == 0
+          old = w.item.left.move
+        else
+          old = w.item.right.move
+        end
+        w.item = Pair(ByteBuffer).new((try ByteBuffer.new(23)), (try ByteBuffer.new(29)))
+        i += 1
+      end
+      ADM
+    report = subtree_report(body)
+    report.peak_bytes.should eq(104_i64)
+    report.sites.size.should eq(4)
+    report.owner_slots.should eq(4)
+    subtree_report(body.sub("new(29)", "new(limit)")).peak_bytes.should be_nil
+    subtree_report(body + "\nw.release\ntail = try ByteBuffer.new(131)", "tail.capacity").peak_bytes.should eq(131_i64)
+  end
+end

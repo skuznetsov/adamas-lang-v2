@@ -13,10 +13,27 @@ module AdamasV2
       getter capacities = [] of HeapCapacity
 
       # Shallowest written projection that contains this leaf.
-      def initialize(@depth : Int32)
+      getter depth : Int32
+      getter projections = [] of Tuple(Int32, Int32)
+
+      # Follow the physical layout once at binding time. Aliased readers
+      # share a projection. A one-field wrapper and its child can start at
+      # the same offset, but only the wrapper can repair its own move.
+      def initialize(@depth : Int32, kind : Kind, offset : Int32)
+        index_projections(kind, offset, 0, 0)
       end
 
-      getter depth : Int32
+      private def index_projections(kind : Kind, offset : Int32, base : Int32, depth : Int32) : Nil
+        return if kind == Kind::OwnedBytes
+        @projections << {base, depth} if depth >= @depth
+        kind.fields.each do |field|
+          if offset < base + field.width
+            index_projections(field, offset, base, depth + 1)
+            break
+          end
+          base += field.width
+        end
+      end
     end
 
     private def field_path(node : SyntaxNode) : Tuple(SyntaxNode, Array(String))?
@@ -78,7 +95,7 @@ module AdamasV2
         end.min?
         return unless depth
       end
-      home = OwnerHome.new(depth)
+      home = OwnerHome.new(depth, kind, region.offset)
       if heap = @frame.heap
         home.capacities << heap.owners[region.slot]
         heap.owners[region.slot] = HeapCapacity.new(home: home)
@@ -176,7 +193,7 @@ module AdamasV2
         heap.owners[hole.slot] = HeapCapacity.new(home: home)
       end
       index = @frame.owners.index(hole).not_nil!
-      @frame.owners[index] = hole.copy_with(vacant_at: nil, conditional: false, conditional_gap: false)
+      @frame.owners[index] = hole.copy_with(vacant_at: nil, conditional: false, conditional_gap: 0_u64)
     end
   end
 end

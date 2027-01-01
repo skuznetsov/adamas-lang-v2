@@ -1254,6 +1254,10 @@ pointer travels in a task word or survives a yield.
   compiler keeps conditional slots for cleanup and charges their
   possible capacities. The existing drop mask visits only registered
   survivors, in reverse registration order, before publication.
+  [G6l](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6l-conditional-restoration-of-nested-structures)
+  checks this condition per nested destination. A moved parent blocks
+  all descendant writes. Committing a child clears proofs that used
+  its slots and leaves independent siblings untouched.
   Other tasks choose independently. Captures, copies, channel payloads,
   task results and C exports of the owner are outside this profile.
 - [`adamas explain`](FRONTIER_SDD.md#explaining-scheduled-programs)

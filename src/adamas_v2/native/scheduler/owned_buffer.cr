@@ -3,13 +3,18 @@ module AdamasV2
     # A refillable field reserves its slot across moves. Other moves
     # rebind the existing slot and update its cleanup order.
     # A nil name reserves the slot while later operands can still fail.
-    # A conditional gap belongs to the root as a set. At least one
-    # conditional leaf is empty on each path, possibly a different one.
+    # vacant_at also records the shallowest possible loss on a conditional
+    # leaf. A conditional gap names a set with a vacancy on every path.
+    # Only a destination covering the entire set may use that fact.
     private record OwnedRegion, slot : Int32, name : String?, offset : Int32,
       depth : Int32, loop_head : Int32?, scopes : Int32, conditional : Bool = false,
-      home : OwnerHome? = nil, vacant_at : Int32? = nil, conditional_gap : Bool = false do
+      home : OwnerHome? = nil, vacant_at : Int32? = nil, conditional_gap : UInt64 = 0_u64 do
       def vacant : Bool
-        !vacant_at.nil?
+        !conditional && !vacant_at.nil?
+      end
+
+      def proves_gap_in?(slots : UInt64) : Bool
+        !conditional_gap.zero? && (conditional_gap & slots) == conditional_gap
       end
     end
 

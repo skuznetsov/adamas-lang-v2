@@ -52,6 +52,9 @@ or partial move or release. The binding keeps its original scope.
 admits a single whole replacement after an `if` or `match` when each
 continuing path has surrendered at least one field. Conditional fields
 remain unavailable for direct access.
+[G6l](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6l-conditional-restoration-of-nested-structures)
+allows the same repair inside a nested structure when every path has
+a vacancy inside that structure and every ancestor remains available.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.

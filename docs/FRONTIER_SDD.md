@@ -20,6 +20,17 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Restoring a nested field after conditional moves
+
+**Step 112 · 2027-01-01.** [G6l](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6l-conditional-restoration-of-nested-structures)
+allows one assignment to `wrap.item` after different arms consume
+different fields inside it. A move of `wrap` still blocks that write.
+Replacing the child invalidates proofs that used its fields and
+preserves disjoint sibling proofs. [Probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6l-verification)
+check 1,458 nested programs, survivor order, failed staging, parked
+cancellation, loan conflicts and heap bounds. Repeat when changing
+layout, joins, field access, publication or cleanup.
+
 ## Restoring a structure after conditional moves
 
 **Step 111 · 2026-12-31.** [G6k](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6k-whole-structure-initialization-after-conditional-moves)
@@ -9376,8 +9387,9 @@ result annotation guard, G3 invariant HIR matching,
 [G6g ownership across loops and scopes](#ownership-across-loops-and-scopes),
 [G6h field reinitialization](#reinitializing-a-moved-field),
 [G6i subtree reinitialization](#reinitializing-an-owning-subtree),
-[G6j local reinitialization](#reinitializing-a-local-owning-structure) and
-[G6k restoration after conditional moves](#restoring-a-structure-after-conditional-moves)
+[G6j local reinitialization](#reinitializing-a-local-owning-structure),
+[G6k restoration after conditional moves](#restoring-a-structure-after-conditional-moves) and
+[G6l nested restoration](#restoring-a-nested-field-after-conditional-moves)
 are implemented within their stated profiles.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).
