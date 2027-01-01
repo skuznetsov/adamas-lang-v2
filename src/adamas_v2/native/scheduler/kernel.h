@@ -1,4 +1,6 @@
-#if defined(__linux__) && AD_NO_ALLOC
+#if AD_FREESTANDING
+/* No kernel entry points. types.h rejects all host capabilities. */
+#elif defined(__linux__) && AD_NO_ALLOC
 #include "linux_kernel.h"
 #else
 /* Only compiler-owned code may use this private Darwin arm64 ABI. The IR

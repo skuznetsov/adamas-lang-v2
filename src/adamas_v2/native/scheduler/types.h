@@ -1,5 +1,13 @@
 /* Compiler-private C11 runtime. Views carry indices within one run. */
-#if defined(__linux__) && AD_NO_ALLOC
+#if AD_FREESTANDING
+#if !AD_NO_ALLOC || AD_REPLAY || AD_PROFILE || AD_HAS_IO || AD_HAS_TIMER || AD_HAS_READ || AD_HAS_WRITE || AD_HAS_MUX_IO
+#error "freestanding exports cannot use the host runtime"
+#endif
+#include <stdint.h>
+typedef __SIZE_TYPE__ size_t;
+#define NULL ((void *)0)
+#define INT_MAX __INT_MAX__
+#elif defined(__linux__) && AD_NO_ALLOC
 /* Linux 64-bit UAPI layout. No system headers are needed except stdint.h. */
 #include <stdint.h>
 typedef __SIZE_TYPE__ size_t;

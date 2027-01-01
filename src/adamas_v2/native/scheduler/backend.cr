@@ -483,8 +483,8 @@ module AdamasV2
 
   private class LLVMScalarBackend
     def compile_scheduler(program : SchedulerProgram, stage : String, destination : String, mode : String, harness : Bool) : NativeCompileResult
-      if SchedulerKernel.linux?(@toolchain.target)
-        return compile_linux_scheduler(program, stage, destination, mode, harness)
+      if SchedulerKernel.elf?(@toolchain.target)
+        return compile_elf_scheduler(program, stage, destination, mode, harness)
       end
       if name = program.name
         header = program.export_header(name)

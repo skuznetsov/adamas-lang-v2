@@ -93,11 +93,17 @@ module AdamasV2
         return failure(NativeDiagnosticCode::InvalidScalarTree, "project source validation returned an unsupported result")
       end
 
+      freestanding = SchedulerKernel.freestanding?(target)
+      if freestanding && (@scheduler_replay || @scheduler_profile || harness || @pinned_environment)
+        return failure(NativeDiagnosticCode::TargetMismatch,
+          "freestanding requires an Adamas export without replay, profiling, a harness or a Crystal environment")
+      end
       restrictions = ScalarRestrictionNativePreflight.new(origins)
       # Only a fully lowered, sealed scheduler program may vouch for its
       # passive declaration nodes. Other project routes get no exemptions.
       if restrictions.scheduler_eligible?
-        scheduled = SchedulerProgram.lower?(origins, replay: @scheduler_replay, profile: @scheduler_profile, explain: @scheduler_explain)
+        scheduled = SchedulerProgram.lower?(origins, replay: @scheduler_replay, profile: @scheduler_profile,
+          explain: @scheduler_explain, freestanding: freestanding)
       end
       if @scheduler_explain && !scheduled
         return failure(NativeDiagnosticCode::UnsupportedSyntax, "explain requires a scheduled Adamas program")
@@ -116,8 +122,11 @@ module AdamasV2
         return failure(NativeDiagnosticCode::UnsupportedSyntax,
           "scheduler replay requires a scheduled no alloc Adamas export")
       end
-      linux = SchedulerKernel.linux?(target)
-      if linux && (!scheduled || !scheduled.no_alloc? || @pinned_environment)
+      elf = SchedulerKernel.elf?(target)
+      if freestanding && (!scheduled || !scheduled.name || !scheduled.no_alloc?)
+        return failure(NativeDiagnosticCode::TargetMismatch, "freestanding requires a closed no alloc Adamas export")
+      end
+      if SchedulerKernel.linux?(target) && (!scheduled || !scheduled.no_alloc? || @pinned_environment)
         return failure(NativeDiagnosticCode::TargetMismatch,
           "Linux requires a closed no alloc Adamas scheduler without a Crystal source environment")
       end
@@ -137,7 +146,7 @@ module AdamasV2
       # A fully lowered scheduler uses only the pinned frontend's declaration
       # inventory. It never resolves Crystal calls for a cross target. This
       # admission cannot flow into the ordinary target-dependent lanes.
-      source_target = linux ? PinnedCrystalProfileLock::TARGET : target
+      source_target = elf ? PinnedCrystalProfileLock::TARGET : target
       macro_call_admission = ProjectNativeMacroCallAdmission.capture_project(
         origins, project_source_budget, source_target, @pinned_environment, scheduled,
       )
@@ -150,8 +159,8 @@ module AdamasV2
       end
 
       if scheduled
-        if linux
-          toolchain.verify_linux_scheduler!
+        if elf
+          toolchain.verify_elf_scheduler!
         elsif toolchain.target == PinnedCrystalProfileLock::TARGET
           toolchain.verify!
         else
@@ -346,8 +355,8 @@ module AdamasV2
         return failure(NativeDiagnosticCode::OutputExists, "native output destination already exists")
       end
 
-      if SchedulerKernel.linux?(target)
-        return failure(NativeDiagnosticCode::TargetMismatch, "Linux requires a sealed Adamas scheduler project")
+      if SchedulerKernel.elf?(target)
+        return failure(NativeDiagnosticCode::TargetMismatch, "ELF requires a sealed Adamas scheduler project")
       end
       parse_result = Parser.new(revision).parse
       unless parse_result.status.complete?

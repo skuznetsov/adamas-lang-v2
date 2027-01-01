@@ -11,8 +11,10 @@ module AdamasV2
     end
 
     def failure(ir : String, traps = Set(String).new) : String?
-      return "unsupported Linux scheduler kernel ABI" unless SchedulerKernel.linux?(@target)
-      protected_groups = Set(String).new
+      return "unsupported Linux scheduler kernel ABI" unless SchedulerKernel.elf?(@target)
+      free = SchedulerKernel.freestanding?(@target)
+      return "freestanding forbids host effects" if free && (@io || @timer || watches?)
+      admitted_groups = Set(String).new
       functions = Set(String).new
       helpers = Set(String).new
       expected = Set(String).new
@@ -28,8 +30,9 @@ module AdamasV2
         expected << "ad_sys_epoll_create" << "ad_sys_epoll_ctl" << "ad_sys_epoll_wait"
       end
       ir.each_line do |line|
-        if group = line.match(/\Aattributes (#\d+) = \{ .*?\bsspreq\b/)
-          protected_groups << group[1]
+        if group = line.match(/\Aattributes (#\d+) = \{ (.*) \}\z/)
+          admitted = free ? freestanding_group?(group[2]) : group[2].matches?(/\bsspreq\b/)
+          admitted_groups << group[1] if admitted
         elsif line.starts_with?("define ")
           definition = line.match(/@(\w+)\(.*\) (#\d+) \{\z/)
           return "unsupported scheduler definition" unless definition && functions.add?(definition[1])
@@ -45,12 +48,14 @@ module AdamasV2
 
       called = Set(String).new
       transitions = Set(String).new
-      data = SchedulerParseLiterals.new(@literals, @target == SchedulerKernel::LINUX_X86_64)
+      data = SchedulerParseLiterals.new(@literals, SchedulerKernel.x86?(@target))
       caller = ""
       ir.each_line do |line|
         if line.starts_with?("define ")
           definition = line.match(/@(\w+)\(.*\) (#\d+) \{\z/).not_nil!
-          return "missing stack protection" unless protected_groups.includes?(definition[2])
+          unless admitted_groups.includes?(definition[2])
+            return free ? "missing freestanding function attributes" : "missing stack protection"
+          end
           caller = definition[1]
         elsif line == "}"
           caller = ""
@@ -85,6 +90,18 @@ module AdamasV2
       return "incomplete kernel helper" unless helpers == transitions && helpers == called
       traps.concat(transitions)
       nil
+    end
+
+    # The pinned frontend must constrain every definition, including the
+    # helpers that are later inlined. Check machine registers independently.
+    private def freestanding_group?(attributes : String) : Bool
+      flags = attributes.partition('"').first.split
+      return false unless flags.includes?("noredzone") && flags.includes?("nounwind")
+      return false if flags.any? { |flag| flag.starts_with?("ssp") }
+      features = attributes.match(/"target-features"="([^"]+)"/).try(&.[1].split(','))
+      return false unless features
+      disabled = SchedulerKernel.x86?(@target) ? %w(-mmx -sse -sse2 -x87) : %w(-fp-armv8 -neon)
+      disabled.all? { |feature| features.includes?(feature) && !features.includes?("+#{feature[1..]}") }
     end
 
     private def intrinsic?(name : String) : Bool

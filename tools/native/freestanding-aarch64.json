@@ -1,0 +1,48 @@
+{
+  "schema": 1,
+  "profile": "freestanding-scheduler-no-alloc-v1",
+  "target": "aarch64-unknown-none-elf",
+  "oracle_manifest": {
+    "path": "tools/oracle/oracle-manifest.json",
+    "sha256": "d281592abd3e7f88874602cff71cbdbd8bb1c93046584aab6e9a7f881911bd97"
+  },
+  "llvm_version": "22.1.8",
+  "tools": {
+    "llvm_as": {
+      "path": "/opt/homebrew/Cellar/llvm@22/22.1.8/bin/llvm-as",
+      "sha256": "726c48a4751d383370209d02d7a898c21b611b408de16cfcdd54136a4d857da6"
+    },
+    "opt": {
+      "path": "/opt/homebrew/Cellar/llvm@22/22.1.8/bin/opt",
+      "sha256": "bad940da11676c7d8c0c329faeaf4a1538728d6d06ec1a6a67042c0475154ab1"
+    },
+    "llc": {
+      "path": "/opt/homebrew/Cellar/llvm@22/22.1.8/bin/llc",
+      "sha256": "c52fe5839024703d1b2cb747740382b6655968d94bda0851938abee5b0da5405"
+    },
+    "clang": {
+      "path": "/opt/homebrew/Cellar/llvm@22/22.1.8/bin/clang-22",
+      "sha256": "012b35304481c5d5db6b57f20e144fb78f198ca9db14aa0b8db72cd2e493e12d"
+    },
+    "llvm_objdump": {
+      "path": "/opt/homebrew/Cellar/llvm@22/22.1.8/bin/llvm-objdump",
+      "sha256": "0f76cf7c856435f4d1394ded85fb711cbc058f3a6d013fa93d293bdc041e1c95"
+    }
+  },
+  "stdint": {
+    "path": "/opt/homebrew/Cellar/llvm@22/22.1.8/lib/clang/22/include/stdint.h",
+    "sha256": "f43783466c93f77a6464274ebf18f9e4cc46f0d90770ddee2993c6cf39f7514f"
+  },
+  "link_inputs": [
+    {
+      "path": "/opt/homebrew/Cellar/llvm@22/22.1.8/lib/libLLVM.dylib",
+      "sha256": "3254f266415c302894d3efb930e52337c4250026f8e21940cf3954563f60f977",
+      "name": "libLLVM.dylib"
+    },
+    {
+      "path": "/opt/homebrew/Cellar/llvm@22/22.1.8/lib/libclang-cpp.dylib",
+      "sha256": "c4ade99a0aae940494aafe8fcaa4d68ab800ac47e8482cd3e5b98c561667dd53",
+      "name": "libclang-cpp.dylib"
+    }
+  ]
+}

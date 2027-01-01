@@ -66,6 +66,18 @@ module AdamasV2
           @r.byte(sec, off + 4) == 0x25 && @r.word(sec, off + 5) == 0x28
       end
 
+      private def x86_fp_or_simd?(i : Insn) : Bool
+        i.args.matches?(/%(?:xmm|ymm|zmm|mm)\d+\b|%st(?:\(\d+\))?/) ||
+          i.op.starts_with?("v") || i.op.starts_with?("f")
+      end
+
+      # The IR contract and compiler flags rule out the red zone. The machine
+      # gate also refuses a directly visible negative %rsp-relative operand;
+      # it does not infer arbitrary pointers derived from %rsp.
+      private def x86_red_zone_access?(i : Insn) : Bool
+        i.args.matches?(/-(?:0x[0-9a-f]+|[0-9]+)\([^)]*%(?:rsp|esp)[^)]*\)/i)
+      end
+
       private def x86_guards!(f : Func, list : Array(Insn)) : Nil
         tls = list.each_index.to_a.select { |n| x86_tls?(list[n]) }
         fail!("missing stack protector in #{f.name}") if tls.size < 2
@@ -157,6 +169,11 @@ module AdamasV2
         key = {sec, off}
         op = i.op
         first = @r.byte(sec, off)
+        if @r.freestanding
+          fail!("floating-point or SIMD instruction") if x86_fp_or_simd?(i)
+          fail!("TLS or segment access") if i.args.includes?("%fs") || i.args.includes?("%gs")
+          fail!("visible red-zone access") if x86_red_zone_access?(i)
+        end
         if op == "syscall"
           fail!("unexpected syscall") unless @traps.includes?(key)
           fallthrough!(i)
@@ -182,6 +199,7 @@ module AdamasV2
           if rel = @r.relocs[{sec, rel_off}]?
             fail!("invalid branch relocation") unless width == 4 && {2_i64, 4_i64}.includes?(rel.kind) &&
                                                       rel.addend == -4 && @r.word(sec, rel_off) == 0
+            fail!("PLT relocation in freestanding object") if @r.freestanding && rel.kind == 4
             dest = code_target!(rel, 4)
           else
             delta = if width == 1

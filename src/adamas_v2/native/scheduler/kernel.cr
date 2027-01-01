@@ -1,11 +1,26 @@
 module AdamasV2
-  # Private XNU and Linux kernel ABIs. The spelling and instruction checks
+  # Hosted and freestanding ABIs. The spelling and instruction checks
   # must agree with the generated runtime on each exact target.
   module SchedulerKernel
     TARGET = "aarch64-apple-darwin25.6.0"
 
     LINUX_X86_64  = "x86_64-unknown-linux-gnu"
     LINUX_AARCH64 = "aarch64-unknown-linux-gnu"
+
+    FREE_X86_64  = "x86_64-unknown-none-elf"
+    FREE_AARCH64 = "aarch64-unknown-none-elf"
+
+    def self.freestanding?(target : String) : Bool
+      target == FREE_X86_64 || target == FREE_AARCH64
+    end
+
+    def self.elf?(target : String) : Bool
+      linux?(target) || freestanding?(target)
+    end
+
+    def self.x86?(target : String) : Bool
+      target == LINUX_X86_64 || target == FREE_X86_64
+    end
 
     def self.linux?(target : String) : Bool
       target == LINUX_X86_64 || target == LINUX_AARCH64

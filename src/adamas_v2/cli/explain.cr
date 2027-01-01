@@ -96,7 +96,12 @@ module AdamasV2
         unless @report.ir_kernel_helpers.empty?
           io.puts "           #{@report.ir_kernel_helpers.join(", ")}"
         end
-        io.puts "  #{object_format}  checked the final object against the allowed host effects"
+        if SchedulerKernel.freestanding?(@target)
+          io.puts "  ELF      checked the freestanding object for imports and host transitions"
+          io.puts "  Caller   supplies the stack and its protection. ad_run excludes other stack frames."
+        else
+          io.puts "  #{object_format}  checked the final object against the allowed host effects"
+        end
       else
         io.puts "  not requested (IR and object allocation checks skipped)"
       end
@@ -139,7 +144,7 @@ module AdamasV2
     end
 
     private def object_format : String
-      @target.includes?("linux") ? "ELF" : "Mach-O"
+      SchedulerKernel.elf?(@target) ? "ELF" : "Mach-O"
     end
 
     private def coordinates(site : SchedulerLocation?, portable : Bool)

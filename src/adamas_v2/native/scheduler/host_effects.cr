@@ -11,6 +11,10 @@ module AdamasV2
                    @literals : Hash(String, Int32)? = nil)
     end
 
+    def requires_host? : Bool
+      @io || @timer || @read || @write || @watch
+    end
+
     def verify!(ir : String, span : SourceSpan, target : String) : Set(String)
       traps = Set(String).new
       if reason = failure(ir, traps, target)
@@ -21,7 +25,7 @@ module AdamasV2
     end
 
     def failure(ir : String, traps = Set(String).new, target = SchedulerKernel::TARGET) : String?
-      if SchedulerKernel.linux?(target)
+      if SchedulerKernel.elf?(target)
         return LinuxSchedulerHostEffects.new(@io, @timer, @read, @write, target, @watch, @admission_fds, @literals).failure(ir, traps)
       end
       return "unsupported scheduler kernel ABI" unless target == SchedulerKernel::TARGET

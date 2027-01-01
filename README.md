@@ -76,6 +76,10 @@ two imported workers return three-word records. The compiler keeps
 the sibling task and both error observations. See
 [when imported awaits can be elided](docs/FRONTIER_SDD.md#awaiting-struct-results-across-modules).
 
+For a caller without an OS, the [freestanding ELF profile](docs/FRONTIER_SDD.md#freestanding-elf-exports)
+builds a checked `no alloc` export and C header for AArch64 or x86-64.
+The caller supplies the stack, startup code and final link.
+
 ### Explain a scheduled program
 
 Build the CLI with Crystal 1.21.1. The following example uses the

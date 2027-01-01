@@ -19,12 +19,17 @@ module AdamasV2
 
     def self.failure(path : String, entry : String, helpers : Set(String), target : String,
                      objdump : String) : String?
-      return "unsupported Linux scheduler ABI" unless SchedulerKernel.linux?(target)
+      return "unsupported ELF scheduler ABI" unless SchedulerKernel.elf?(target)
       return "invalid entry name" unless entry.matches?(/\A[A-Za-z_][A-Za-z0-9_]*\z/)
-      selectors = SchedulerKernel.linux_selectors(target)
+      freestanding = SchedulerKernel.freestanding?(target)
+      selectors = if freestanding
+                    {} of String => Int32
+                  else
+                    SchedulerKernel.linux_selectors(target)
+                  end
       return "unknown kernel helper profile" unless helpers.all? { |h| selectors.has_key?(h) }
       bytes = File.read(path).to_slice
-      reader = Reader.new(bytes, target == SchedulerKernel::LINUX_X86_64)
+      reader = Reader.new(bytes, SchedulerKernel.x86?(target), freestanding)
       reader.parse!
       reader.disassemble!(path, objdump)
       Machine.new(reader, entry, helpers, selectors).check!
@@ -81,8 +86,12 @@ module AdamasV2
         entry = functions.select { |f| f.name == @entry && f.bind == 1 }
         fail!("missing or ambiguous entry") unless entry.size == 1
         handlers = functions.select { |f| f.name == "__stack_chk_fail" }
-        fail!("missing local stack handler") unless handlers.size == 1 && handlers.first.bind == 0
-        @handler = handlers.first
+        if @r.freestanding
+          fail!("unexpected stack protector handler") unless handlers.empty?
+        else
+          fail!("missing local stack handler") unless handlers.size == 1 && handlers.first.bind == 0
+          @handler = handlers.first
+        end
         functions.each do |f|
           fail!("unexpected exported function") if f.bind != 0 && f != entry.first
           if f.name.starts_with?("ad_sys_")
@@ -95,14 +104,15 @@ module AdamasV2
         end
         actual_helpers = functions.select { |f| f.name.starts_with?("ad_sys_") }.map(&.name).to_set
         fail!("missing kernel helper") unless actual_helpers == @helpers
-        handler = @handler.not_nil!
-        hi = function_insns(handler)
-        if @r.x86
-          fail!("invalid local stack handler") unless hi.size == 1 && hi.first.size == 2 &&
-                                                      @r.byte(handler.section, handler.value) == 0x0f && @r.byte(handler.section, handler.value + 1) == 0x0b &&
-                                                      hi.first.op == "ud2"
-        else
-          fail!("invalid local stack handler") unless hi.size == 1 && @r.word(handler.section, handler.value) == 0xd4200020
+        if handler = @handler
+          hi = function_insns(handler)
+          if @r.x86
+            fail!("invalid local stack handler") unless hi.size == 1 && hi.first.size == 2 &&
+                                                        @r.byte(handler.section, handler.value) == 0x0f && @r.byte(handler.section, handler.value + 1) == 0x0b &&
+                                                        hi.first.op == "ud2"
+          else
+            fail!("invalid local stack handler") unless hi.size == 1 && @r.word(handler.section, handler.value) == 0xd4200020
+          end
         end
 
         # A function symbol cannot hide executable instructions in a gap.
@@ -113,7 +123,7 @@ module AdamasV2
           end
         end
         functions.each do |f|
-          next if f == handler
+          next if @handler == f
           list = function_insns(f)
           if @r.x86
             x86_template!(f, list)
@@ -122,7 +132,7 @@ module AdamasV2
           end
         end
         functions.each do |f|
-          next if f == handler
+          next if @handler == f
           list = function_insns(f)
           list.each do |i|
             if @r.x86
@@ -133,14 +143,14 @@ module AdamasV2
           end
         end
         functions.each do |f|
-          next if f == handler
+          next if @handler == f
           list = function_insns(f)
           if @r.x86
-            x86_guards!(f, list)
+            x86_guards!(f, list) unless @r.freestanding
           else
-            arm_guards!(f, list)
+            arm_guards!(f, list) unless @r.freestanding
           end
-          check_paths!(f)
+          check_paths!(f, !@r.freestanding)
         end
         fail!("branch into stack check") unless (@destinations & @guard_interiors).empty?
         fail!("unused relocation") unless @used_relocs.size == @r.relocs.size
@@ -182,11 +192,12 @@ module AdamasV2
         @destinations << dest
         fail!("branch into kernel template") if @templates.includes?(dest)
         fail!("branch into an instruction interior") unless @r.instructions.has_key?(dest)
-        handler = @handler.not_nil!
-        if dest == {handler.section, handler.value}
-          fail!("stack handler must be called") unless call
-          @failure_calls << key
-          return
+        if handler = @handler
+          if dest == {handler.section, handler.value}
+            fail!("stack handler must be called") unless call
+            @failure_calls << key
+            return
+          end
         end
         if call
           fail!("call does not target a function") unless @r.functions.has_key?(dest)
@@ -225,7 +236,7 @@ module AdamasV2
         @safe_edges << {f.section, branch.offset, success}
       end
 
-      private def check_paths!(f : Func) : Nil
+      private def check_paths!(f : Func, require_stack_guard : Bool) : Nil
         todo = [{f.value, false}]
         seen = Set(Tuple(Int64, Bool)).new
         until todo.empty?
@@ -237,7 +248,7 @@ module AdamasV2
           if @failure_calls.includes?(key)
             next
           elsif @exits.includes?(key)
-            fail!("return without stack check in #{f.name}") unless checked
+            fail!("return without stack check in #{f.name}") if require_stack_guard && !checked
             next
           end
           edges = @edges[key]? || fail!("missing control flow in #{f.name}")

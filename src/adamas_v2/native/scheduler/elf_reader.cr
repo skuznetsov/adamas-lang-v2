@@ -35,11 +35,12 @@ module AdamasV2
       getter functions = {} of Tuple(Int32, Int64) => ElfSymbol
       getter bytes : Bytes
       getter x86 : Bool
+      getter freestanding : Bool
 
       @ranges = [] of Tuple(Int64, Int64)
       @symbol_table : Section? = nil
 
-      def initialize(@bytes : Bytes, @x86 : Bool)
+      def initialize(@bytes : Bytes, @x86 : Bool, @freestanding : Bool = false)
       end
 
       def fail!(reason : String) : NoReturn
@@ -109,8 +110,9 @@ module AdamasV2
 
       def parse! : Nil
         bounds(0, 64)
+        osabi_ok = @freestanding ? u8(7) == 0 : {0, 3}.includes?(u8(7))
         fail!("expected ELF64 little-endian relocatable object") unless u32(0) == 0x464c457f && u8(4) == 2 && u8(5) == 1 && u8(6) == 1 &&
-                                                                        {0, 3}.includes?(u8(7)) && u8(8) == 0 && u16(16) == 1 &&
+                                                                        osabi_ok && u8(8) == 0 && u16(16) == 1 &&
                                                                         u16(18) == (@x86 ? 62 : 183) && u32(20) == 1
         (9...16).each { |i| fail!("unsupported ELF identification") unless u8(i.to_i64) == 0 }
         fail!("unsupported ELF header") unless u64(24) == 0 && u64(32) == 0 && u32(48) == 0 &&
@@ -209,6 +211,7 @@ module AdamasV2
               validate_defined!(name, kind, section, value, size)
             end
           elsif section == 0
+            fail!("stack protector import in freestanding object") if @freestanding && name == "__stack_chk_guard"
             fail!("unproved import #{name}") unless !@x86 && name == "__stack_chk_guard" && bind == 1 &&
                                                     kind == 0 && value == 0 && size == 0 && names.add?(name)
           else

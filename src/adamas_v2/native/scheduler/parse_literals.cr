@@ -1,5 +1,5 @@
 module AdamasV2
-  # The two host profiles see the same unoptimized Clang constants. Check
+  # All scheduler profiles see the same unoptimized Clang constants. Check
   # each definition against the bytes interned by lowering, then admit its
   # single address use in the parser. No general global references.
   private class SchedulerParseLiterals

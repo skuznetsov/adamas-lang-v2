@@ -47,7 +47,7 @@ module AdamasV2
       # The x86 ELF proof requires PC-relative references to the start
       # of a read-only section. Preserve that shape for every literal.
       io << <<-C
-        #if defined(__linux__) && defined(__x86_64__)
+        #if (defined(__linux__) || AD_FREESTANDING) && defined(__x86_64__)
         #define AD_PARSE_TEXT(id) __attribute__((aligned(1), section(".rodata.ad_parse_text_" #id)))
         #else
         #define AD_PARSE_TEXT(id) __attribute__((aligned(1)))

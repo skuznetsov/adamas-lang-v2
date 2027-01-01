@@ -32,6 +32,26 @@ describe "adamas explain --check" do
         {out_io.to_s, err_io.to_s}
       end
 
+      # The same multi-file task graph must reach the bare object gate
+      # before a CI check can report success on either architecture.
+      {"aarch64", "x86_64"}.each do |arch|
+        triple = "#{arch}-unknown-none-elf"
+        profile = File.join(root, "tools/native/freestanding-#{arch}.json")
+        args = %w(--check main.adm --mode release --require-no-alloc --max-heap-bytes 0 --json)
+        json, err = invoke.call(fixture, args + ["--target", triple, "--toolchain-manifest", profile], 0)
+        err.should be_empty
+        report = JSON.parse(json)["report"]
+        report["target"].as_s.should eq(triple)
+        report["no_alloc"]["object_format"].as_s.should eq("ELF")
+        report["no_alloc"]["ir_kernel_helpers"].as_a.should be_empty
+        %w(source ir object).each { |gate| report["no_alloc"][gate].as_bool.should be_true }
+        if arch == "aarch64"
+          summary, _ = invoke.call(fixture, ["main.adm", "--target", triple, "--toolchain-manifest", profile], 0)
+          summary.should contain("freestanding object")
+          summary.should contain("ad_run excludes other stack frames")
+        end
+      end
+
       fields = {"--max-run-bytes" => "run_bytes", "--max-task-bytes" => "task_bytes",
                 "--max-pool-bytes" => "pool_bytes", "--max-frame-words" => "frame_words"}
       wide = ["--check", "main.adm"] + target + ["--require-no-alloc", "--min-elided-awaits", "1"]

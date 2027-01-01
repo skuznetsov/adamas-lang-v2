@@ -46,6 +46,14 @@ module AdamasV2
         i.args.matches?(/\b[wx]#{reg}\b/)
       end
 
+      private def arm_fp_or_simd?(i : Insn) : Bool
+        # Objdump appends symbolic branch destinations, e.g. <d1+0x10>.
+        operands = i.args.partition('<').first
+        i.op.starts_with?("f") ||
+          operands.matches?(/\b(?:v|q|d|s|h|b)\d+(?:\.|,|\b)/) ||
+          %w(dup ext ins ld1 ld1r movi shl smov sshl sshr st1 tbl umov ushl ushr uzp1 uzp2 xtn xtn2 zip1 zip2).includes?(i.op)
+      end
+
       private def arm_guards!(f : Func, list : Array(Insn)) : Nil
         sec = f.section
         pages = [] of Int32
@@ -153,6 +161,7 @@ module AdamasV2
         key = {sec, off}
         word = @r.word(sec, off)
         op = i.op
+        fail!("floating-point or SIMD instruction") if @r.freestanding && arm_fp_or_simd?(i)
         if op == "svc"
           fail!("unexpected svc") unless @traps.includes?(key)
           fallthrough!(i)

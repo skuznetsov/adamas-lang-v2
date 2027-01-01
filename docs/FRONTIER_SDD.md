@@ -20,6 +20,75 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Freestanding ELF exports
+
+**Step 121 · 2027-01-01.** A caller with a stack and no operating
+system can call one named Adamas `fun` with an explicit `no alloc`
+contract. The same checked invocation ABI covers an integer leaf, a
+bounded `BorrowedBytes` view and a closed graph of tasks. The
+[record workers](../spec/native/fixtures/hosted_scheduler/module_record_await/main.adm)
+exercise four source files, a channel, a sibling and typed errors.
+The compiler emits only `scalar_export.o` and `scalar_export.h`.
+Use the generated status and result declarations, including the
+caller's obligations for borrowed storage.
+
+With the pinned Crystal 1.21.1 checkout and LLVM 22.1.8 tools, run
+from the repository root. Choose `aarch64` or `x86_64` and a fresh
+output directory. The manifests pin the build host's tools and
+freestanding integer header. They require no target libc or linker.
+
+```sh
+crystal build bin/adamas-v2.cr -o adamas
+project=spec/native/fixtures/hosted_scheduler/module_record_await
+arch=aarch64
+target="$arch-unknown-none-elf"
+manifest="tools/native/freestanding-$arch.json"
+./adamas --experimental-adamas --project-root "$project" --source main.adm \
+  --target "$target" --toolchain-manifest "$manifest" --mode release \
+  --output-dir "out-$arch"
+./adamas explain --check main.adm --project-root "$project" --mode release \
+  --target "$target" --toolchain-manifest "$manifest" \
+  --require-no-alloc --max-heap-bytes 0 --json
+```
+
+For this example both targets report six awaits, two elisions,
+1,384 bytes for `ad_run`, zero heap payload and no kernel helpers.
+The static run layout excludes other call frames and register spills.
+Budget the complete stack separately.
+
+1. **Source.** Require a sealed invocation with a root promise.
+   Reject allocation, descriptors, I/O, timers, replay, profiling and
+   hosted harnesses. Keep ordinary scheduling, cancellation and
+   error observation within the invocation. No scalar fallback.
+2. **IR.** Inspect every definition before optimization for the exact
+   target, general-register features, `nounwind` and `noredzone`.
+   Admit only checked arithmetic intrinsics, known literals and
+   direct internal calls. Exclude inline assembly and host helpers.
+   This profile disables the hosted stack protector. The caller
+   must provide an aligned, sufficiently large stack and its protection.
+3. **Machine code.** [Clang's freestanding mode](https://clang.llvm.org/docs/UsersManual.html#freestanding-builds)
+   can still introduce memory helper calls. Check the final ELF64
+   relocatable object with the pinned disassembler before publishing
+   an export or reporting a proof. Require a single public entry,
+   closed relocations, covered instructions and direct control flow.
+   Reject imports, system calls, TLS, stack guards, FP/SIMD registers
+   and unsupported encodings. On x86-64 also reject visible negative
+   stack-pointer displacements. The general red-zone guarantee relies
+   on the pinned code generator honoring [`noredzone`](https://llvm.org/docs/LangRef.html#function-attributes).
+
+The proof covers the compiler-generated invocation in this object.
+It trusts the pinned toolchain and the caller's ABI preconditions.
+It cannot certify arbitrary machine code, the final link, a boot
+path, interrupt safety or a kernel module. A guest image needs its
+own startup, link and execution checks.
+
+After any change to lowering, runtime, flags, tools or object checks,
+rerun both targets and the [pipeline](../spec/native/adamas_scheduler_freestanding_spec.cr),
+[ELF](../spec/native/adamas_scheduler_freestanding_elf_spec.cr) and
+[CLI](../spec/cli/explain_check_spec.cr) specs. An unused allocation
+before optimization or a helper introduced during code generation
+must prevent both publication and a successful explanation.
+
 ## Stored Boolean origins
 
 **Step 120 · 2027-01-01.** [G6t](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6t-stored-boolean-origins)

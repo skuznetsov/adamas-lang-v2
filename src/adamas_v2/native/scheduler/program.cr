@@ -110,10 +110,21 @@ module AdamasV2
     @root_tree : SyntaxTree
     @frame = Frame.new
 
-    def self.lower?(origins : ProjectSourceOrigins, *, replay : Bool = false, profile : Bool = false, explain : Bool = false) : self?
+    def self.lower?(origins : ProjectSourceOrigins, *, replay : Bool = false, profile : Bool = false, explain : Bool = false, freestanding : Bool = false) : self?
       tree = origins.root_origin.tree
       return unless tree.language_profile.experimental_adamas?
-      scheduled = scheduled?(origins)
+      if freestanding
+        # The whole-project promise can also be triggered by a worker or
+        # an import. Require the public ABI to carry its own contract.
+        entry = tree.root_c_exports.first?
+        signature = entry.try { |node| tree.resolve(node.children.first) if node.child_count > 0 }
+        unless entry && signature && signature.child_count > 0 && tree.resolve(signature.children.last).kind.no_alloc_restriction?
+          raise NativeBackendAbort.new(NativeDiagnosticCode::NoAllocUnproven,
+            "freestanding requires a named fun with explicit no alloc", entry.try(&.span) || tree.resolve(tree.root).span)
+        end
+      end
+      # Even a leaf integer export uses the checked invocation ABI on bare ELF.
+      scheduled = freestanding || scheduled?(origins)
       values = value_modules?(origins) || (origins.adamas_modules? && borrowed_module_entry?(tree))
       return unless scheduled || values
       modules = origins if origins.origin_count > 1 || values

@@ -11,18 +11,18 @@ module AdamasV2
       File.write(source, LINUX_START)
       args = ["--no-default-config", "-target", @toolchain.target, "-nostdinc", "-c", source, "-o", start]
       args << "-DAD_HARNESS" if harness
-      linux_run!("clang", args, span)
+      elf_run!("clang", args, span)
       inputs = [start, object]
       if harness
         driver = File.join(work, "driver.c")
         client = File.join(work, "driver.o")
         File.write(driver, LINUX_DRIVER)
         overflow = ScalarCExportHeader::SCHEDULER_STATUSES.index("OVERFLOW").not_nil!
-        linux_run!("clang", flags + %w(-std=c11 -O2 -fstack-protector-all -c) +
-                            ["-DAD_OVERFLOW=#{overflow}", driver, "-o", client], span)
+        elf_run!("clang", flags + %w(-std=c11 -O2 -fstack-protector-all -c) +
+                          ["-DAD_OVERFLOW=#{overflow}", driver, "-o", client], span)
         inputs << client
       end
-      linux_run!("linker", %w(-static --no-undefined -z noexecstack --entry=_start -o) + [exe] + inputs, span)
+      elf_run!("linker", %w(-static --no-undefined -z noexecstack --entry=_start -o) + [exe] + inputs, span)
       unless linux_static_executable?(File.read(exe).to_slice)
         raise NativeBackendAbort.new(NativeDiagnosticCode::BackendFailure,
           "invalid static Linux scheduler executable", span)
