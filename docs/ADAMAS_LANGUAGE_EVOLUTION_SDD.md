@@ -67,6 +67,10 @@ when no jump or cancellation can reach another read.
 [G6p](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6p-reachable-loan-uses)
 ignores reads in dead tails and provably unselected branches. Every
 operand that may run still protects its loan.
+[G6q](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6q-known-local-values-in-loan-analysis)
+propagates known local flags and integer selectors through copies and
+agreeing continuations. A possible change on a repeat, a cancellation
+or a different incoming path keeps the read reachable.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.

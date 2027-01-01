@@ -1,3 +1,5 @@
+require "./loan_values"
+
 module AdamasV2
   private class SchedulerProgram
     # Continuations contain only names of loans already in scope. A
@@ -48,7 +50,7 @@ module AdamasV2
     end
 
     private record LoanScan, index : Int32, last : Hash(String, Int32),
-      edges : LoanEdges, shadowed : Array(String)
+      edges : LoanEdges, shadowed : Array(String), values : LoanValues? = nil
 
     include MatchPatternBindings
 
@@ -88,33 +90,39 @@ module AdamasV2
 
     # Unknown tests retain both paths. Even a known result can have
     # evaluated operands. The use walk below records them separately.
-    private def loan_truth(node : SyntaxNode) : Bool?
+    private def loan_truth(node : SyntaxNode, entry : LoanValues? = nil) : Bool?
       case node.kind
+      when .var?
+        loan_scalar(node, entry).as?(Bool)
+      when .call?
+        loan_comparison(node, entry)
       when .bool_literal?
         node.value == "true"
       when .expressions_paren?
-        loan_truth(@tree.resolve(node.children.first)) if node.child_count == 1
+        loan_truth(@tree.resolve(node.children.first), entry) if node.child_count == 1
       when .not?
-        value = loan_truth(@tree.resolve(node.children.first))
+        value = loan_truth(@tree.resolve(node.children.first), entry)
         !value unless value.nil?
       when .and?, .or?
         shortcut = node.kind.or?
-        left = loan_truth(@tree.resolve(node.children.first))
+        left = loan_truth(@tree.resolve(node.children.first), entry)
         return shortcut if left == shortcut
-        right = loan_truth(@tree.resolve(node.children.last))
+        right = loan_truth(@tree.resolve(node.children.last), entry)
         return shortcut if right == shortcut
         right unless left.nil?
       end
     end
 
-    private def loan_scalar(node : SyntaxNode) : Int32 | Bool | Nil
+    private def loan_scalar(node : SyntaxNode, entry : LoanValues? = nil) : LoanScalar?
       case node.kind
+      when .var?
+        entry ? entry[node.name]? : @frame.loan_reads[node.ref]?
       when .number_literal?
         node.integer_literal.try(&.int32_value)
       when .expressions_paren?
-        loan_scalar(@tree.resolve(node.children.first)) if node.child_count == 1
+        loan_scalar(@tree.resolve(node.children.first), entry) if node.child_count == 1
       else
-        loan_truth(node)
+        loan_truth(node, entry)
       end
     end
 
@@ -136,12 +144,16 @@ module AdamasV2
       subject = @tree.resolve(node.children.first)
       loan_mentions(subject, scan)
       value = loan_scalar(subject)
-      plain = plain_loan_subject?(subject, scan.shadowed)
+      # The value walk can start inside a nested scope. Its current
+      # locals need not be the subject's bindings.
+      plain = scan.values.nil? && plain_loan_subject?(subject, scan.shadowed)
       flow = LoanFlow::None
+      join = scan.values.try { |values| LoanJoin.new(values) }
       node.children.skip(1).each do |ref|
         arm = @tree.resolve(ref)
+        inner = scan.copy_with(values: scan.values.try(&.dup))
         unless arm.kind.when_arm?
-          flow |= loan_mentions(arm, scan)
+          flow |= loan_arm_exit(arm, inner, join)
           next
         end
         header, body = children(arm)
@@ -149,47 +161,67 @@ module AdamasV2
         guard = header.value == "guard" ? patterns.pop? : nil
         matched = loan_pattern_match(value, patterns)
         next if matched == false
-        names = loan_arm_shadows(patterns, scan.shadowed, plain)
-        inner = scan.copy_with(shadowed: names)
+        bound = loan_arm_shadows(patterns, NO_LOANS, plain)
+        inner = inner.copy_with(shadowed: scan.shadowed + bound)
+        if values = inner.values
+          # A bare ok can hide an outer scalar or leave it writable.
+          # Mask both possibilities, restore only definite binders.
+          loan_arm_shadows(patterns, NO_LOANS, true).each { |name| values[name] = nil }
+        end
         loan_mentions(guard, inner) if guard
         passes = guard ? loan_truth(guard) : true
         next if passes == false
-        flow |= loan_mentions(body, inner)
+        flow |= loan_arm_exit(body, inner, join, bound)
         break if matched && passes
       end
+      join.try &.finish
       # Lowering checks exhaustiveness, including guard failure.
       flow
     end
 
     private def loan_block_mentions(node : SyntaxNode, scan : LoanScan) : LoanFlow
       header, body = children(node)
+      loop_test = node.kind.while? || node.kind.until?
+      repeats = loop_test || listen_call?(header) || self.class.each_call?(header) || awaited_record_call(header)
+      if repeats && (values = scan.values)
+        # A zero-trip proof uses the entry state exactly once. Otherwise
+        # even the header must be correct on every subsequent iteration.
+        skipped = loop_test && loan_truth(header, values) == node.kind.until?
+        forget_loan_writes(body, values) unless skipped
+      end
       # The contextual selector in "on message do" can be a Var. A
       # loop test named on(message) still evaluates its argument.
       unless node.kind.call_with_block? && listener_call?(header, "on") &&
              header.child_count == 1 && message_selector?(@tree.resolve(header.children.first))
         loan_mentions(header, scan)
       end
-      loop_test = node.kind.while? || node.kind.until?
-      if loop_test || listen_call?(header) || self.class.each_call?(header) || awaited_record_call(header)
+      if repeats
         # Lowering installs local targets when it indexes the body.
         # A listener or iterator can drain without delivering an item.
         enters = loan_truth(header) if loop_test
         enters = !enters if node.kind.until? && !enters.nil?
         return LoanFlow::Fallthrough if enters == false
         edges = scan.edges.copy_with(on_break: NO_LOANS, on_next: NO_LOANS)
-        body_flow = loan_mentions(body, scan.copy_with(edges: edges))
+        body_flow = loan_mentions(body, scan.copy_with(edges: edges, values: scan.values.try(&.dup)))
         flow = body_flow & LoanFlow::Cancel
         flow |= LoanFlow::Fallthrough if enters.nil? || body_flow.includes?(LoanFlow::LoopBreak)
         flow
       elsif task_scope_call?(header)
         edges = scan.edges.copy_with(on_cancel: NO_LOANS)
-        flow = loan_mentions(body, scan.copy_with(edges: edges))
-        flow |= LoanFlow::Fallthrough if flow.includes?(LoanFlow::Cancel)
+        inner = scan.copy_with(edges: edges, values: scan.values.try(&.dup))
+        flow = loan_mentions(body, inner)
+        if flow.includes?(LoanFlow::Cancel)
+          scan.values.try { |values| forget_loan_writes(body, values) }
+          flow |= LoanFlow::Fallthrough
+        elsif (outer = scan.values) && (normal = inner.values)
+          outer.each_key { |name| outer[name] = normal[name]? }
+        end
         flow & ~LoanFlow::Cancel
       else
         # A child return cannot terminate its parent. Sibling on arms
         # are alternate deliveries, even if the first always exits.
-        LoanFlow::Fallthrough | loan_mentions(body, scan)
+        values = scan.values.try(&.dup) if listener_call?(header, "on")
+        LoanFlow::Fallthrough | loan_mentions(body, scan.copy_with(values: values))
       end
     end
 
@@ -203,8 +235,17 @@ module AdamasV2
         test, yes, no = children(node)
         loan_mentions(test, scan)
         truth = loan_truth(test)
-        return loan_mentions(truth == node.kind.if? ? yes : no, scan) unless truth.nil?
-        return loan_mentions(yes, scan) | loan_mentions(no, scan)
+        join = scan.values.try { |values| LoanJoin.new(values) }
+        flow = LoanFlow::None
+        yes, no = no, yes if node.kind.unless?
+        unless truth == false
+          flow |= loan_arm_exit(yes, scan.copy_with(values: scan.values.try(&.dup)), join)
+        end
+        unless truth == true
+          flow |= loan_arm_exit(no, scan.copy_with(values: scan.values.try(&.dup)), join)
+        end
+        join.try &.finish
+        return flow
       when .and?, .or?
         left, right = children(node)
         loan_mentions(left, scan)
@@ -212,8 +253,9 @@ module AdamasV2
         return LoanFlow::Fallthrough
       when .expressions?, .block?, .when_body?, .else_arm?
         if node.kind.block? && !node.block_parameters.empty?
-          names = scan.shadowed + node.block_parameters.reject(&.discard?).map(&.name)
-          scan = scan.copy_with(shadowed: names)
+          bound = node.block_parameters.reject(&.discard?).map(&.name)
+          scan.values.try { |values| bound.each { |name| values.delete(name) } }
+          scan = scan.copy_with(shadowed: scan.shadowed + bound)
         end
         flow = LoanFlow::Fallthrough
         node.children.each do |ref|
@@ -224,6 +266,8 @@ module AdamasV2
       when .var?
         name = node.name.not_nil!
         scan.last[name] = scan.index unless scan.shadowed.includes?(name)
+        value = scan.values.try { |values| values[name]? }
+        @frame.loan_reads[node.ref] = value unless value.nil?
       when .next?
         # Jumps use the destination bindings even when hidden here.
         scan.edges.on_next.each { |name| scan.last[name] = scan.index }
@@ -240,12 +284,22 @@ module AdamasV2
       # position = try await ... must carry outward cancellations.
       flow = LoanFlow::Fallthrough
       node.children.each { |ref| flow |= loan_mentions(@tree.resolve(ref), scan) }
+      if (values = scan.values) && (node.kind.assign? || node.kind.op_assign?)
+        target, rhs = children(node)
+        if target.kind.var?
+          values[target.name.not_nil!] = node.kind.assign? ? loan_scalar(rhs) : nil
+        end
+      end
       node.kind.return? || node.kind.failure_return? ? LoanFlow::None : flow
     end
 
     # A sparse last-statement index avoids copying a live set for every
     # expression. Build it lazily, once per list that has a named loan.
     private def loan_ends(nodes : Array(SyntaxNode), edges : LoanEdges) : Hash(String, Int32)
+      if root = @frame.loan_root
+        @frame.loan_root = nil
+        index_loan_values(root)
+      end
       last = {} of String => Int32
       # Re-indexing an arm starts inside its already resolved bindings.
       # Loans require fresh locals, so none can rebind a pattern name.

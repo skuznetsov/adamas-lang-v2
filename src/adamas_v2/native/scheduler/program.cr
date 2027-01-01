@@ -556,6 +556,7 @@ module AdamasV2
 
     private def statements(nodes : Array(SyntaxNode), tail : Bool, owner : SyntaxNode) : Bool
       previous_depth, reachable = @frame.owner_statement_depth, @frame.owner_reachable?
+      @frame.loan_root = nodes if previous_depth < 0
       if previous_depth < 0 && !no_alloc?
         index_owner_writes(nodes)
         # Worker parameters already exist before the first statement.

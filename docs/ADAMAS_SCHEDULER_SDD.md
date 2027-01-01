@@ -1275,6 +1275,11 @@ pointer travels in a task word or survives a yield.
   tracks the exits of reachable statements. A return can end a list
   with a dead suffix. It cannot erase an earlier cancellation, a
   sibling event handler or the zero-delivery path of an iterator.
+  [G6q](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6q-known-local-values-in-loan-analysis)
+  uses scalar facts at individual reads. An initial loop condition
+  can prove zero iterations. Otherwise invalidate all body writes
+  before the repeated test and all sibling handlers. A cancelling
+  scope also invalidates its writes. Child assignments stay local.
   Other tasks choose independently. Captures, copies, channel payloads,
   task results and C exports of the owner are outside this profile.
 - [`adamas explain`](FRONTIER_SDD.md#explaining-scheduled-programs)

@@ -25,7 +25,7 @@ The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md) separates the target langua
 
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
-| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. G6a checks static array keys and scheduled value layouts. G6b exports generic value structs across Adamas modules. G6c checks move-only wrappers. G6d adds individual field moves, inferred reads and reverse partial cleanup. G6e ends named loans after their last use. G6f joins conditional moves and cleanup obligations per field. G6g checks loop repeats and scope exits. G6h restores vacant fields before a repeat. G6i restores a nested owning structure while preserving drop order. G6j restores owning locals and worker parameters. G6k accepts different missing fields at the same whole assignment. G6l checks nested assignments and ancestor availability per path. G6m resolves nested loop and scope exits for last uses. G6n distinguishes shadowing from an outer loan read. G6o checks exits through task scopes. G6p excludes unreachable reads and jumps from loan ends. | Check aliasing and partial cleanup before widening the set of replaceable types. |
+| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. G6a checks static array keys and scheduled value layouts. G6b exports generic value structs across Adamas modules. G6c checks move-only wrappers. G6d adds individual field moves, inferred reads and reverse partial cleanup. G6e ends named loans after their last use. G6f joins conditional moves and cleanup obligations per field. G6g checks loop repeats and scope exits. G6h restores vacant fields before a repeat. G6i restores a nested owning structure while preserving drop order. G6j restores owning locals and worker parameters. G6k accepts different missing fields at the same whole assignment. G6l checks nested assignments and ancestor availability per path. G6m resolves nested loop and scope exits for last uses. G6n distinguishes shadowing from an outer loan read. G6o checks exits through task scopes. G6p excludes unreachable reads and jumps from loan ends. G6q follows known local values to each test. | Check aliasing and partial cleanup before widening the set of replaceable types. |
 | English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in` and `not in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
@@ -1729,6 +1729,48 @@ crystal spec spec/native/adamas_scheduler_{loan_ends,csv,linux}_spec.cr -e G6p
 
 Rollback restores G6o's conservative last-use scan. Leave lowering,
 ownership, drop order and runtime dispatch intact.
+
+### G6q. Known local values in loan analysis
+
+For [G6q](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6q-known-local-values-in-loan-analysis),
+let the compiler reuse storage after a read guarded by a local is
+proven impossible. Reject a write if even one continuing path can
+still read the original storage.
+
+#### G6q verification
+
+With the pinned native toolchain, run the focused checks and repeat
+the G6m through G6p suites after changing the shared traversal.
+
+```sh
+crystal spec spec/native/adamas_scheduler_{loan_ends,csv,linux}_spec.cr -e G6q
+```
+
+* [Loan checks](../spec/native/adamas_scheduler_loan_ends_spec.cr)
+  compare both inputs with observed allocation and release counts.
+  A copied false flag permits a refill. Reading before the flag
+  test must reject it. Replacing an owned field must produce 6588
+  with exactly three allocations and releases.
+* Cross two entry values, three branch forms, five actions per arm
+  and both read polarities. Require all 300 controls to lower.
+  Require the disputed write to fail exactly when a continuing arm
+  enables a read or leaves its condition unknown. Keep a real outer
+  write through a bare outcome tag and mask match and event binders.
+* Exercise zero trips, repeated tests, `next`, `break`, cancellation,
+  child assignments and alternate deliveries. In scratch copies,
+  retaining loop writes, trusting the first arm alone, skipping binder
+  masking, ignoring cancellation writes or restoring ambiguous tags
+  must each admit a forbidden refill and fail a corresponding test.
+* [Streaming CSV](../spec/native/adamas_scheduler_csv_spec.cr) must
+  agree on native pipes and replay with an invariant false flag.
+  A write on one field can enable cancellation on the next field.
+* [Linux](../spec/native/adamas_scheduler_linux_spec.cr) must publish
+  AArch64 and x86-64 objects with zero explained heap and `no alloc`
+  after an imported slice read. Injected `malloc` in `ad_step` must
+  prevent AArch64 publication.
+
+Rollback removes the value walk and restores G6p's literal tests.
+No scheduler runtime or storage layout change is required.
 
 ## Iteration and additional language candidates
 

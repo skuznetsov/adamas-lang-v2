@@ -20,6 +20,18 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Known local values in loan analysis
+
+**Step 117 · 2027-01-01.** [G6q](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6q-known-local-values-in-loan-analysis)
+lets known local values rule out later reads of a named slice or
+struct loan. Continuing paths must agree. Repeated writes and
+cancellation can invalidate a value before a later read.
+[Probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6q-verification)
+pair 300 branch cases with controls and cover contextual outcome
+names, loop entry, listener delivery, child tasks, CSV replay, owner
+replacement and Linux object publication. Repeat when changing
+writes, bindings, scalar evaluation or control flow.
+
 ## Reachable loan uses
 
 **Step 116 · 2027-01-01.** [G6p](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6p-reachable-loan-uses)
@@ -9435,8 +9447,9 @@ result annotation guard, G3 invariant HIR matching,
 [G6l nested restoration](#restoring-a-nested-field-after-conditional-moves),
 [G6m last uses in nested loops](#last-uses-in-nested-loops),
 [G6n loans under shadowing](#loans-under-shadowing),
-[G6o last uses across task scope exits](#last-uses-across-task-scope-exits) and
-[G6p reachable loan uses](#reachable-loan-uses)
+[G6o last uses across task scope exits](#last-uses-across-task-scope-exits),
+[G6p reachable loan uses](#reachable-loan-uses) and
+[G6q known local values in loan analysis](#known-local-values-in-loan-analysis)
 are implemented within their stated profiles.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).

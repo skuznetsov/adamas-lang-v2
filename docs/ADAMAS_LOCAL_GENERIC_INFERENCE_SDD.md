@@ -41,8 +41,10 @@ binding from a later read of the outer loan with the same name.
 jumps through task scopes while preserving cancellation paths.
 [G6p](#g6p-reachable-loan-uses) counts only reads and exits on
 paths that the structured last-use analysis considers possible.
+[G6q](#g6q-known-local-values-in-loan-analysis) follows known local
+values to the point where a condition, guard or match reads them.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6p-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6q-verification).
 
 ## Goal and starting point
 
@@ -852,6 +854,8 @@ and parameterized blocks.
 task scope in a list can reach the list's normal successor.
 [G6p](#g6p-reachable-loan-uses) also checks which statements, arms
 and jumps can execute before that successor.
+[G6q](#g6q-known-local-values-in-loan-analysis) extends the same
+analysis to known Boolean and integer locals.
 
 **Boundaries.** This is structured control-flow analysis. Ambiguous
 outcome tags and conditions that would require proving two predicates
@@ -1612,15 +1616,91 @@ sibling event handlers reachable after a returning handler. Carry
 cancellation across both CSV cursors, even when the outer call is
 wrapped in `position = try await ...`.
 
-**Boundary.** Unknown predicates retain both paths. The pass does
-not correlate distinct tests, propagate variable values or infer
-enum payloads. It changes only the last-use index for named loans.
+**Boundary.** Unknown predicates retain both paths. G6p alone uses
+literal facts. [G6q](#g6q-known-local-values-in-loan-analysis) adds
+local values. Neither correlates separate tests or infers enum
+payloads. These facts affect only the last-use index for named loans.
 [Lowering](../src/adamas_v2/native/scheduler/program.cr) still checks
 dead source. Helper and cursor pins, moves, drops, FIFO dispatch,
 the ABI and the allocation proof are unchanged. Repeat the
 [G6p probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6p-verification)
 after changing expression evaluation, patterns, block dispatch,
 jump destinations or loan indexing.
+
+## G6q. Known local values in loan analysis
+
+A later mention of a slice or a borrowed struct does not keep the
+loan live if a known local rules out the read. In this
+[test](../spec/native/adamas_scheduler_loan_ends_spec.cr), `dst`
+initially contains `"AB"`. Saving the flag takes a copy.
+
+```text
+enabled = false
+view = dst.slice
+saved = enabled
+enabled = true
+n = view[flag]
+match "Z".encode_into(dst)
+when ok(k) then n += dst[0]
+else n = -10
+end
+if saved && view[0] == 65
+  n += view[1]
+end
+n
+```
+
+The last read of `view` is `view[flag]`. The result is 155 or 156.
+Changing `saved` to `enabled` makes the overwrite illegal. Reversing
+the two operands also makes it illegal because the left operand runs
+even when the result is already known to be false.
+
+**Facts at reads.** On first demand in a task, the
+[value analysis](../src/adamas_v2/native/scheduler/loan_values.cr)
+walks the task from entry, using the same [control flow](../src/adamas_v2/native/scheduler/loan_liveness.cr)
+as the last-use index. It records a fact by syntax reference at
+each known read. Nested statement lists can therefore reuse an
+enclosing assignment without seeing the final value of the local.
+Each child or helper frame starts fresh. No facts pass back from a
+child. Block parameters and match bindings mask outer values through
+the guard and body. A bare `ok` can introduce a scalar binding or
+select an outcome without binding anything. Mask a possible binding
+inside the arm, but restore only definite bindings at its exit.
+Otherwise `when ok then ok = true` could lose a real outer write.
+
+**Transfer and joins.** Evaluate operands before updating the local.
+Track `Bool` and `Int32` literals, copies, parentheses, Boolean
+operators, equality and signed comparisons. Calls, arithmetic and
+compound writes yield unknown values. No overflow or helper result
+is predicted. After `if`, `unless` or `match`, keep a value only for
+a local already tracked on entry when all reachable arms that can
+continue agree. Returning and failing paths never participate in
+that join. Normal task scope exit exports changes to outer locals.
+A possible `scope.cancel` invalidates every local assigned in the
+scope because the jump may bypass the final assignment.
+
+**Repeated execution.** The entry values can prove that a `while`
+or `until` test skips the body entirely. Otherwise, forget every
+syntactic write in the body before examining a repeated test, any
+delivery or the loop exit. Include compound writes, nested loops,
+all `listen` handlers and both record and field cursors. A single
+iteration can establish new facts for its own later statements.
+Only values untouched by the loop survive it. This also covers a
+zero-delivery exit, `break` and `next`. A write in dead code can
+still cost precision at a repeat or a cancelling scope.
+
+**Limits and refresh.** Unknown values keep every possible path.
+There is no inference from paired predicates, arithmetic ranges,
+call results or scheduling order. [Scheduled expressions](../src/adamas_v2/native/scheduler/expressions.cr)
+cannot assign to a local in the current frame. If expression writes
+become legal, join the skipped and evaluated right-hand sides of
+`&&` and `||` before using any subsequent fact.
+[Lowering](../src/adamas_v2/native/scheduler/program.cr) still
+validates dead syntax. Cursor pins, ownership, drop order,
+FIFO, emitted tests and the `no alloc` proof retain their existing
+rules. Rerun the [G6q probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6q-verification)
+when changing binding forms, scalar operations, writes, exits,
+task capture or repeated delivery.
 
 ### Decisions for the next gates
 

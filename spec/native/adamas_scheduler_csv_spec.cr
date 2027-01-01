@@ -188,3 +188,20 @@ describe "G6p reachability inside assigned record reads" do
       scheduler_selectors: [] of Int32, replay: true, compare_native: true, interposer: File.join(CSV_FIXTURES, "heap_observe.c"))
   end
 end
+
+describe "G6q known locals across record and field deliveries" do
+  it "uses an invariant cancel guard but invalidates it on a later field write" do
+    field = <<-ADM
+      if stopped
+        scope.cancel
+      end
+      digest = append_csv_field(digest, field)
+      ADM
+    source = scoped_csv_source.sub("prefix = buffer.slice", "stopped = false\nprefix = buffer.slice")
+      .sub("digest = append_csv_field(digest, field)", field)
+    changed = source.sub("digest = append_csv_field(digest, field)", "stopped = true")
+    CsvContract.refuse_descriptor(changed, "while a byte slice is borrowed")
+    CsvContract.check("release", "c", source, File.read(File.join(CSV_FIXTURES, "csv_stream.c")),
+      scheduler_selectors: [] of Int32, replay: true, compare_native: true, interposer: File.join(CSV_FIXTURES, "heap_observe.c"))
+  end
+end
