@@ -20,6 +20,17 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Ownership across loops and scopes
+
+**Step 107 · 2026-12-31.** [G6g](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6g-ownership-across-loops-and-scopes)
+allows transfers of outer buffers and owning fields on loop exits and
+in nested task scopes. Check each repeat against the ordered entry owners.
+Join breaks with possible exhaustion, and cancellation with normal scope
+exit. The [probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6g-verification)
+compare free order, interrupted allocations, child handoff, loan conflicts
+and slot reuse. Recheck on changes to jumps, owner identity, accounting
+or cleanup. Reinitializing a moved binding on a backedge remains open.
+
 ## Conditional moves at branch joins
 
 **Step 106 · 2026-12-31.** [G6f](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6f-conditional-moves-and-drop-at-joins)
@@ -30,7 +41,7 @@ its slot and heap charge until guarded cleanup. The
 [probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6f-verification)
 compare native free order, typed exits, loan conflicts, worker handoff
 and slot reuse. Recheck after changes to control flow, storage identity,
-heap accounting or teardown. Moves across loop backedges remain open.
+heap accounting or teardown. [G6g](#ownership-across-loops-and-scopes) extends the exit rules.
 
 ## Inferred loan ends
 
@@ -9314,8 +9325,9 @@ result annotation guard, G3 invariant HIR matching,
 [G6b generic value exports](#exported-generic-value-structs),
 [G6c move-only structs](#move-only-generic-structs),
 [G6d field moves](#multiple-owners-and-field-moves),
-[G6e inferred loan ends](#inferred-loan-ends) and
-[G6f conditional moves](#conditional-moves-at-branch-joins) are implemented
+[G6e inferred loan ends](#inferred-loan-ends),
+[G6f conditional moves](#conditional-moves-at-branch-joins) and
+[G6g ownership across loops and scopes](#ownership-across-loops-and-scopes) are implemented
 within their stated profiles.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).

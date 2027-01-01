@@ -82,7 +82,7 @@ module AdamasV2
       emit("#{setup.to_s}ad_mux_wait(r, t, #{sources.size}, #{turn}, #{dst});")
       dispatch = reserve
       actions = String::Builder.new
-      done = local_loop(start) do
+      done, _ = local_loop(start) do
         sources.each_with_index do |source, i|
           actions << "if (t->selected == #{i}) { "
           actions << "t->v[#{turn}] = #{(i + 1) % sources.size}; " unless source.kind == "AD_M_IDLE"

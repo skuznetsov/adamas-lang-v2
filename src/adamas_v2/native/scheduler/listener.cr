@@ -82,7 +82,7 @@ module AdamasV2
       emit("ad_recv(r, t, (const int[]){t->v[#{channel}]}, 1, #{transport(element)}, #{slot}, #{interval}, NULL, AD_RECV_LISTEN);")
       dispatch = reserve
       actions = String::Builder.new
-      done = local_loop(start) do
+      done, _ = local_loop(start) do
         if idle
           actions << "if (t->selected < 0) { t->pc = #{@cases.size}; return; } "
           listen_handler(idle, slot, [] of Kind, start)

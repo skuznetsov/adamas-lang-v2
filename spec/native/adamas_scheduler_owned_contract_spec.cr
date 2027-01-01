@@ -27,7 +27,7 @@ describe "task-local ByteBuffer ownership" do
     {"view = bytes.slice\nbytes.release\nview.size", "while a byte slice is borrowed"},
     {"view = bytes.slice\nawait feed.read_into(bytes)\nview.size", "while a byte slice is borrowed"},
     {"if n > 0\nbytes.release\nend\nbytes.size", "may have been moved or released"},
-    {"while n > 0\nother = bytes.move\nbreak\nend\nbytes.size", "only move or release in its owning block"},
+    {"while n > 0\nother = bytes.move\nbreak\nend\nbytes.size", "may have been moved or released"},
     {"n = bytes.move\nn", "move requires a fresh local"},
     {"buffer = StaticArray(UInt8, 2).uninitialized\n0", "one read buffer"},
     {"match await feed.read(n)\nwhen ok(bytes) then bytes.size\nelse -1\nend", "fresh local"},
@@ -98,8 +98,8 @@ describe "explicit ByteBuffer worker arguments" do
     {"job = consume(bytes.move)\nbytes.size", "moved or released"},
     {"view = bytes.slice\njob = consume(bytes.move)\nview.size", "while a byte slice is borrowed"},
     {"if n > 0\njob = consume(bytes.move)\nend\nbytes.capacity", "may have been moved or released"},
-    {"if n > 0 && await consume(bytes.move) > 0\nreturn 1\nend\n0", "only move or release in its owning block"},
-    {"while await consume(bytes.move) > 0\nbreak\nend\n0", "only move or release in its owning block"},
+    {"if n > 0 && await consume(bytes.move) > 0\nreturn 1\nend\n0", "loop test or short-circuit operand"},
+    {"while await consume(bytes.move) > 0\nbreak\nend\n0", "loop test or short-circuit operand"},
     {"bytes[await consume(bytes.move)]", "moved or released"},
     {"await feed.read_into(bytes, await consume(bytes.move))", "moved or released"},
     {"view = bytes.slice(0, await consume(bytes.move))\nview.size", "while a byte slice is borrowed"},
@@ -168,5 +168,21 @@ describe "explaining allocating reads" do
         site.reason.should contain("allocates")
       end
     end
+  end
+end
+
+describe "G6g buffer destinations after a non-local exit" do
+  it "refuses a refill if cancellation can bypass a move or preserve it" do
+    {"if n > 0\nscope.cancel\nend\nother = bytes.move",
+     "if n > 0\nother = bytes.move\nscope.cancel\nend"}.each do |arm|
+      source = owned_source("scope do\n#{arm}\nend\nawait feed.read_into(bytes)")
+      AdamasV2::SpecSupport::HostedCleanup.refuse_descriptor(source, "may have been moved or released")
+    end
+  end
+
+  it "keeps a transferred allocation inside the invocation-wide no alloc check" do
+    body = "while true\nscope do\nother = bytes.move\nbreak\nend\nend\n0"
+    source = owned_source(body, effect: " no alloc")
+    AdamasV2::SpecSupport::HostedCleanup.refuse_descriptor(source, "allocates a ByteBuffer", "NoAllocUnproven")
   end
 end

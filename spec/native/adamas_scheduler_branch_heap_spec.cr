@@ -128,3 +128,55 @@ describe "G6f conditional-move ByteBuffer heap bounds" do
     consumed.peak_bytes.should eq(13_i64)
   end
 end
+
+describe "G6g heap and slot joins at loop and scope exits" do
+  {
+    "return or cancel"      => {"scope do\nif limit > 0\nbytes.release\nscope.cancel\nend\nreturn 0\nend", 13, 1},
+    "break or zero trips"   => {"while limit > 0\nif limit == 1\nbytes.release\nbreak\nend\nnext\nend", 24, 2},
+    "only break exits"      => {"while true\nx = bytes.move\nbreak\nend", 13, 1},
+    "only cancel exits"     => {"scope do\nuntil false\nx = bytes.move\nscope.cancel\nend\nend", 13, 1},
+    "zero trips"            => {"while limit > 0\nx = bytes.move\nbreak\nend", 24, 2},
+    "cancel before move"    => {"scope do\nif limit > 0\nscope.cancel\nend\nx = bytes.move\nend", 24, 2},
+    "cancel after move"     => {"scope do\nx = bytes.move\nif limit > 0\nscope.cancel\nend\nend", 13, 1},
+    "slot reused locally"   => {"scope do\nbytes.release\nmatch ByteBuffer.new(5)\nwhen ok(tmp) then scope.cancel\nelse scope.cancel\nend\nend", 13, 1},
+    "inner loop exit"       => {"scope do\nwhile limit > 0\nbytes.release\nscope.cancel\nend\nbytes.release\nend", 13, 1},
+    "cancel or fallthrough" => {"scope do\nif limit > 0\nx = bytes.move\nscope.cancel\nend\nbytes.release\nend", 13, 1},
+  }.each do |label, example|
+    it "charges the original slot precisely for #{label}" do
+      body, peak, slots = example
+      report = SchedulerBranchHeapSpec.report <<-ADM
+        match ByteBuffer.new(11)
+        when ok(bytes)
+          #{body}
+          match ByteBuffer.new(13)
+          when ok(fresh) then fresh.capacity
+          else -1
+          end
+        else -1
+        end
+        ADM
+      report.peak_bytes.should eq(peak.to_i64)
+      report.owner_slots.should eq(slots)
+    end
+  end
+
+  it "drains an inner child before reusing a consumed slot on all exits" do
+    report = SchedulerBranchHeapSpec.report <<-ADM
+      match ByteBuffer.new(11)
+      when ok(bytes)
+        scope do
+          job = consume(bytes.move)
+          if limit > 0
+            scope.cancel
+          end
+          await job
+        end
+        await hold(13)
+      else -1
+      end
+      ADM
+    report.transfers.should eq(1)
+    report.peak_bytes.should eq(13_i64)
+    report.owner_slots.should eq(1)
+  end
+end

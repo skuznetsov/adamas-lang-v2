@@ -23,7 +23,7 @@ module AdamasV2
     end
 
     private record AwaitTarget, slot : Int32, exits : Array(Int32)
-    private record TaskScope, base : Int32, tail : Bool, exits : Array(Int32)
+    private record TaskScope, base : Int32, tail : Bool, exits : Array(Int32), owners : OwnerJoin
 
     # A spawn copies the parent's scalar slots. Channels and tasks are
     # scope-bound handles. A captured descriptor moves exactly once.
@@ -527,14 +527,14 @@ module AdamasV2
       reject(block, "scope requires a block without parameters") unless block.kind.block? && block.block_parameters.empty?
       @has_scope = true
       locals = @frame.locals.dup
-      scope = TaskScope.new(@frame.slots, tail, [] of Int32)
+      scope = TaskScope.new(@frame.slots, tail, [] of Int32, OwnerJoin.new(@frame))
       @frame.scopes << scope
       first = @cases.size
       @storage.body.scope(first)
       emit("ad_scope_enter(r, t);")
       edges = @frame.loan_edges
       @frame.loan_edges = edges.copy_with(on_cancel: edges.after)
-      continues = statements(children(block).flat_map { |part| sequence(part) }, tail, block)
+      scope.owners.arm { statements(children(block).flat_map { |part| sequence(part) }, tail, block) }
       @frame.loan_edges = edges
       @frame.heap.try(&.events.push(HeapDrain.new(first)))
       @frame.scopes.pop
@@ -543,10 +543,12 @@ module AdamasV2
       emit("ad_scope_leave(r, t);") unless tail
       scope.exits.each { |pc| @cases[pc] = "t->pc = #{@cases.size}; ad_scope_abort(r, t, 1);" }
       finish("0") if tail && !scope.exits.empty?
-      continues || !scope.exits.empty?
+      scope.owners.merge
     end
 
     private def statements(nodes : Array(SyntaxNode), tail : Bool, owner : SyntaxNode) : Bool
+      previous_depth, reachable = @frame.owner_statement_depth, @frame.owner_reachable?
+      @frame.owner_statement_depth = @frame.depth
       outer_loans, edges = @frame.named_loans, @frame.loan_edges
       @frame.named_loans = outer_loans.dup
       last = nil.as(Hash(String, Int32)?)
@@ -567,6 +569,7 @@ module AdamasV2
         from = heap.try(&.events.size) || 0
         # Still lower and validate unreachable source, but a later
         # statement cannot restore a path that has already exited.
+        @frame.owner_reachable = reachable && continues
         continues = false unless statement(node, tail && i == nodes.size - 1, window)
         window = name ? heap_window(window, node, name, first, from) : nil
         # Nested statements claim their own steps first. A loop owns its
@@ -583,6 +586,7 @@ module AdamasV2
         forget_owners(leaving)
       end
       @frame.named_loans, @frame.loan_edges = outer_loans, edges
+      @frame.owner_statement_depth, @frame.owner_reachable = previous_depth, reachable
       continues
     end
 
@@ -619,7 +623,20 @@ module AdamasV2
 
     # A listener, like a while loop, owns only its innermost break/next
     # targets and unwinds only scopes entered inside that loop.
-    private def local_loop(start : Int32, node : SyntaxNode? = nil, &) : Int32
+    private def local_loop(start : Int32, node : SyntaxNode? = nil, &) : Tuple(Int32, Bool)
+      previous_owners = @frame.loop_owners
+      reachable = @frame.owner_reachable?
+      owners = OwnerJoin.new(@frame)
+      # An unknown test or a drained source can exit before the first
+      # iteration. A literal test either skips the body or never exits.
+      if node && (test = children(node).first).kind.bool_literal?
+        enters = (test.value == "true") == node.kind.while?
+        @frame.owner_reachable = reachable && enters
+        owners.edge(@frame.owners) unless enters
+      else
+        owners.edge(@frame.owners)
+      end
+      @frame.loop_owners = owners
       previous_scopes = @frame.loop_scopes
       @frame.loop_scopes = @frame.scopes.size
       previous_head, previous_breaks = @frame.loop_head, @frame.breaks
@@ -637,7 +654,9 @@ module AdamasV2
       @frame.breaks.each { |pc| jump(pc, done) }
       @frame.loop_head, @frame.breaks = previous_head, previous_breaks
       @frame.loop_scopes = previous_scopes
-      done
+      @frame.loop_owners = previous_owners
+      @frame.owner_reachable = reachable
+      {done, owners.merge}
     end
 
     private def loop_handler(block : SyntaxNode, offset : Int32, fields : Array(Kind), start : Int32, label : String, backing : Int32? = nil) : Nil
@@ -663,7 +682,7 @@ module AdamasV2
       end
       @frame.depth += 1
       @pattern_bindings << names
-      statements(children(block).flat_map { |part| sequence(part) }, false, block)
+      loop_body(block) { statements(children(block).flat_map { |part| sequence(part) }, false, block) }
       @pattern_bindings.pop
       @frame.depth -= 1
       @frame.locals = locals
@@ -719,7 +738,9 @@ module AdamasV2
         # An exit through the containing scope skips the loop's normal
         # epilogue. An inner scope exit keeps the current record live.
         emit("t->read_count = 0;") if @frame.record_loop.try(&.[:scopes]) == @frame.scopes.size
-        emit_drops(@frame.owners.select { |region| region.scopes == @frame.scopes.size })
+        leaving, retained = @frame.owners.partition { |region| region.scopes == @frame.scopes.size }
+        scope.owners.edge(retained) if @frame.owner_reachable?
+        emit_drops(leaving)
         scope.exits << reserve
         return false
       end
@@ -733,10 +754,10 @@ module AdamasV2
         branch = reserve
         yes = @cases.size
         join = OwnerJoin.new(@frame)
-        join.arm(@frame.depth + 1) { branch_scope(parts[0], parts[1], node.kind.if?, tail) }
+        join.arm { branch_scope(parts[0], parts[1], node.kind.if?, tail) }
         skip = reserve
         no = @cases.size
-        join.arm(@frame.depth + 1) { branch_scope(parts[0], parts[2], node.kind.unless?, tail) }
+        join.arm { branch_scope(parts[0], parts[2], node.kind.unless?, tail) }
         jump(skip, @cases.size)
         yes, no = no, yes if node.kind.unless?
         local_branch(branch, test, yes, no)
@@ -750,8 +771,8 @@ module AdamasV2
         @frame.depth -= 1
         @frame.slots = base
         branch = reserve
-        done = local_loop(start, node) do
-          scoped(parts[1])
+        done, continues = local_loop(start, node) do
+          loop_body(node) { scoped(parts[1]) }
           jump(reserve, start)
         end
         yes, no = branch + 1, done
@@ -759,16 +780,19 @@ module AdamasV2
         bound = prefix_bound(parts[0]) if node.kind.while? && start == branch
         local_branch(branch, test, yes, no, bound: bound)
         finish("0") if tail
-        return true
+        return continues
       when .break?, .next?
         head = @frame.loop_head
         reject(node, "loop control requires a local loop without a value") unless head && parts.empty?
-        emit_drops(@frame.owners.select { |region| region.loop_head == head })
+        leaving, retained = @frame.owners.partition { |region| region.loop_head == head }
+        emit_drops(leaving)
         count = @frame.scopes.size - @frame.loop_scopes
         emit("ad_scope_abort(r, t, #{count});") if count > 0
         if node.kind.break?
+          @frame.loop_owners.not_nil!.edge(retained) if @frame.owner_reachable?
           @frame.breaks << reserve
         else
+          check_owner_backedge(node, retained)
           jump(reserve, head)
         end
         return false

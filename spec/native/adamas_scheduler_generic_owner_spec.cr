@@ -73,7 +73,7 @@ describe "G6c ownership and loan boundaries" do
     {"l = p.borrow\nq = p.move\nl.payload.size", "struct loan is live"},
     {"view = p.payload.slice\np.release\nview.size", "while a byte slice is borrowed"},
     {"if n > 0\nq = p.move\nend\np.bias", "may have been moved or released"},
-    {"scope do\np.release\nend\np.bias", "only move or release in its owning block"},
+    {"scope do\np.release\nend\np.bias", "moved or released"},
     {"outer = Packet(Packet(ByteBuffer)).new(p.move, p.bias)\n0", "moved or released"},
     {"outer = Packet(Packet(ByteBuffer)).new(p.move, 2)\nr = outer.payload\nr.bias", "owned field cannot be copied"},
     {"scope do\nchild = spawn do\np.bias\nend\nchild.join\nend", "cannot be captured"},

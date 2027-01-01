@@ -105,7 +105,7 @@ module AdamasV2
         field = allocate(block, Kind::ByteSlice)
         @has_loop = true
         start = reserve
-        done = local_loop(start) do
+        done, _ = local_loop(start) do
           loop_handler(block, field, [Kind::ByteSlice], start, "each", view.backing)
         end
         @cases[start] = "#{select_owner(view.backing)}t->pc = ad_slice_next(r, t, #{cursor}, #{field}, #{separator}) ? #{start + 1} : #{done};"

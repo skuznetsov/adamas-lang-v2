@@ -21,8 +21,10 @@ independent fields, inferred reads and ordered partial cleanup.
 slice or struct loan permits a refill, move or release.
 [G6f](#g6f-conditional-moves-and-drop-at-joins) checks conditional moves
 and releases per leaf across scheduled branches.
+[G6g](#g6g-ownership-across-loops-and-scopes) checks transfers at
+loop exits and scope cancellation.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6f-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6g-verification).
 
 ## Goal and starting point
 
@@ -604,6 +606,8 @@ supersedes its field-count and extraction restrictions.
 [G6e](#g6e-inferred-loan-ends) refines the lifetime of named loans.
 [G6f](#g6f-conditional-moves-and-drop-at-joins) extends the original
 same-block restriction to conditional arms.
+[G6g](#g6g-ownership-across-loops-and-scopes) extends the check to loops
+and nested task scopes.
 
 A specialization can own one built-in `ByteBuffer` in an allocating,
 single-file hosted program. The following fragment runs in the successful
@@ -890,8 +894,74 @@ cleanup changes. Test a second allocation after a one-sided move,
 opposite arm order, nested exits, worker transfers, live loans and
 ordered native frees. A slot reused while a possible owner remains,
 a successful read through a conditional leaf or an extra free refutes
-the implementation. Loop backedges, task-scope boundaries, conditional
-operands and descriptor transfers retain their existing restrictions.
+the implementation. [G6g](#g6g-ownership-across-loops-and-scopes)
+extends this join to loop and task-scope exits.
+
+## G6g. Ownership across loops and scopes
+
+A scheduled task can move a buffer, one field or a complete owning
+structure into a nested loop or `scope`. A local move keeps the slot.
+[Binding the destination](../src/adamas_v2/native/scheduler/owned_buffer.cr)
+assigns cleanup to its block, innermost loop and task scope.
+The source cannot be read again on that path. A worker handoff removes
+the obligation from the parent. Existing last-use and capture checks
+still apply.
+
+```text
+n = 0
+while limit > 0
+  scope do
+    n = await consume(pair.left.move)
+    break
+  end
+end
+right = pair.right.move
+```
+
+Here the loop can skip the transfer. The left field is unavailable for
+further reads but still needs a guarded drop. The right field remains
+usable. Replacing `break` with `next` would repeat a move and is rejected.
+A buffer allocated inside the loop can be moved afresh on each trip.
+
+**Exit rules.** [Lowering](../src/adamas_v2/native/scheduler/program.cr)
+records a jump before restoring the surrounding arm. Each
+[join](../src/adamas_v2/native/scheduler/owner_branches.cr) applies
+the same per-field access and cleanup masks as G6f.
+
+* At a scope exit, join normal fallthrough with every reachable
+  `scope.cancel` targeting that scope. Remove the locals being dropped
+  before recording each edge. A cancellation before a move can preserve
+  the old owner. A cancellation after a move cannot restore it.
+* At a loop exit, join the incoming state (zero trips or exhaustion)
+  with every `break` targeting the loop. Untouched fields stay usable.
+  Reserve possibly live slots and capacity until guarded cleanup.
+  For literal `while true` and `until false`, only breaks reach the
+  successor. Literal `while false` and `until true` preserve the entry
+  state. An unconditional jump excludes subsequent dead exits.
+* Each `next` and implicit backedge must preserve the ordered entry
+  owners after iteration locals drop. A consumed outer field can reach
+  a break, return, failure or cancellation that leaves the loop.
+  A break from an inner loop alone cannot justify an outer backedge.
+  Check every handler independently, including `listen` and byte iteration.
+* Keep loop tests, short-circuit right operands, descriptor transfers,
+  escaping views and reassignment of a moved binding restricted.
+  No general trip-count or predicate correlation is assumed.
+
+Normal exits and jumps drop local owners in reverse registration order.
+A jump through inner task scopes drops the leaving parent bindings before
+aborting their children. A terminal failure or cancellation uses the
+existing task cleanup, including for a move whose next allocation failed.
+The compiler adds no runtime tracking field or extra allocation.
+The allocating hosted profile and invocation-wide `no alloc` gate are
+unchanged. Heap estimates can still include unreachable allocation events
+and overestimate unjoined launches in a loop.
+
+Run the [G6g probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6g-verification).
+Refute this contract with a repeated move, a stale read after cancellation,
+an underestimated heap bound, or a missing, duplicate or late free. Check
+zero trips, nested loops and scopes, interruption before and after a move,
+a worker handoff and a fresh allocation reusing a slot. Recheck on changes
+to jumps, loan liveness, registration order, worker transfer or heap analysis.
 
 ### Decisions for the next gates
 

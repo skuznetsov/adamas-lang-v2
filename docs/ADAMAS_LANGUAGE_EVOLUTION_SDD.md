@@ -35,6 +35,9 @@ struct loan in the scheduled profile.
 [G6f](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6f-conditional-moves-and-drop-at-joins)
 checks ownership per leaf after conditional moves. Only continuing
 paths determine which fields can still be used.
+[G6g](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6g-ownership-across-loops-and-scopes)
+admits transfers inside loops and nested task scopes. Check ownership at
+every repeat, break, normal scope exit and cancellation.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.

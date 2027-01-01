@@ -1212,9 +1212,8 @@ pointer travels in a task word or survives a yield.
   move copies payload bytes. A consumed name cannot be used again.
 - `bytes.release` ends ownership early. Otherwise the defining block,
   task completion, failure, cancellation or run teardown releases it.
-  Acquire the buffer inside the scope that will transfer it. A worker receiving
-  an owned parameter cannot forward it into a nested async scope. The
-  parameter belongs to the worker's outer block. A task may use a
+  A worker can forward an owned parameter to another worker in a
+  nested task scope. A task may use a
   static store or owned storage. Successive `try` bindings can own
   several independent buffers. An allocating `match` binds another
   buffer only in its successful arm. [G6d](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6d-multiple-owners-and-field-moves)
@@ -1226,6 +1225,12 @@ pointer travels in a task word or survives a yield.
   every continuing path is usable afterward. A field retained on some
   paths reserves its slot for guarded cleanup. A move to an arm-local
   name makes the arm responsible for dropping it.
+  [G6g](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6g-ownership-across-loops-and-scopes)
+  admits a move across a scope or loop boundary. Normal and cancelled
+  scope exits join independently. Each loop exit includes the possible
+  zero-trip path and all breaks. A literal unconditional loop exits only
+  by a jump. Each handler and each `next` must leave all outer owners
+  unchanged if execution can return to the loop head.
   Other tasks choose independently. Captures, copies, channel payloads,
   task results and C exports of the owner are outside this profile.
 - [`adamas explain`](FRONTIER_SDD.md#explaining-scheduled-programs)

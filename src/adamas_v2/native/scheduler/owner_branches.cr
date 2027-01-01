@@ -1,14 +1,16 @@
 module AdamasV2
   private class SchedulerProgram
     private class Frame
-      # Only the body of an admitted arm can consume an outer binding.
-      # Short-circuit operands and loop tests introduce their own depth.
-      property owner_arm_depth = -1
+      # Loop tests and short-circuit operands add depth without entering
+      # a statement list. They cannot consume an owner.
+      property owner_statement_depth = -1
+      property? owner_reachable = true
+      property loop_owners : OwnerJoin?
     end
 
-    # Arm locals have dropped by the time we collect the outgoing edge.
-    # Surviving entries therefore have their original slot and relative
-    # order, even if an arm temporarily reused a released slot.
+    # Each outgoing edge excludes the bindings it unwinds. The remaining
+    # owners have their original slots and relative order, even if one of
+    # the locals being dropped reused a released slot.
     private class OwnerJoin
       @entry : Array(OwnedRegion)
       @capacities : Hash(Int32, HeapCapacity)?
@@ -21,23 +23,28 @@ module AdamasV2
         @capacities = @frame.heap.try(&.owners.dup)
       end
 
-      def arm(depth : Int32, &) : Nil
-        previous = @frame.owner_arm_depth
-        @frame.owner_arm_depth = depth
-        continues = yield
-        @frame.owner_arm_depth = previous
-        if continues
-          @continues = true
-          live = 0_u64
-          @frame.owners.each do |region|
-            bit = 1_u64 << region.slot
-            @possible |= bit
-            live |= bit unless region.conditional
-          end
-          @definite &= live
+      def unchanged?(owners : Array(OwnedRegion)) : Bool
+        owners == @entry
+      end
+
+      def edge(owners : Array(OwnedRegion)) : Nil
+        @continues = true
+        live = 0_u64
+        owners.each do |region|
+          bit = 1_u64 << region.slot
+          @possible |= bit
+          live |= bit unless region.conditional
         end
-        # Restore the split, including after the final arm. Heap events
-        # describe emitted code and must survive restoration.
+        @definite &= live
+      end
+
+      def arm(&) : Nil
+        edge(@frame.owners) if yield
+        restore
+      end
+
+      def restore : Nil
+        # Heap events describe emitted code and must survive restoration.
         @frame.owners.replace(@entry)
         if capacities = @capacities
           owners = @frame.heap.not_nil!.owners
@@ -59,6 +66,20 @@ module AdamasV2
         end
         true
       end
+    end
+
+    private def check_owner_backedge(node : SyntaxNode, owners : Array(OwnedRegion)) : Nil
+      return unless @frame.owner_reachable?
+      unless @frame.loop_owners.not_nil!.unchanged?(owners)
+        reject(node, "this loop may repeat after moving or releasing an outer buffer")
+      end
+    end
+
+    # A drained source may skip every handler. Each handler may run
+    # first or follow any other handler that reaches the next wait.
+    private def loop_body(node : SyntaxNode, &) : Nil
+      check_owner_backedge(node, @frame.owners) if yield
+      @frame.loop_owners.not_nil!.restore
     end
   end
 end

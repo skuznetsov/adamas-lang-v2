@@ -2,7 +2,7 @@ require "../support/hosted_cleanup"
 
 private alias LoanHost = AdamasV2::SpecSupport::HostedCleanup
 
-private def loan_owner(body : String)
+private def loan_owner(body : String, relay : String = "")
   <<-ADM
     struct Pair(T)
       getter left : T
@@ -17,7 +17,7 @@ private def loan_owner(body : String)
       yield_now()
       x[1]
     end
-    async def run() : Int32 fails AllocationError
+    #{relay}async def run() : Int32 fails AllocationError
       scope do
         a = try "AB".encode
         b = try "CD".encode
@@ -36,7 +36,7 @@ private def loan_owner(body : String)
     ADM
 end
 
-private def loan_check(body : String, expected : Int32, allocations : Int32 = 2)
+private def loan_check(body : String, expected : Int32, allocations : Int32 = 2, relay : String = "")
   client = <<-C
     #include "scalar_export.h"
     extern uint64_t owned_heap_allocations(void), owned_heap_releases(void);
@@ -47,7 +47,7 @@ private def loan_check(body : String, expected : Int32, allocations : Int32 = 2)
       return owned_heap_allocations() != a + #{allocations} || owned_heap_releases() != f + #{allocations};
     }
     C
-  LoanHost.check("release", "c", loan_owner(body), client, interposer: File.join(__DIR__, "fixtures/hosted_scheduler/owned_heap.c"))
+  LoanHost.check("release", "c", loan_owner(body, relay), client, interposer: File.join(__DIR__, "fixtures/hosted_scheduler/owned_heap.c"))
 end
 
 describe "G6e named owner loans" do
@@ -454,11 +454,193 @@ describe "G6f ownership on continuing paths" do
     LoanHost.refuse_descriptor(loan_owner(body), "a moved or released buffer cannot be used again")
   end
 
-  {"while true\nif true\np.release\nend\nbreak\nend",
-   "if true\nscope do\nif true\np.release\nend\nend\nend",
-   "if true\nif false && await consume(p.left.move) > 0\nreturn 1\nend\nend"}.each do |body|
-    it "keeps non-branch depth barriers inside #{body.lines.first}" do
-      LoanHost.refuse_descriptor(loan_owner("#{body}\n0"), "only move or release in its owning block")
+  it "keeps the short-circuit barrier inside a conditional arm" do
+    body = "if true\nif false && await consume(p.left.move) > 0\nreturn 1\nend\nend"
+    LoanHost.refuse_descriptor(loan_owner("#{body}\n0"), "loop test or short-circuit operand")
+  end
+end
+
+describe "G6g owner transfers through loops and scopes" do
+  it "moves on a breaking edge after earlier next edges and keeps a sibling usable" do
+    loan_check(<<-ADM, 6667)
+      n = 0
+      i = 0
+      while i < 3
+        i += 1
+        if i < 3
+          n = p.left[0]
+          next
+        end
+        scope do
+          n = await consume(p.left.move)
+          break
+        end
+      end
+      right = p.right.move
+      n * 100 + right[0]
+      ADM
+  end
+
+  it "keeps an unchanged outer owner after a consuming return path" do
+    loan_check(<<-ADM, 6567)
+      i = 0
+      until i == 2
+        if i == 3
+          q = p.move
+          return q.left[1]
+        end
+        i += 1
+      end
+      q = p.move
+      q.left[0] * 100 + q.right[0]
+      ADM
+  end
+
+  it "allows a scope cancellation to leave an inner loop and skips its successor" do
+    loan_check(<<-ADM, 6568)
+      n = 0
+      scope do
+        while p.right.size > 0
+          x = p.left.move
+          n = x[0]
+          scope.cancel
+        end
+        n = p.left[1]
+      end
+      n * 100 + p.right[1]
+      ADM
+  end
+
+  it "pins the byte iterator's receiver but admits a sibling transfer on break" do
+    loan_check(<<-ADM, 6567)
+      n = 0
+      p.left.slice.lines.each do |line|
+        x = p.right.move
+        n = line[0] * 100 + x[0]
+        break
+      end
+      n
+      ADM
+  end
+
+  it "starts each listener handler with the incoming owners" do
+    loan_check(<<-ADM, 66)
+      ch = Channel(Int32).new(1)
+      ch.send(1)
+      n = 0
+      listen ch do
+        on idle_ms(1000) do
+          p.left.release
+          break
+        end
+        on message do |value|
+          x = p.left.move
+          n = x[0] + value
+          break
+        end
+      end
+      n
+      ADM
+  end
+
+  {
+    "fallthrough"        => "while true\nx = p.left.move\nend",
+    "conditional"        => "until false\nif true\np.left.release\nend\nend",
+    "explicit next"      => "while true\nif true\nawait consume(p.left.move)\nnext\nend\nbreak\nend",
+    "nested break"       => "while true\nwhile true\np.release\nbreak\nend\nend",
+    "inner cancellation" => "while true\nscope do\nx = p.move\nscope.cancel\nend\nend",
+    "reused slot"        => "while true\np.left.release\nnew_item = try ByteBuffer.new(4)\nnext\nend",
+    "byte iteration"     => "p.left.slice.lines.each do |line|\np.right.release\nend",
+    "listener"           => "ch = Channel(Int32).new(1)\nlisten ch do\non message do |value|\np.release\nend\nend",
+    "multi-source"       => "listen do\non every_ms(1) do\np.release\nnext\nend\nend",
+  }.each do |edge, body|
+    it "rejects a repeated outer move through #{edge}" do
+      LoanHost.refuse_descriptor(loan_owner("#{body}\n0"), "loop may repeat")
     end
+  end
+
+  {
+    "zero trips"   => "while p.left.size > 5\np.left.release\nbreak\nend",
+    "nested break" => "while p.right.size > 0\nscope do\np.left.release\nbreak\nend\nend",
+    "cancel first" => "scope do\nif true\nscope.cancel\nend\nx = p.left.move\nend",
+    "cancel last"  => "scope do\nif true\nx = p.left.move\nscope.cancel\nend\nend",
+    "outer cancel" => "scope do\nwhile p.right.size > 0\np.left.release\nscope.cancel\nend\nend",
+    "inner cancel" => "scope do\nscope do\nif true\np.left.release\nscope.cancel\nend\nend\nend",
+  }.each do |edge, body|
+    it "keeps conditional ownership at #{edge}" do
+      LoanHost.refuse_descriptor(loan_owner("#{body}\np.left.size"), "may have been moved or released")
+    end
+  end
+
+  it "excludes terminal paths even when followed by an unreachable cancel" do
+    loan_check(<<-ADM, 65)
+      scope do
+        if p.left.size == 1
+          p.left.release
+          return 0
+          scope.cancel
+        end
+      end
+      p.left[0]
+      ADM
+  end
+
+  it "checks aliases used after a non-local exit and across the next iteration" do
+    {"scope do\np.left.release\nscope.cancel\nend\nv[0]",
+     "while true\np.left.release\nbreak\nend\nv[0]",
+     "while true\nn = v[0]\np.left.release\nnext\nend\n0"}.each do |body|
+      LoanHost.refuse_descriptor(loan_owner("v = p.left.slice\n#{body}"), "while a byte slice is borrowed")
+    end
+  end
+end
+
+describe "G6g loop exits and nested handoffs" do
+  it "keeps a head loan until its final use on a breaking edge" do
+    loan_check(<<-ADM, 6567)
+      view = p.left.slice
+      n = 0
+      while true
+        if n == 0
+          n = view[0]
+          next
+        end
+        p.left.release
+        break
+      end
+      n * 100 + p.right[0]
+      ADM
+  end
+
+  it "ignores exits inside a skipped literal loop" do
+    loan_check(<<-ADM, 65)
+      scope do
+        while false
+          p.release
+          scope.cancel
+        end
+        until true
+          q = p.move
+          break
+        end
+      end
+      p.left[0]
+      ADM
+  end
+
+  it "forwards an incoming owner through a worker's nested scope" do
+    relay = <<-ADM
+      async def relay(payload : ByteBuffer) : Int32
+        scope do
+          await consume(payload.move)
+        end
+      end
+
+      ADM
+    loan_check("n = await relay(p.left.move)\nn * 100 + p.right[0]", 6667, relay: relay)
+  end
+
+  it "does not carry a released owner through a next that unwinds a scope" do
+    body = "while true\nscope do\nx = p.left.move\nnext\nend\nend\n0"
+    LoanHost.refuse_descriptor(loan_owner(body), "loop may repeat")
   end
 end

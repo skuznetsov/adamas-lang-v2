@@ -29,7 +29,8 @@ module AdamasV2
       kind.owner_offsets.each_with_index do |offset, i|
         index = @frame.owners.index { |r| r.slot == slots[i] }.not_nil!
         region = @frame.owners[index]
-        @frame.owners[index] = region.copy_with(name: name, offset: offset, depth: @frame.depth)
+        @frame.owners[index] = region.copy_with(name: name, offset: offset, depth: @frame.depth,
+          loop_head: @frame.loop_head, scopes: @frame.scopes.size)
       end
     end
 
@@ -65,19 +66,14 @@ module AdamasV2
         !!owner_place(children(node).first).try(&.kind.owns_buffer?)
     end
 
-    private def consumable_here?(region : OwnedRegion) : Bool
-      owning_block?(region) || (@frame.owner_arm_depth == @frame.depth && region.depth < @frame.depth &&
-        region.loop_head == @frame.loop_head && region.scopes == @frame.scopes.size)
-    end
-
     private def consume_owned(node : SyntaxNode, *, release = false) : Array(OwnedRegion)
       place = owner_place(node).not_nil!
       regions = release ? definite_regions(node, place) : require_complete(node, place)
       if regions.any? { |region| @frame.borrowed_slot?(region.slot) }
         reject(node, "cannot move or release a buffer while a byte slice is borrowed or a struct loan is live")
       end
-      unless regions.all? { |region| consumable_here?(region) }
-        reject(node, "a buffer can only move or release in its owning block")
+      unless @frame.depth == @frame.owner_statement_depth
+        reject(node, "a buffer cannot move or release in a loop test or short-circuit operand")
       end
       return regions if release
       # Reorder immediately, before evaluating the next constructor field.

@@ -115,7 +115,7 @@ module AdamasV2
       eof = reserve
       propagate_join(header, frame_value(dst, kind))
       @frame.record_loop = {source: id, scopes: @frame.scopes.size}
-      done = local_loop(start) do
+      done, _ = local_loop(start) do
         borrowing_bytes do
           loop_handler(block, dst + 1, fields, start, fragment ? "fragment" : "each")
         end
@@ -159,7 +159,7 @@ module AdamasV2
       base = @frame.slots
       field = allocate(block, Kind::ByteSlice)
       start = reserve
-      done = local_loop(start) do
+      done, _ = local_loop(start) do
         loop_handler(block, field, [Kind::ByteSlice], start, "each")
       end
       @cases[start] = "t->pc = ad_csv_field(r, t, #{cursor.slot}, #{field}) ? #{start + 1} : #{done};"
