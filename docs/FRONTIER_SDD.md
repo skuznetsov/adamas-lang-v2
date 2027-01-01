@@ -20,6 +20,17 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Restoring a structure after conditional moves
+
+**Step 111 · 2026-12-31.** [G6k](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6k-whole-structure-initialization-after-conditional-moves)
+lets one assignment restore a local after different `if` or `match`
+arms move different fields. An intact alternative still blocks the
+write. A separate refill can remove the last guaranteed vacancy.
+[Probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6k-verification)
+compare the join with concrete paths and check guarded drop order,
+failed staging, cancellation and heap bounds. Recheck on changes to
+join edges, slot reservations, descendant writes or publication.
+
 ## Reinitializing a local owning structure
 
 **Step 110 · 2026-12-31.** [G6j](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6j-reinitializing-a-local-owning-structure)
@@ -9364,9 +9375,10 @@ result annotation guard, G3 invariant HIR matching,
 [G6f conditional moves](#conditional-moves-at-branch-joins),
 [G6g ownership across loops and scopes](#ownership-across-loops-and-scopes),
 [G6h field reinitialization](#reinitializing-a-moved-field),
-[G6i subtree reinitialization](#reinitializing-an-owning-subtree) and
-[G6j local reinitialization](#reinitializing-a-local-owning-structure) are implemented
-within their stated profiles.
+[G6i subtree reinitialization](#reinitializing-an-owning-subtree),
+[G6j local reinitialization](#reinitializing-a-local-owning-structure) and
+[G6k restoration after conditional moves](#restoring-a-structure-after-conditional-moves)
+are implemented within their stated profiles.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).
 

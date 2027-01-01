@@ -1248,6 +1248,12 @@ pointer travels in a task word or survives a yield.
   can transfer an owner to a worker, then restore its own local while
   the worker still holds the old payloads. The original binding keeps
   its frame words and lexical scope. The worker has separate storage.
+  [G6k](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6k-whole-structure-initialization-after-conditional-moves)
+  permits one complete assignment after different branches transfer
+  different fields. Every continuing path must leave a vacancy. The
+  compiler keeps conditional slots for cleanup and charges their
+  possible capacities. The existing drop mask visits only registered
+  survivors, in reverse registration order, before publication.
   Other tasks choose independently. Captures, copies, channel payloads,
   task results and C exports of the owner are outside this profile.
 - [`adamas explain`](FRONTIER_SDD.md#explaining-scheduled-programs)

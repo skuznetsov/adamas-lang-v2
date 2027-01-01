@@ -176,7 +176,7 @@ module AdamasV2
         heap.owners[hole.slot] = HeapCapacity.new(home: home)
       end
       index = @frame.owners.index(hole).not_nil!
-      @frame.owners[index] = hole.copy_with(vacant_at: nil)
+      @frame.owners[index] = hole.copy_with(vacant_at: nil, conditional: false, conditional_gap: false)
     end
   end
 end

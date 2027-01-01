@@ -256,3 +256,32 @@ describe "G6j interrupted local initialization" do
     end
   end
 end
+
+describe "G6k interrupted conditional initialization" do
+  {"debug", "release"}.each do |mode|
+    it "cleans up the survivor and staged buffers on parked cancellation or typed failure (#{mode})" do
+      types = <<-ADM
+        struct Frame(T)
+          getter extra : T
+          getter payload : T
+          getter bias : Int32
+          def initialize(@extra : T, @payload : T, @bias : Int32)
+          end
+        end
+
+        ADM
+      interrupted_refill(mode, <<-ADM, 0xfea4, 4, types)
+        packet = Frame(ByteBuffer).new((try ByteBuffer.new(11)), (try ByteBuffer.new(17)), 5)
+        if mode == 1
+          previous = packet.extra.move
+        else
+          previous = packet.payload.move
+        end
+        packet = Frame(ByteBuffer).new((try ByteBuffer.new(23)), (try await feed.read_exactly(3)), 7)
+        if packet.extra.capacity != 23
+          return -13
+        end
+        ADM
+    end
+  end
+end

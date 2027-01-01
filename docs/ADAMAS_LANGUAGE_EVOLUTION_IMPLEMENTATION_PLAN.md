@@ -25,7 +25,7 @@ The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md) separates the target langua
 
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
-| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. G6a checks static array keys and scheduled value layouts. G6b exports generic value structs across Adamas modules. G6c checks move-only wrappers. G6d adds individual field moves, inferred reads and reverse partial cleanup. G6e ends named loans after their last use. G6f joins conditional moves and cleanup obligations per field. G6g checks loop repeats and scope exits. G6h restores vacant fields before a repeat. G6i restores a nested owning structure while preserving drop order. G6j restores owning locals and worker parameters. | Check aliasing and partial cleanup before widening the set of replaceable types. |
+| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. G6a checks static array keys and scheduled value layouts. G6b exports generic value structs across Adamas modules. G6c checks move-only wrappers. G6d adds individual field moves, inferred reads and reverse partial cleanup. G6e ends named loans after their last use. G6f joins conditional moves and cleanup obligations per field. G6g checks loop repeats and scope exits. G6h restores vacant fields before a repeat. G6i restores a nested owning structure while preserving drop order. G6j restores owning locals and worker parameters. G6k accepts different missing fields at the same whole assignment. | Check aliasing and partial cleanup before widening the set of replaceable types. |
 | English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in` and `not in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
@@ -1440,8 +1440,8 @@ crystal spec spec/native/adamas_scheduler_{subtree_drop,refill_drop,edge_drop,br
 * The [source cases](../spec/native/adamas_scheduler_loan_ends_spec.cr)
   exchange whole locals, retain an extracted tag and slice, restore
   a worker parameter on its first assignment and replace an owner
-  while the previous generation is in another task. Reject live and
-  uncertain targets, stale reads, deeper writes after whole release,
+  while the previous generation is in another task. Reject potentially
+  intact targets, stale reads, deeper writes after whole release,
   outstanding loans, captures, incomplete values, skipped refills and
   an allocating worker under `no alloc`.
 * The [native traces](../spec/native/adamas_scheduler_subtree_drop_spec.cr)
@@ -1463,6 +1463,47 @@ crystal spec spec/native/adamas_scheduler_{subtree_drop,refill_drop,edge_drop,br
 
 Rollback removes whole-local write indexing and assignment admission
 together. Retain the G6i subtree checks and installation semantics.
+
+### G6k. Whole structure initialization after conditional moves
+
+For [G6k](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6k-whole-structure-initialization-after-conditional-moves),
+carry a vacancy proof per reserved root through ownership joins. Check
+for an intact path before staging a replacement. Clear the proof on
+publication and preserve the field and subtree access rules.
+
+#### G6k verification
+
+Use the pinned compiler and native manifest. Repeat the [G6h regression
+commands](#g6h-verification) and run the following checks.
+
+```sh
+crystal spec spec/native/adamas_scheduler_{subtree_drop,refill_drop,loan_ends,branch_heap}_spec.cr -e G6k
+crystal spec spec/native/adamas_scheduler_{subtree_drop,refill_drop,edge_drop,branch_drop,multi_owner_lifetime}_spec.cr
+```
+
+* The [join test](../spec/native/adamas_scheduler_subtree_drop_spec.cr)
+  lowers 729 programs. Each of three leaves has eight possible absence
+  patterns over three exits, plus the case where all three release it
+  and a later assignment fills it. Compare acceptance against the
+  remaining vacancies on each concrete path.
+* In the same suite, check pointer identities and reverse registration
+  order for both sides of `if`, three `match` arms, a prior field refill
+  and failures at each constructor allocation. In debug and release
+  [interrupt an exact read](../spec/native/adamas_scheduler_refill_drop_spec.cr)
+  with old and staged buffers present.
+* The [source probes](../spec/native/adamas_scheduler_loan_ends_spec.cr)
+  cover worker arguments, repeated transfers, cancellation, loop exits,
+  common repairs and independent roots. Reject an intact alternative,
+  a conditional source or nested target, a live view, a stale proof,
+  a 65th descriptor and transitive allocation under `no alloc`.
+* The [heap probe](../spec/native/adamas_scheduler_branch_heap_spec.cr)
+  charges both possible survivors and both staged buffers. With field
+  bounds of 23 and 29 bytes, require four slots, four allocation sites
+  and a conservative peak of 104 bytes. An unknown size must remove
+  the finite bound. After release a 131-byte request stands alone.
+
+Rollback restores the G6j refusal of conditional destinations and
+removes the extra join fact. Retain the guarded runtime cleanup.
 
 ## Iteration and additional language candidates
 

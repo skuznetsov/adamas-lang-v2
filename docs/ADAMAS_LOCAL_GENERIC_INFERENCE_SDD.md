@@ -29,8 +29,10 @@ a loop repeats and accounts for each generation in cleanup and heap bounds.
 field after a partial move and preserves runtime drop order.
 [G6j](#g6j-reinitializing-a-local-owning-structure) restores the original
 local or worker parameter after a whole or partial transfer.
+[G6k](#g6k-whole-structure-initialization-after-conditional-moves)
+allows the moved fields to differ across continuing branches.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6j-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6k-verification).
 
 ## Goal and starting point
 
@@ -889,6 +891,9 @@ or borrow also requires every leaf. An untouched sibling can still be
 read, borrowed or moved independently. An explicit aggregate release
 can discard remaining definite fields after an unconditional move,
 but cannot consume a conditional field.
+[G6k](#g6k-whole-structure-initialization-after-conditional-moves)
+allows a complete replacement to clean up conditional fields when every
+continuing path has already given up at least one field.
 
 `adamas explain` keeps a possible owner's capacity and slot at the join.
 It retains allocation and launch events from every arm, so the bound
@@ -1090,6 +1095,7 @@ outstanding loan of any survivor, a write through a loan, an incomplete
 source or a different nominal specialization with the same layout.
 A disjoint sibling can stay borrowed. The check precedes evaluation
 of the replacement. G6j applies these checks to a local at depth zero.
+G6k relaxes the definite-state requirement only at that depth.
 
 The [field index](../src/adamas_v2/native/scheduler/owner_refill.cr)
 reserves all buffer slots below each written field. Each vacancy
@@ -1166,11 +1172,10 @@ local preserves its scalar words independently of later assignments.
 
 The [assignment](../src/adamas_v2/native/scheduler/program.cr) keeps
 the original frame location, block, loop and task scope, including
-when the replacement runs inside a nested scope. Require at least one
-vacancy and a definite state for every leaf on every continuing path.
-If one arm moves only `left` and the other moves only `right`, both
-fields are conditional at the join. Restore the whole value inside
-each arm instead. Reject live overwrites (including `p = p.move`), incomplete sources,
+when the replacement runs inside a nested scope. Require a vacancy on
+every continuing path. G6j handles definite field states. [G6k](#g6k-whole-structure-initialization-after-conditional-moves)
+also handles different vacancies across paths.
+Reject live overwrites (including `p = p.move`), incomplete sources,
 captured destinations, writes through a loan and outstanding views of
 surviving storage. An extracted value has its own lifetime. Its views
 can remain live during replacement. Check the original outer ownership
@@ -1192,6 +1197,81 @@ when changing local lookup, frame reuse, loan ends, control flow,
 worker transfers, cleanup or heap accounting. A stale scalar, shared
 payload, lost registration, premature drop at an inner scope exit or
 underestimated peak invalidates the result.
+
+## G6k. Whole structure initialization after conditional moves
+
+In the hosted single-file profile, an `if` or `match` can extract
+different buffers from an owning local or worker parameter. A single
+assignment after the join can restore the complete structure.
+
+```crystal
+if take_left
+  prior = p.left.move
+else
+  prior = p.right.move
+end
+p = Pair(ByteBuffer).new((try "XY".encode), (try "ST".encode))
+p.left[0] * 100 + p.right[0]
+```
+
+Each arm drops its own `prior` on exit. The assignment drops the old
+right buffer on the first path and the old left buffer on the second.
+Both new fields are available immediately after publication. An exact
+`fresh.move` can also supply the new value.
+
+**Why a per-field check fails.** Contrast this with moving both fields
+in one arm and neither in the other. Both examples leave two conditional
+fields. The second has a path on which the old structure is intact.
+Reject that assignment before evaluating any argument. Include the
+implicit `else` and any zero-trip loop edge. A return or typed failure
+does not reach the assignment. Use the existing exit targets for
+`break` and `scope.cancel`.
+
+**Join proof.** The [compiler](../src/adamas_v2/native/scheduler/owner_branches.cr)
+groups reserved depth-zero slots by binding at entry. Their identity
+survives a move. A consumed binding without those reservations cannot
+supply a vacancy. For each root, record the following facts.
+
+1. On a continuing edge, count the definitely vacant slots and add one
+   if an earlier join proves a vacancy among its conditional slots.
+   Count this inherited fact once, regardless of how many slots carry it.
+2. Intersect the definitely vacant sets to obtain the common holes.
+   If the smallest edge count exceeds the number of common holes,
+   every path has a vacancy among the merged conditional slots. Store
+   that fact on the conditional leaves in the ordinary ownership
+   snapshot. A particular conditional leaf may still be live.
+3. A definite leaf or subtree can be filled separately. Filling the
+   last common hole removes the justification it supplied. A vacancy
+   proved among the conditional leaves survives, since no separate
+   write can touch those leaves. Whole publication clears both facts.
+   A repeat must reproduce the entry snapshot, including this proof.
+
+For example, if both arms release `left` and only one releases `right`,
+filling `left` leaves one intact path. Another whole write is invalid.
+If both arms release `spare` and each gives up a different nested leaf,
+filling `spare` still leaves a vacancy on every path.
+
+**Commit and limits.** [Stage the replacement](../src/adamas_v2/native/scheduler/owner_subtree.cr)
+under the existing loan, specialization and 64-slot checks. A definitely
+live sibling may move into the constructor. Recompute the targets after
+staging. [Guarded cleanup](../src/adamas_v2/native/scheduler/runtime.c)
+walks the actual registrations in reverse order and skips empty slots.
+Drop survivors and publish all new descriptors and scalar words in one
+dispatch. A failed allocation or cancelled read before that step leaves
+cleanup responsible for the registered old and staged values.
+
+A conditional field remains unavailable for reads, borrows, moves,
+explicit release and individual initialization. Conditional nested
+destinations still require repair inside each arm. No predicate
+correlation, new task state or runtime allocation is needed for the
+proof. `adamas explain` charges possible survivors during staging,
+even when mutually exclusive. Allocating calls still fail transitive
+`no alloc` checking.
+
+Run the [G6k probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6k-verification)
+after changes to binding identity, ownership joins, descendant writes,
+loan ends, repeat checks, cleanup or heap accounting. Revisit the proof
+before permitting any separate write to a conditional field.
 
 ### Decisions for the next gates
 

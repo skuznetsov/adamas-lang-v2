@@ -448,3 +448,23 @@ describe "G6j release and move budgets" do
     refill_report(body + "\ntail = try ByteBuffer.new(31)").peak_bytes.should eq(65_i64)
   end
 end
+
+describe "G6k conditional root heap accounting" do
+  it "charges possible survivors during staging and forgets them at commit" do
+    body = <<-ADM
+      if limit > 0
+        old = p.left.move
+      else
+        old = p.right.move
+      end
+      p = Pair(ByteBuffer).new((try ByteBuffer.new(23)), (try ByteBuffer.new(29)))
+      ADM
+    report = refill_report(body)
+    report.peak_bytes.should eq(104_i64)
+    report.sites.size.should eq(4)
+    report.owner_slots.should eq(4)
+    refill_report(body.sub("new(29)", "new(limit)")).peak_bytes.should be_nil
+    tail = body + "\np.release\ntail = try ByteBuffer.new(131)"
+    refill_report(tail, "tail.capacity").peak_bytes.should eq(131_i64)
+  end
+end

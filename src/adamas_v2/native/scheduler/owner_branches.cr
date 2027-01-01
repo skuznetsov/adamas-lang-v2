@@ -20,9 +20,20 @@ module AdamasV2
       @vacant_at = {} of Int32 => Int32
       @continues = false
 
+      # Only whole-local writes reserve every slot across all branches.
+      # Group by the enclosing binding, never by the type of its fields.
+      private record Root, slots : UInt64 = 0_u64, minimum : Int32 = Int32::MAX
+      @roots = {} of String => Root
+
       def initialize(@frame : Frame)
         @entry = @frame.owners.dup
         @capacities = @frame.heap.try(&.owners.dup)
+        @entry.each do |region|
+          next unless region.home.try(&.depth) == 0
+          name = region.name.not_nil!
+          root = @roots[name]? || Root.new
+          @roots[name] = Root.new(root.slots | (1_u64 << region.slot))
+        end
       end
 
       def unchanged?(owners : Array(OwnedRegion)) : Bool
@@ -31,7 +42,7 @@ module AdamasV2
 
       def edge(owners : Array(OwnedRegion)) : Nil
         @continues = true
-        live = empty = 0_u64
+        live = empty = gaps = 0_u64
         owners.each do |region|
           bit = 1_u64 << region.slot
           if depth = region.vacant_at
@@ -40,11 +51,19 @@ module AdamasV2
             empty |= bit
             next
           end
+          gaps |= bit if region.conditional_gap
           @possible |= bit
           live |= bit unless region.conditional
         end
         @definite &= live
         @vacant &= empty
+        @roots.each do |name, root|
+          # An inner join can guarantee one more vacancy among the
+          # conditional leaves. Count that fact only once per root.
+          missing = (empty & root.slots).popcount.to_i
+          missing += 1 unless (gaps & root.slots).zero?
+          @roots[name] = root.copy_with(minimum: missing) if missing < root.minimum
+        end
       end
 
       def arm(&) : Nil
@@ -69,14 +88,21 @@ module AdamasV2
           @frame.heap.try(&.owners.delete(region.slot)) if empty
           empty && (@vacant & (1_u64 << region.slot)) == 0
         end
-        # A conditional slot is reserved for guarded cleanup only.
+        # A common hole may be refilled separately. Only a vacancy
+        # beyond all common holes survives such a write as a root fact.
+        gaps = 0_u64
+        @roots.each_value do |root|
+          gaps |= root.slots if root.minimum > (@vacant & root.slots).popcount
+        end
         @frame.owners.map! do |region|
           bit = 1_u64 << region.slot
           vacant = (@vacant & bit) != 0
           if !vacant && (home = region.home)
             @frame.heap.try { |heap| heap.owners[region.slot] = HeapCapacity.new(home: home) }
           end
-          region.copy_with(conditional: !vacant && (@definite & bit) == 0, vacant_at: vacant ? @vacant_at[region.slot] : nil)
+          conditional = !vacant && (@definite & bit) == 0
+          region.copy_with(conditional: conditional, vacant_at: vacant ? @vacant_at[region.slot] : nil,
+            conditional_gap: conditional && (gaps & bit) != 0)
         end
         true
       end

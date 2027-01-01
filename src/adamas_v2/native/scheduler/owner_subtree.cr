@@ -4,8 +4,15 @@ module AdamasV2
     # A missing entry denotes a consumed binding, never an empty field.
     private def refill_subtree(node : SyntaxNode, place : OwnerPlace, rhs : SyntaxNode) : Nil
       fields = @frame.owners.select { |r| place.covers?(r) }
-      reject_conditional_owner(node) if fields.any?(&.conditional)
-      unless fields.size == place.kind.owner_offsets.size && fields.all?(&.home) && fields.any?(&.vacant)
+      vacancy = fields.any?(&.vacant)
+      if fields.any?(&.conditional)
+        reject_conditional_owner(node) unless place.depth == 0
+        vacancy ||= fields.any?(&.conditional_gap)
+        unless vacancy
+          reject(node, "root initialization requires a moved or released field on every continuing path")
+        end
+      end
+      unless fields.size == place.kind.owner_offsets.size && fields.all?(&.home) && vacancy
         subject = place.depth == 0 ? "root" : "subtree"
         reject(node, "#{subject} initialization requires a definitely moved or released field")
       end

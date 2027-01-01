@@ -48,6 +48,10 @@ registration order.
 [G6j](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6j-reinitializing-a-local-owning-structure)
 applies the same rule to a local or worker parameter after a whole
 or partial move or release. The binding keeps its original scope.
+[G6k](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6k-whole-structure-initialization-after-conditional-moves)
+admits a single whole replacement after an `if` or `match` when each
+continuing path has surrendered at least one field. Conditional fields
+remain unavailable for direct access.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.

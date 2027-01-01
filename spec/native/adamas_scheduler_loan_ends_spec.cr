@@ -1203,9 +1203,7 @@ end
 describe "G6j local initialization guards" do
   {
     {"p = #{ROOT_PAIR}", "root initialization requires a definitely moved"},
-    {"if true\np.release\nend\np = #{ROOT_PAIR}", "may have been moved or released"},
-    {"if true\nold = p.left.move\nelse\nold = p.right.move\nend\np = #{ROOT_PAIR}", "may have been moved or released"},
-    {"p.left.release\nif true\np.right.release\nend\np = #{ROOT_PAIR}", "may have been moved or released"},
+    {"if true\np.release\nend\np = #{ROOT_PAIR}", "on every continuing path"},
     {"old = p.move\nn = p.left[0]\np = old.move", "moved or released"},
     {"p.release\np.left = try \"XY\".encode\np = #{ROOT_PAIR}", "whole moved subtree"},
     {"if true\nold = p.move\nelse\np.left.release\np.right.release\nend\np.left = try \"XY\".encode\np = #{ROOT_PAIR}", "whole moved subtree"},
@@ -1240,5 +1238,182 @@ describe "G6j local initialization guards" do
     source = loan_owner("p.release\np = #{ROOT_PAIR}\np.left[0]")
     source = source.sub(/async def consume.*?\nend\n/m, "").sub("fun exercise() : Int32", "fun exercise() : Int32 no alloc")
     LoanHost.refuse_descriptor(source, "allocates a ByteBuffer", "NoAllocUnproven")
+  end
+end
+
+private SPLIT_PAIR   = "if p.left[0] == 65\nold = p.left.move\nelse\nold = p.right.move\nend"
+private SPLIT_ITEM   = "if true\nwrap.item.left.release\nelse\nwrap.item.right.release\nend"
+private REBUILD_WRAP = "fresh = #{SUBTREE_FRESH}\nwrap = Wrapper(Inner(ByteBuffer), ByteBuffer).new(fresh.move, wrap.spare.move)"
+
+describe "G6k whole initialization after conditional moves" do
+  it "replaces a different survivor on each if edge" do
+    loan_check("#{SPLIT_PAIR}\np = #{ROOT_PAIR}\np.left[0] * 100 + p.right[0]", 8883, 4)
+  end
+
+  it "joins only continuing match arms and moves both generations" do
+    loan_check(<<-ADM, 8883, 4)
+      match p.left.size
+      when 1
+        old = p.left.move
+      when 2
+        old = p.right.move
+      else
+        return -2
+      end
+      fresh = #{ROOT_PAIR}
+      p = fresh.move
+      q = p.move
+      q.left[0] * 100 + q.right[0]
+      ADM
+  end
+
+  it "accepts a shared vacancy with a conditional survivor" do
+    loan_check("p.left.release\nif true\np.right.release\nend\np = #{ROOT_PAIR}\np.right[0]", 83, 4)
+  end
+
+  it "preserves the inner proof across an outer join and clears it before next" do
+    loan_check(<<-ADM, 15088, 6)
+      i = 0
+      n = 0
+      while i < 2
+        if i < 2
+          if i == 0
+            n = await consume(p.left.move)
+          else
+            n += await consume(p.right.move)
+          end
+        else
+          p.release
+        end
+        p = #{ROOT_PAIR}
+        i += 1
+        next
+      end
+      n * 100 + p.left[0]
+      ADM
+  end
+
+  {
+    "scope cancellation" => "scope do\nif true\np.left.release\nscope.cancel\nend\np.right.release\nend",
+    "break"              => "while true\nif false\np.left.release\nbreak\nend\np.right.release\nbreak\nend",
+  }.each do |edge, body|
+    it "includes both #{edge} exits" do
+      loan_check("#{body}\np = #{ROOT_PAIR}\np.left[0]", 88, 4)
+    end
+  end
+
+  it "keeps disjoint vacancies after filling a separate common hole" do
+    loan_check(SUBTREE_INIT + <<-ADM, 779, 6, SUBTREE_TYPES)
+      wrap.spare.release
+      #{SPLIT_ITEM}
+      wrap.spare = try "OP".encode
+      #{REBUILD_WRAP}
+      wrap.item.tag * 100 + wrap.spare[0]
+      ADM
+  end
+end
+
+describe "G6k guards on conditional initialization" do
+  {
+    "an intact implicit else" => "if true\np.left.release\np.right.release\nend",
+    "an intact outer arm"     => "if true\n#{SPLIT_PAIR}\nelse\nyield_now()\nend",
+    "a restored inner arm"    => "if true\n#{SPLIT_PAIR}\np = #{ROOT_PAIR}\nelse\np.left.release\nend",
+    "an intact match arm"     => "match p.left.size\nwhen 1\np.left.release\nwhen 2\np.right.release\nelse\nyield_now()\nend",
+    "two independent skips"   => "if true\np.left.release\nend\nif false\np.right.release\nend",
+    "a zero-trip loop"        => "while p.left.size > 0\n#{SPLIT_PAIR}\nbreak\nend",
+    "a different root"        => "q = #{ROOT_PAIR}\nif true\np.left.release\nelse\nq.right.release\nend",
+    "a repaired common hole"  => "p.left.release\nif true\np.right.release\nend\np.left = try \"XY\".encode",
+  }.each do |label, body|
+    it "rejects #{label}" do
+      LoanHost.refuse_descriptor(loan_owner("#{body}\np = #{ROOT_PAIR}\n0"), "on every continuing path")
+    end
+  end
+
+  {"n = p.left.size", "v = p.right.slice", "old = p.left.move", "p.right.release", "q = p.move",
+   "p = Pair(ByteBuffer).new(p.left.move, (try \"ST\".encode))"}.each do |op|
+    it "still rejects #{op} before replacement" do
+      LoanHost.refuse_descriptor(loan_owner("#{SPLIT_PAIR}\n#{op}\np = #{ROOT_PAIR}\n0"), "may have been moved or released")
+    end
+  end
+
+  it "cannot spend the same proof twice" do
+    LoanHost.refuse_descriptor(loan_owner("#{SPLIT_PAIR}\np = #{ROOT_PAIR}\np = #{ROOT_PAIR}\n0"), "root initialization requires a definitely moved")
+  end
+
+  it "rejects a backedge before replacement" do
+    LoanHost.refuse_descriptor(loan_owner("while true\n#{SPLIT_PAIR}\nif true\nnext\nend\np = #{ROOT_PAIR}\nend\n0"), "loop may repeat")
+  end
+
+  it "does not authorize a conditional subtree write" do
+    body = SUBTREE_INIT + "#{SPLIT_ITEM}\nwrap.item = #{SUBTREE_FRESH}\n#{REBUILD_WRAP}\n0"
+    LoanHost.refuse_descriptor(loan_owner(body, SUBTREE_TYPES), "may have been moved or released")
+  end
+
+  it "rejects a loan crossing restoration even on a definite sibling" do
+    body = SUBTREE_INIT + "v = wrap.spare.slice\n#{SPLIT_ITEM}\n#{REBUILD_WRAP}\nv[0]"
+    LoanHost.refuse_descriptor(loan_owner(body, SUBTREE_TYPES), "while a byte slice is borrowed")
+  end
+
+  it "retains the transitive allocation effect" do
+    source = loan_owner("#{SPLIT_PAIR}\np = #{ROOT_PAIR}\np.left[0]").sub(/async def consume.*?\nend\n/m, "")
+    source = source.sub("fun exercise() : Int32", "fun exercise() : Int32 no alloc")
+    LoanHost.refuse_descriptor(source, "allocates a ByteBuffer", "NoAllocUnproven")
+  end
+end
+
+describe "G6k boundary cases for root vacancies" do
+  it "restores a worker parameter after a whole move or a field move" do
+    relay = <<-ADM
+      async def rebuild(pair : Pair(ByteBuffer)) : Int32 fails AllocationError
+        if pair.left.size == 2
+          old = pair.move
+        else
+          old = pair.left.move
+        end
+        pair = #{ROOT_PAIR}
+        pair.left[0] * 100 + pair.right[0]
+      end
+
+      ADM
+    loan_check("try await rebuild(p.move)", 8883, 4, relay)
+  end
+
+  it "keeps a definite sibling movable after joining nested leaves" do
+    loan_check(SUBTREE_INIT + "#{SPLIT_ITEM}\n#{REBUILD_WRAP}\nwrap.item.tag * 100 + wrap.spare[0]", 769, 5, SUBTREE_TYPES)
+  end
+
+  it "cannot authorize a descendant after moving its parent on one match arm" do
+    body = SUBTREE_INIT + <<-ADM
+      match wrap.spare.size
+      when 1
+        wrap.release
+      when 2
+        wrap.item.left.release
+      else
+        wrap.item.right.release
+      end
+      wrap.item = #{SUBTREE_FRESH}
+      ADM
+    {"", "\n#{REBUILD_WRAP}"}.each do |suffix|
+      LoanHost.refuse_descriptor(loan_owner(body + suffix + "\n0", SUBTREE_TYPES), "may have been moved or released")
+    end
+  end
+
+  it "cannot count a repaired subtree as an additional vacancy" do
+    body = SUBTREE_INIT + <<-ADM
+      wrap.item.release
+      if true
+        wrap.spare.release
+      end
+      wrap.item = #{SUBTREE_FRESH}
+      wrap = Wrapper(Inner(ByteBuffer), ByteBuffer).new((#{SUBTREE_FRESH}), (try "OP".encode))
+      0
+      ADM
+    LoanHost.refuse_descriptor(loan_owner(body, SUBTREE_TYPES), "on every continuing path")
+  end
+
+  it "counts both conditional slots while staging the last operand" do
+    other = Array.new(61) { |i| "buf#{i} = try ByteBuffer.new(1)" }.join("\n")
+    LoanHost.refuse_descriptor(loan_owner("#{SPLIT_PAIR}\n#{other}\np = #{ROOT_PAIR}\n0"), "at most 64 buffers")
   end
 end

@@ -228,3 +228,159 @@ describe "G6i cancellation at a whole subtree move" do
       interposer: File.join(__DIR__, "fixtures/hosted_scheduler/multi_owner_heap.c"))
   end
 end
+
+private CONDITIONAL_RESTORE_SOURCE = TRIO_TYPE + <<-ADM
+  async def replace(kind : Int32) : Int32 fails AllocationError
+    root = Trio(ByteBuffer).new((try ByteBuffer.new(11)), (try ByteBuffer.new(17)), (try ByteBuffer.new(23)))
+    old = root.left.move
+    root.left = try ByteBuffer.new(29)
+
+    selected = 0
+    if kind < 2
+      if kind == 0
+        moved = root.left.move
+        selected = moved.capacity
+      else
+        moved = root.right.move
+        selected = moved.capacity
+      end
+    else
+      match kind
+      when 2
+        moved = root.left.move
+        selected = moved.capacity
+      when 3
+        moved = root.right.move
+        selected = moved.capacity
+      else
+        root.release
+      end
+    end
+
+    root = Trio(ByteBuffer).new((try ByteBuffer.new(31)), (try ByteBuffer.new(37)), (try ByteBuffer.new(41)))
+    old.capacity * 10000000 + selected * 1000000 + root.left.capacity * 10000 + root.middle.capacity * 100 + root.right.capacity
+  end
+
+  fun exercise(kind : Int32) : Int32
+    scope do
+      match await replace(kind)
+      when ok(n) then n
+      when AllocationError::OutOfMemory(size) then 0 - size
+      else -1
+      end
+    end
+  end
+  ADM
+
+private CONDITIONAL_RESTORE_CLIENT = TRIO_CHECK + <<-C
+  int main(void) {
+    alarm(10);
+    /* The arm-local move drops before staging. Refilled left (4)
+       was registered later than middle (2), despite its lower offset. */
+    static const int left[] = {1, 2, 3, 4, -4, 5, 6, 7, -3, -2, -7, -6, -5, -1, 0};
+    static const int right[] = {1, 2, 3, 4, -3, 5, 6, 7, -4, -2, -7, -6, -5, -1, 0};
+    static const int left_first[] = {1, 2, 3, 4, -4, 5, -1, -3, -2, 0};
+    static const int right_first[] = {1, 2, 3, 4, -3, 5, -4, -1, -2, 0};
+    static const int left_second[] = {1, 2, 3, 4, -4, 5, 6, -5, -1, -3, -2, 0};
+    static const int right_second[] = {1, 2, 3, 4, -3, 5, 6, -5, -4, -1, -2, 0};
+    static const int left_last[] = {1, 2, 3, 4, -4, 5, 6, 7, -6, -5, -1, -3, -2, 0};
+    static const int right_last[] = {1, 2, 3, 4, -3, 5, 6, 7, -6, -5, -4, -1, -2, 0};
+    static const int empty[] = {1, 2, 3, 4, -4, -3, -2, 5, 6, 7, -7, -6, -5, -1, 0};
+    static const int empty_last[] = {1, 2, 3, 4, -4, -3, -2, 5, 6, 7, -6, -5, -1, 0};
+    for (int kind = 0; kind < 4; ++kind) {
+      int status, base = 40 * kind;
+      if ((status = check(kind, kind % 2 ? 133313741 : 139313741, kind % 2 ? right : left))) return base + status;
+      if ((status = check(kind, -31, kind % 2 ? right_first : left_first))) return base + 10 + status;
+      if ((status = check(kind, -37, kind % 2 ? right_second : left_second))) return base + 20 + status;
+      if ((status = check(kind, -41, kind % 2 ? right_last : left_last))) return base + 30 + status;
+    }
+    int status;
+    if ((status = check(4, 110313741, empty))) return 160 + status;
+    if ((status = check(4, -41, empty_last))) return 170 + status;
+    return 0;
+  }
+  C
+
+describe "G6k whole local restoration after conditional field moves" do
+  {"debug", "release"}.each do |mode|
+    it "restores distinct survivor sets with exact pointer traces across if and match (#{mode})" do
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", CONDITIONAL_RESTORE_SOURCE, CONDITIONAL_RESTORE_CLIENT,
+        interposer: File.join(__DIR__, "fixtures/hosted_scheduler/multi_owner_heap.c"))
+    end
+  end
+end
+
+module AdamasV2
+  # Exercise actual ownership lowering for every case without running
+  # the native linker hundreds of times. Native traces above check drop.
+  def self.root_join_error(snapshot : ParsedSourceSnapshot) : String?
+    budget = ProjectNominalIndexBudget.new(
+      max_units: 1, max_nodes: 1024_i64, max_require_edges: 1_i64, max_events: 128_i64,
+      max_unit_depth: 1, max_ast_depth: 64, max_total_source_bytes: 8192_i64,
+    )
+    origins = ProjectSourceOrigins.seal(snapshot, budget).as(ProjectSourceOriginsSealed).origins
+    SchedulerProgram.lower?(origins).not_nil!
+    nil
+  rescue ex : NativeBackendAbort
+    ex.message.not_nil!
+  end
+end
+
+describe "G6k vacancy proof across nested joins" do
+  it "agrees with concrete paths for three leaves, three exits and every legal common refill" do
+    fields = ["left", "middle", "right"]
+    subsets = (0...8).map { |bits| fields.each_with_index.compact_map { |field, i| field if bits.bit(i) == 1 }.to_a }
+    fresh = "Trio(ByteBuffer).new((try ByteBuffer.new(11)), (try ByteBuffer.new(17)), (try ByteBuffer.new(23)))"
+    checked = 0
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("root-join") do |dir|
+      path = File.join(dir, "cases.adm")
+      subsets.each_repeated_permutation(3) do |exits|
+        arms = exits.map do |holes|
+          holes.empty? ? "yield_now()" : holes.join("\n") { |field| "p.#{field}.release" }
+        end
+        subsets.each do |refills|
+          next unless exits.all? { |holes| (refills - holes).empty? }
+          expected = exits.all? { |holes| !(holes - refills).empty? }
+          source = TRIO_TYPE + <<-ADM
+            async def restore(key : Int32) : Int32 fails AllocationError
+              p = #{fresh}
+              if key == 0
+                #{arms[0]}
+              else
+                match key == 1
+                when true
+                  #{arms[1]}
+                when false
+                  #{arms[2]}
+                end
+              end
+              #{refills.join("\n") { |field| "p.#{field} = try ByteBuffer.new(5)" }}
+              p = #{fresh}
+              p.left.capacity + p.middle.capacity + p.right.capacity
+            end
+            fun exercise(key : Int32) : Int32
+              scope do
+                match await restore(key)
+                when ok(n) then n
+                else -1
+                end
+              end
+            end
+            ADM
+          File.write(path, source)
+          snapshot = AdamasV2::SpecSupport::HostedCleanup.session(dir).run(root_path: path)
+          snapshot.readiness.ready_for_semantic_phase?.should be_true, source
+          error = AdamasV2.root_join_error(snapshot)
+          if expected
+            error.should be_nil, "#{error}\n#{source}"
+          else
+            error.should_not be_nil, source
+            error.not_nil!.should contain("root initialization requires"), source
+          end
+          checked += 1
+        end
+      end
+    end
+    checked.should eq(729)
+  end
+end
