@@ -1285,6 +1285,10 @@ pointer travels in a task word or survives a yield.
   in a short-circuit operand. A loop body inherits its entering
   condition after invalidating writes. A break can reach the exit
   without failing that test. The scheduler emits the original tests.
+  [G6s](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6s-relations-between-locals)
+  follows comparisons between locals and their copies. A write
+  invalidates both directions of each affected relation. A join
+  admits every outcome from every continuing path.
   Other tasks choose independently. Captures, copies, channel payloads,
   task results and C exports of the owner are outside this profile.
 - [`adamas explain`](FRONTIER_SDD.md#explaining-scheduled-programs)

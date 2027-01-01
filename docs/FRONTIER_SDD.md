@@ -20,6 +20,18 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Relations between locals
+
+**Step 119 · 2027-01-01.** [G6s](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6s-relations-between-locals)
+uses comparisons between unknown locals to rule out impossible reads
+of a named slice or struct loan. Copies preserve the old value across
+reassignment. Joins admit all outcomes on continuing paths. The
+[probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6s-verification)
+cover 144 comparison pairs and 216 chains with controls, repeated
+tests, cancellation, shadowing, owner cleanup, CSV replay and Linux
+publication. Refresh after changes to comparisons, copying, bindings,
+control flow or loan indexing.
+
 ## Branch facts in loan analysis
 
 **Step 118 · 2027-01-01.** [G6r](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6r-branch-facts-in-loan-analysis)
@@ -9461,8 +9473,9 @@ result annotation guard, G3 invariant HIR matching,
 [G6n loans under shadowing](#loans-under-shadowing),
 [G6o last uses across task scope exits](#last-uses-across-task-scope-exits),
 [G6p reachable loan uses](#reachable-loan-uses),
-[G6q known local values in loan analysis](#known-local-values-in-loan-analysis) and
-[G6r branch facts in loan analysis](#branch-facts-in-loan-analysis)
+[G6q known local values in loan analysis](#known-local-values-in-loan-analysis),
+[G6r branch facts in loan analysis](#branch-facts-in-loan-analysis) and
+[G6s relations between locals](#relations-between-locals)
 are implemented within their stated profiles.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).

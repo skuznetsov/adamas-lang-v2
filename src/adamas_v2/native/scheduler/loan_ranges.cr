@@ -55,10 +55,20 @@ module AdamasV2
       return false if a.is_a?(LoanRange) && b.is_a?(LoanRange) && (a.high < b.low || b.high < a.low)
     end
 
+    private def loan_relation(node : SyntaxNode, values : LoanValues) : Bool?
+      return unless node.call_form == CallForm::Operator && node.child_count == 2
+      return unless predicate = LoanOrder.for_operator(node.name)
+      return unless a = loan_variable(@tree.resolve(node.children.first))
+      return unless b = loan_variable(@tree.resolve(node.children.last))
+      values.order(a, b).test(predicate)
+    end
+
     private def loan_comparison(node : SyntaxNode, entry : LoanValues?) : Bool?
       return unless node.call_form == CallForm::Operator && node.child_count == 2
       op = node.name
       return unless op.in?("==", "!=", "<", "<=", ">", ">=")
+      relation = entry ? loan_relation(node, entry) : @frame.loan_reads[node.ref]?.as?(Bool)
+      return relation unless relation.nil?
       a = loan_fact(@tree.resolve(node.children.first), entry)
       b = loan_fact(@tree.resolve(node.children.last), entry)
       if op.in?("==", "!=")
@@ -90,8 +100,11 @@ module AdamasV2
     private def refine_loan_comparison(node : SyntaxNode, values : LoanValues, truth : Bool) : Nil
       return unless node.call_form == CallForm::Operator && node.child_count == 2
       op = node.name
-      return unless op && op.in?("==", "!=", "<", "<=", ">", ">=")
+      return unless op && (predicate = LoanOrder.for_operator(op))
       left, right = children(node)
+      if (a = loan_variable(left)) && (b = loan_variable(right))
+        values.relate(a, b, truth ? predicate : (LoanOrder::All ^ predicate))
+      end
       value = loan_fact(right, values)
       unless value.is_a?(LoanScalar)
         value = loan_fact(left, values)
@@ -132,7 +145,7 @@ module AdamasV2
     end
 
     private def loan_branch(scan : LoanScan, test : SyntaxNode, truth : Bool) : LoanScan
-      return scan unless values = scan.values.try(&.dup)
+      return scan unless values = scan.values.try(&.fork)
       refine_loan_test(test, values, truth)
       scan.copy_with(values: values)
     end

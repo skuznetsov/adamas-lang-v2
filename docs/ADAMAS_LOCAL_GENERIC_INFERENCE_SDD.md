@@ -45,8 +45,10 @@ paths that the structured last-use analysis considers possible.
 values to the point where a condition, guard or match reads them.
 [G6r](#g6r-branch-facts-in-loan-analysis) uses facts implied by each
 condition to check which later reads can still execute.
+[G6s](#g6s-relations-between-locals) follows comparisons and value
+copies between locals even when neither value is known.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6r-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6s-verification).
 
 ## Goal and starting point
 
@@ -860,6 +862,7 @@ and jumps can execute before that successor.
 analysis to known Boolean and integer locals.
 [G6r](#g6r-branch-facts-in-loan-analysis) narrows their possible
 values on each edge of a test.
+[G6s](#g6s-relations-between-locals) also tracks their relative order.
 
 **Boundaries.** This is structured control-flow analysis. Ambiguous
 outcome tags and conditions that would require proving two predicates
@@ -1764,13 +1767,70 @@ exit inherits a presumed final test. Cancellation still invalidates
 possible writes, including a write before a skipped restoration.
 
 **Limits and refresh.** This is a last-use proof for named slices and
-struct loans. It does not track relations between two unknown locals,
-arithmetic results, arbitrary sets of holes or correlations between
-alternative arms. Lowering still checks every branch, and the scheduler,
-drop order, ABI and allocation verifier are unchanged. Rerun the
+struct loans. G6r alone cannot relate two unknown locals. Arithmetic
+results, arbitrary sets of holes and correlations between alternative
+arms remain outside this analysis. Lowering still checks every branch.
+The scheduler, drop order, ABI and allocation verifier are unchanged.
+Rerun the
 [G6r probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6r-verification)
 after changes to comparison semantics, tag coercion, binding identity,
 expression effects, control transfers or the [use walk](../src/adamas_v2/native/scheduler/loan_liveness.cr).
+
+## G6s. Relations between locals
+
+**The question.** Can the previous slice still be read when neither
+`x` nor `limit` has a known value? After an early return on
+`x >= limit`, every continuing path has `x < limit`. A later test
+`limit <= x` cannot reach the old slice. A write to either operand
+can change that answer.
+
+```adamas
+if x >= limit
+  return -1
+end
+saved = x
+x = limit
+# saved < limit still holds. x == limit now holds.
+```
+
+**Comparison and copy.** Track which of `<`, `==` and `>` remain
+possible for each pair of visible locals. A comparison restricts the
+outcomes on its true edge and their complement on its false edge.
+Reverse the order when operands swap. Equality preserves a value
+through a copy. A chain such as `a < b && b <= c` implies `a < c`.
+Disequality alone supplies no direction and reveals no union tag.
+Record each proved result at the comparison that reads the values.
+Keep evaluated operands live even when the result is known.
+
+**Invalidation.** Read the right side first. Remove every relation
+involving a written binding before installing its new value. Copies
+retain facts about the old value. Forget a shadowed name wherever it
+appears in a pair, both on entry and on exit from the binding.
+Join only normal continuations by taking the union of possible
+outcomes for each outer pair. One unknown predecessor suffices to
+make the result unknown. Apply G6q's invalidation before a repeated
+header and after possible scope cancellation. No final test can be
+assumed after a loop with a reachable `break`.
+
+**Implementation and limits.** The [relation table](../src/adamas_v2/native/scheduler/loan_relations.cr)
+stores both directions of a constrained pair. An absent pair admits
+all outcomes. On a branch, propagate each tightening through its
+neighbors until no pair changes. Two bits can be removed per directed
+pair. An empty intersection supplies no new fact. Stop adding pairs
+when the walk has more than 64 local names, matching the scheduler's
+scalar frame budget. Continue invalidating facts even past this limit.
+The compiler can then keep a loan live longer. It never requires a
+runtime relation table. The [value walk](../src/adamas_v2/native/scheduler/loan_values.cr)
+and [use walk](../src/adamas_v2/native/scheduler/loan_liveness.cr)
+share facts by syntax occurrence within a single task frame.
+
+A stored Boolean result does not retain its defining expression.
+Arithmetic dependencies, general disjunctions and loop fixed points
+remain open. The ordinary compiler still checks every source arm.
+The scheduler, allocation proof and cleanup code are unchanged. Repeat
+the [G6s probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6s-verification)
+after changes to comparison or copy semantics, binding identity,
+control transfers, frame limits or last-use indexing.
 
 ### Decisions for the next gates
 

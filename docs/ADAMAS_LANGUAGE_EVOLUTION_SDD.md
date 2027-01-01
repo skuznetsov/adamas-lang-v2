@@ -75,6 +75,9 @@ or a different incoming path keeps the read reachable.
 uses the selected edge of a condition to bound later reads. Inside
 `if x > 10`, a test for `x < 5` cannot keep a view live unless
 something can change `x` first.
+[G6s](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6s-relations-between-locals)
+also rules out `limit <= x` inside `if x < limit`. Reassigning either
+local invalidates that conclusion. A copy keeps its own value.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.

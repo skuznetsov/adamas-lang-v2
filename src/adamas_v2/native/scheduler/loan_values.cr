@@ -1,9 +1,8 @@
 require "./loan_ranges"
+require "./loan_relations"
 
 module AdamasV2
   private class SchedulerProgram
-    private alias LoanValues = Hash(String, LoanFact?)
-
     private class Frame
       property loan_root : Array(SyntaxNode)?
       getter(loan_reads) { {} of NodeRef => LoanFact }
@@ -31,6 +30,7 @@ module AdamasV2
         restored.each { |name| values[name] = @outer[name]? }
         if common = @common
           @outer.each_key { |name| common[name] = merge(common[name]?, values[name]?) }
+          common.merge_orders(values)
         else
           @common = values
         end
@@ -48,7 +48,7 @@ module AdamasV2
 
       def finish : Nil
         return unless common = @common
-        @outer.each_key { |name| @outer[name] = common[name]? }
+        @outer.project(common)
       end
     end
 
@@ -57,7 +57,7 @@ module AdamasV2
       if join && flow.includes?(LoanFlow::Fallthrough) && (values = scan.values)
         # A possible binder may also be an outcome tag. Neither its
         # refined inner value nor the old outer value is safe to export.
-        masked.each { |name| values[name] = nil }
+        masked.each { |name| values.forget(name) }
         join.add(values, restored)
       end
       flow
@@ -70,7 +70,7 @@ module AdamasV2
       if node.kind.assign? || node.kind.op_assign?
         target = @tree.resolve(node.children.first)
         if target.kind.var? && (name = target.name) && values.has_key?(name)
-          values[name] = nil
+          values.forget(name)
         end
       end
       node.children.each { |ref| forget_loan_writes(@tree.resolve(ref), values) }

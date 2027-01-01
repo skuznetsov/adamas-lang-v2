@@ -157,7 +157,7 @@ module AdamasV2
       join = scan.values.try { |values| LoanJoin.new(values) }
       node.children.skip(1).each do |ref|
         arm = @tree.resolve(ref)
-        inner = scan.copy_with(values: scan.values.try(&.dup))
+        inner = scan.copy_with(values: scan.values.try(&.fork))
         unless arm.kind.when_arm?
           flow |= loan_arm_exit(arm, inner, join)
           next
@@ -176,7 +176,7 @@ module AdamasV2
             values[name] = literal if literal.is_a?(LoanScalar)
           end
           masked = loan_arm_shadows(patterns, NO_LOANS, true)
-          masked.each { |name| values[name] = nil }
+          masked.each { |name| values.forget(name) }
         end
         loan_mentions(guard, inner) if guard
         passes = guard ? loan_truth(guard) : true
@@ -213,7 +213,7 @@ module AdamasV2
         enters = !enters if node.kind.until? && !enters.nil?
         return LoanFlow::Fallthrough if enters == false
         edges = scan.edges.copy_with(on_break: NO_LOANS, on_next: NO_LOANS)
-        inner = scan.copy_with(edges: edges, values: scan.values.try(&.dup))
+        inner = scan.copy_with(edges: edges, values: scan.values.try(&.fork))
         if loop_test && (body_values = inner.values)
           refine_loan_test(header, body_values, node.kind.while?)
         end
@@ -223,19 +223,19 @@ module AdamasV2
         flow
       elsif task_scope_call?(header)
         edges = scan.edges.copy_with(on_cancel: NO_LOANS)
-        inner = scan.copy_with(edges: edges, values: scan.values.try(&.dup))
+        inner = scan.copy_with(edges: edges, values: scan.values.try(&.fork))
         flow = loan_mentions(body, inner)
         if flow.includes?(LoanFlow::Cancel)
           scan.values.try { |values| forget_loan_writes(body, values) }
           flow |= LoanFlow::Fallthrough
         elsif (outer = scan.values) && (normal = inner.values)
-          outer.each_key { |name| outer[name] = normal[name]? }
+          outer.project(normal)
         end
         flow & ~LoanFlow::Cancel
       else
         # A child return cannot terminate its parent. Sibling on arms
         # are alternate deliveries, even if the first always exits.
-        values = scan.values.try(&.dup) if listener_call?(header, "on")
+        values = scan.values.try(&.fork) if listener_call?(header, "on")
         LoanFlow::Fallthrough | loan_mentions(body, scan.copy_with(values: values))
       end
     end
@@ -269,7 +269,7 @@ module AdamasV2
       when .expressions?, .block?, .when_body?, .else_arm?
         if node.kind.block? && !node.block_parameters.empty?
           bound = node.block_parameters.reject(&.discard?).map(&.name)
-          scan.values.try { |values| bound.each { |name| values.delete(name) } }
+          scan.values.try { |values| bound.each { |name| values.forget(name) } }
           scan = scan.copy_with(shadowed: scan.shadowed + bound)
         end
         flow = LoanFlow::Fallthrough
@@ -303,10 +303,17 @@ module AdamasV2
       # position = try await ... must carry outward cancellations.
       flow = LoanFlow::Fallthrough
       node.children.each { |ref| flow |= loan_mentions(@tree.resolve(ref), scan) }
-      if (values = scan.values) && (node.kind.assign? || node.kind.op_assign?)
-        target, rhs = children(node)
-        if target.kind.var?
-          values[target.name.not_nil!] = node.kind.assign? ? loan_fact(rhs) : nil
+      if values = scan.values
+        if node.kind.call?
+          result = loan_relation(node, values)
+          @frame.loan_reads[node.ref] = result unless result.nil?
+        elsif node.kind.assign? || node.kind.op_assign?
+          target, rhs = children(node)
+          if target.kind.var?
+            value = loan_fact(rhs) if node.kind.assign?
+            source = loan_variable(rhs) if node.kind.assign?
+            values.assign(target.name.not_nil!, value, source)
+          end
         end
       end
       node.kind.return? || node.kind.failure_return? ? LoanFlow::None : flow

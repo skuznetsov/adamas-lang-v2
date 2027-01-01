@@ -223,3 +223,21 @@ describe "G6r branch facts across record and field deliveries" do
       scheduler_selectors: [] of Int32, replay: true, compare_native: true, interposer: File.join(CSV_FIXTURES, "heap_observe.c"))
   end
 end
+
+describe "G6s comparisons inside assigned record reads" do
+  it "distinguishes a contradictory cancellation from a reachable one across both cursors" do
+    field = <<-ADM
+      width = field.size
+      if width > digest
+        if digest >= width
+          scope.cancel
+        end
+      end
+      digest = append_csv_field(digest, field)
+      ADM
+    source = scoped_csv_source.sub("digest = append_csv_field(digest, field)", field)
+    CsvContract.refuse_descriptor(source.sub("digest >= width", "digest < width"), "while a byte slice is borrowed")
+    CsvContract.check("release", "c", source, File.read(File.join(CSV_FIXTURES, "csv_stream.c")),
+      scheduler_selectors: [] of Int32, replay: true, compare_native: true, interposer: File.join(CSV_FIXTURES, "heap_observe.c"))
+  end
+end
