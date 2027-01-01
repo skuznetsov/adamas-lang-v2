@@ -2283,3 +2283,309 @@ end
     loan_run_fixed(source.sub("n += ok[0]", "n += 1"), 91, 91)
   end
 end
+
+describe "G6o task scope exits" do
+  it "ends the loan before a nested return while protecting the zero-trip read" do
+    loan_fixed_check(<<-ADM, 66, 155)
+      while flag == 1
+        n = view[0]
+        #{REFILL}
+        scope do
+          scope do
+            return n
+          end
+        end
+      end
+      view[1]
+      ADM
+  end
+
+  it "keeps the explicit loop target across two scopes without adding an implicit repeat" do
+    body = <<-ADM
+      while true
+        n = view[flag]
+        #{REFILL}
+        scope do
+          scope do
+            break
+          end
+        end
+      end
+      n
+      ADM
+    LoanHost.refuse_descriptor(loan_fixed(body.sub("break", "next")), "while a byte slice is borrowed")
+    LoanHost.refuse_descriptor(loan_fixed(body + "\nview[1]"), "while a byte slice is borrowed")
+    loan_fixed_check(body, 155, 156)
+  end
+
+  it "absorbs an inner cancellation before the enclosing return" do
+    loan_fixed_check(<<-ADM, 155, 156)
+      while true
+        n = view[flag]
+        #{REFILL}
+        scope do
+          scope do
+            scope.cancel
+          end
+          return n
+        end
+      end
+      -1
+      ADM
+  end
+
+  it "keeps an early local cancellation that bypasses the final return" do
+    body = <<-ADM
+      while true
+        n = view[flag]
+        #{REFILL}
+        scope do
+          if flag == 0
+            scope.cancel
+          end
+          return n
+        end
+      end
+      -1
+      ADM
+    LoanHost.refuse_descriptor(loan_fixed(body), "while a byte slice is borrowed")
+  end
+end
+
+private def scope_loan_error(dir : String, source : String) : String?
+  path = File.join(dir, "cases.adm")
+  File.write(path, source)
+  snapshot = LoanHost.session(dir).run(root_path: path)
+  snapshot.readiness.ready_for_semantic_phase?.should be_true, source
+  AdamasV2.scheduled_lowering_error(snapshot)
+end
+
+describe "G6o scope exit consumers" do
+  it "observes the typed failure and the return value through the enclosing await" do
+    body = <<-ADM
+      while true
+        n = view[flag]
+        #{REFILL}
+        scope do
+          value = try await checked(n)
+          return value
+        end
+      end
+      -1
+      ADM
+    worker = loan_fixed(body).sub("fun inspect_loan(flag : Int32) : Int32", "async def choose(flag : Int32) : Int32 fails Fault")
+    source = <<-ADM
+      enum Fault
+        Stop(value : Int32)
+      end
+      async def checked(n : Int32) : Int32 fails Fault no alloc
+        if n == 156
+          fail => Fault::Stop(n)
+        end
+        n
+      end
+      #{worker}
+      fun inspect_loan(flag : Int32) : Int32 no alloc
+        scope do
+          match await choose(flag)
+          when ok(value) then value
+          when Fault::Stop(value) then 1000 + value
+          end
+        end
+      end
+      ADM
+    loan_run_fixed(source, 155, 1156)
+    LoanHost.refuse_descriptor(source.sub("await checked(n)", "await checked(view[0])"), "while a byte slice is borrowed")
+    LoanHost.refuse_descriptor(source.sub("return value", "return view[1]"), "while a byte slice is borrowed")
+  end
+
+  it "protects the old generation across a cancel or next even after replacing the field" do
+    body = <<-ADM
+      loan = p.borrow
+      i = 0
+      n = 0
+      while i < 2
+        n = loan.left[0]
+        p.left.release
+        p.left = try "XY".encode
+        i += 1
+        scope do
+          break
+        end
+      end
+      n * 100 + p.left[0]
+      ADM
+    loan_check(body, 6588, 3)
+    {"next", "scope.cancel"}.each do |exit|
+      LoanHost.refuse_descriptor(loan_owner(body.sub("break", exit)), "while a byte slice is borrowed")
+      fresh = body.sub("loan = p.borrow\n", "").sub("n = loan.left", "loan = p.borrow\nn = loan.left")
+      loan_check(fresh.sub("break", exit), 8888, 4)
+    end
+  end
+
+  it "leaves the listener through a scope while keeping message order and the caller's loan" do
+    body = <<-ADM
+      events = Channel(Int32).new(2)
+      events.send(1)
+      events.send(flag)
+      events.close
+      listen events do
+        on message do |item|
+          n = view[item]
+          #{REFILL}
+          scope do
+            if item == 1
+              break
+            else
+              return -1
+            end
+          end
+        end
+      end
+      n
+      ADM
+    loan_fixed_check(body, 156, 156)
+    LoanHost.refuse_descriptor(loan_fixed(body.sub("break", "next")), "while a byte slice is borrowed")
+    LoanHost.refuse_descriptor(loan_fixed(body.sub("break", "scope.cancel")), "while a byte slice is borrowed")
+  end
+
+  it "permits a refill on the returning arm even if another arm cancels and repeats" do
+    loan_fixed_check(<<-ADM, 155, 221)
+      i = 0
+      while i < 2
+        n += view[i]
+        scope do
+          if i == flag
+            #{REFILL}
+            scope do
+              return n
+            end
+          else
+            i += 1
+            scope.cancel
+          end
+        end
+      end
+      -1
+      ADM
+  end
+
+  {
+    "direct cancel"      => "scope.cancel",
+    "guarded cancel"     => "match flag\nwhen 1 if flag > 0 then scope.cancel\nelse return n\nend",
+    "loop cancel"        => "while flag > 0\nscope.cancel\nend\nreturn n",
+    "handler cancel"     => "listen do\non after_ms(1) do\nscope.cancel\nend\nend\nreturn n",
+    "one continuing arm" => "if flag == 1\nreturn n\nend",
+    "zero-trip loop"     => "until flag == 1\nreturn n\nend",
+    "loop-local break"   => "while true\nbreak\nend",
+    "child return"       => "child = spawn do\nreturn 1\nend",
+    "inner normal exit"  => "scope do\nscope.cancel\nend",
+    "shadowed repeat"    => "match flag\nwhen view then scope.cancel\nend",
+  }.each do |path, ending|
+    it "keeps the repeat after #{path}" do
+      body = "while true\nn = view[flag]\n#{REFILL}\nscope do\n#{ending}\nend\nend\nn"
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("scope-control") do |dir|
+        control = scope_loan_error(dir, loan_fixed(body.sub(REFILL, "n += 1")))
+        control.should be_nil, "#{control}\n#{body}"
+      end
+      LoanHost.refuse_descriptor(loan_fixed(body), "while a byte slice is borrowed")
+    end
+  end
+end
+
+describe "G6o nested scope targets" do
+  it "keeps the enclosing scope's cancellation target separate from an inner break" do
+    body = <<-ADM
+      scope do
+        while true
+          n = view[flag]
+          #{REFILL}
+          if flag == 0
+            scope.cancel
+          else
+            scope do
+              break
+            end
+          end
+        end
+        return n + 1
+      end
+      n
+      ADM
+    loan_fixed_check(body, 155, 157)
+    LoanHost.refuse_descriptor(loan_fixed(body + " + view[0]"), "while a byte slice is borrowed")
+  end
+
+  it "keeps fallthrough when cancelling the last inner scope bypasses its return" do
+    body = <<-ADM
+      while true
+        n = view[flag]
+        #{REFILL}
+        scope do
+          scope do
+            if flag == 1
+              scope.cancel
+            end
+            return n
+          end
+        end
+      end
+      n
+      ADM
+    LoanHost.refuse_descriptor(loan_fixed(body), "while a byte slice is borrowed")
+  end
+
+  it "checks each arm and the lexical destination of an earlier cancellation" do
+    checked = 0
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("scope-loan") do |dir|
+      # Local cancellation or normal completion at the tail reaches
+      # the loop head. Only the earlier nested cancel resumes before
+      # the decision. Break alone can reach the post-loop read.
+      {false, true}.each do |read_on_break|
+        targets = {"break" => read_on_break, "return n" => false,
+                   "scope.cancel" => true, "next" => true, "yield_now()" => true}
+        {false, true}.each do |early_exit|
+          prefix = early_exit ? "scope.cancel" : "scope do\nscope.cancel\nend"
+          targets.keys.each_repeated_permutation(3) do |arms|
+            source = loan_fixed(<<-ADM)
+              i = 0
+              while i < 2
+                n = view[i]
+                #{REFILL}
+                i += 1
+                scope do
+                  if flag < 0
+                    #{prefix}
+                  end
+                  unless flag == 0
+                    scope do
+                      match flag
+                      when 1 if flag > 0 then #{arms[0]}
+                      else #{arms[1]}
+                      end
+                    end
+                  else
+                    #{arms[2]}
+                  end
+                end
+              end
+              #{read_on_break ? "view[1]" : "n"}
+              ADM
+            # The borrow error must not hide an invalid control-flow fixture.
+            control = scope_loan_error(dir, source.sub(REFILL, "n += 1"))
+            control.should be_nil, "#{control}\n#{source}"
+            error = scope_loan_error(dir, source)
+            if early_exit || arms.any? { |arm| targets[arm] }
+              error.should_not be_nil, source
+              error.not_nil!.should contain("while a byte slice is borrowed"), source
+            else
+              error.should be_nil, "#{error}\n#{source}"
+            end
+            checked += 1
+          end
+        end
+      end
+    end
+    checked.should eq(500)
+  end
+end

@@ -1266,6 +1266,11 @@ pointer travels in a task word or survives a yield.
   distinguishes match and block bindings from an outer loan. An
   inner name can hide a view during a handler while the next delivery
   or a jump still needs the original bytes.
+  [G6o](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6o-last-uses-across-task-scope-exits)
+  follows final returns and loop jumps through task scopes. A local
+  cancellation can bypass a return and resume after the scope. A
+  nested scope catches its own cancellations. Explicit loop targets
+  and the original cleanup sequence stay in force.
   Other tasks choose independently. Captures, copies, channel payloads,
   task results and C exports of the owner are outside this profile.
 - [`adamas explain`](FRONTIER_SDD.md#explaining-scheduled-programs)

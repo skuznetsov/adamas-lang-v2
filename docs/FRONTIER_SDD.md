@@ -20,6 +20,17 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Last uses across task scope exits
+
+**Step 115 · 2027-01-01.** [G6o](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6o-last-uses-across-task-scope-exits)
+allows buffer and owner reuse before a final task scope when its
+exits cannot reach another read. An earlier cancellation may bypass
+a return. An inner scope catches its own cancellations. [Probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6o-verification)
+pair 500 control-flow cases with write-free controls and cover
+typed failures, owner replacement, listener delivery, CSV replay and
+Linux object publication. Repeat when changing scope exits, loop
+targets, block dispatch or loan indexing.
+
 ## Loans under shadowing
 
 **Step 114 · 2027-01-01.** [G6n](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6n-loans-under-shadowing)
@@ -9411,8 +9422,9 @@ result annotation guard, G3 invariant HIR matching,
 [G6j local reinitialization](#reinitializing-a-local-owning-structure),
 [G6k restoration after conditional moves](#restoring-a-structure-after-conditional-moves),
 [G6l nested restoration](#restoring-a-nested-field-after-conditional-moves),
-[G6m last uses in nested loops](#last-uses-in-nested-loops) and
-[G6n loans under shadowing](#loans-under-shadowing)
+[G6m last uses in nested loops](#last-uses-in-nested-loops),
+[G6n loans under shadowing](#loans-under-shadowing) and
+[G6o last uses across task scope exits](#last-uses-across-task-scope-exits)
 are implemented within their stated profiles.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).

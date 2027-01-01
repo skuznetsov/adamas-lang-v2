@@ -37,8 +37,10 @@ rule inside a nested field while protecting its ancestors and siblings.
 jumps and scope cancellation when computing the last read of a loan.
 [G6n](#g6n-loans-under-shadowing) distinguishes a use of an inner
 binding from a later read of the outer loan with the same name.
+[G6o](#g6o-last-uses-across-task-scope-exits) follows returns and loop
+jumps through task scopes while preserving cancellation paths.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6n-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6o-verification).
 
 ## Goal and starting point
 
@@ -844,6 +846,8 @@ pass. An outer loan used on a later pass stays live on the backedge.
 jumps and branches whose arms all transfer control.
 [G6n](#g6n-loans-under-shadowing) handles lexical shadowing in arms
 and parameterized blocks.
+[G6o](#g6o-last-uses-across-task-scope-exits) checks whether the last
+task scope in a list can reach the list's normal successor.
 
 **Boundaries.** This is structured control-flow analysis. Ambiguous
 outcome tags and conditions that would require proving two predicates
@@ -1414,9 +1418,9 @@ or failure still consumes its operands. A missing `else` on an `if` or
 one continuing arm keeps normal fallthrough. A guarded pattern cannot
 establish exhaustive coverage by itself.
 
-This rule does not prove a loop executes, infer that an entire nested
-loop or scope always exits the function, or correlate separate tests.
-Those cases can retain a loan longer than needed. The analysis changes
+The compiler does not prove a loop executes or correlate separate
+tests. These limits can retain a loan longer than needed. [G6o](#g6o-last-uses-across-task-scope-exits)
+extends the exit rule to task scopes. The analysis changes
 no runtime instructions, storage layout or drop order for existing
 programs. Repeat the [G6m probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6m-verification)
 when changing jump binding, block dispatch, match coverage, named
@@ -1486,6 +1490,64 @@ runtime state, ABI change or allocation. Repeat the
 [G6n probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6n-verification)
 when changing pattern syntax, outcome tags, parameter binding, jump
 targets, the fresh-local rule or owner slot reuse.
+
+## G6o. Last uses across task scope exits
+
+A loop can refill a buffer after its last read even when the `return`
+or `break` that prevents another iteration sits inside nested task
+scopes. With `dst` holding `"AB"`, this [example](../spec/native/adamas_scheduler_loan_ends_spec.cr)
+returns 66 for `flag == 0` and 155 for `flag == 1`.
+
+```text
+view = dst.slice
+n = 0
+while flag == 1
+  n = view[0]
+  match "Z".encode_into(dst)
+  when ok(k) then n += dst[0]
+  else n = -10
+  end
+  scope do
+    scope do
+      return n
+    end
+  end
+end
+view[1]
+```
+
+The zero-iteration path reads the original `B`. Only the returning
+path writes `Z`. Replacing `return n` with `next` would read the
+old view on another iteration. A `break` would reach `view[1]`.
+Either change makes the write invalid.
+
+**Exit rule.** The [last-use pass](../src/adamas_v2/native/scheduler/loan_liveness.cr)
+omits a list's implicit successor for a final task scope if its body
+ends in a transfer on every arm and no `scope.cancel` targets that
+scope. The rule composes through nested scopes. It keeps the concrete
+targets of `break` and `next`, including a listener's next delivery.
+Each return and await still consumes its operands. A failing `try await`
+propagates the typed error through the active scopes. Success continues
+to the next statement. The [failure syntax](../src/adamas_v2/frontend/adamas_failure_syntax.cr)
+still excludes a direct `fail =>` inside a block.
+
+**Cancellation.** [Lowering](../src/adamas_v2/native/scheduler/program.cr)
+resumes after the innermost cancelled scope. An earlier cancellation
+can bypass a final return even inside a loop, event handler or an
+assigned `try await` CSV iteration. Check the whole body for such
+jumps, stopping at each nested task scope. When that inner scope is
+itself last, check its exits recursively. Cancelling it before an
+outer `return` still reaches the return. Cancelling it instead of its
+own final `return` can reach the next iteration.
+
+**Limits.** A syntactically present cancellation can keep a loan live
+even in an unreachable branch. The pass makes no assumptions about
+loop trip counts, child task returns or the reachability of a dead
+tail. Independent aliases and cursor pins still prevent reuse. The
+rule adds no runtime storage or instructions and leaves cleanup order
+and the ABI unchanged. Repeat the [G6o probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6o-verification)
+when changing block dispatch, cancellation targets, typed failure
+propagation, loop jumps or owner reuse.
 
 ### Decisions for the next gates
 

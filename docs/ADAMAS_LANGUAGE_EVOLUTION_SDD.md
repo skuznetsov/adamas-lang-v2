@@ -61,6 +61,9 @@ last read. A real repeat still protects the original storage.
 [G6n](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6n-loans-under-shadowing)
 lets a match arm or block parameter reuse the name of a dead loan.
 A later use of the outer binding still prevents early storage reuse.
+[G6o](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6o-last-uses-across-task-scope-exits)
+allows a refill before a nested scope returns or breaks out of a loop
+when no jump or cancellation can reach another read.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.

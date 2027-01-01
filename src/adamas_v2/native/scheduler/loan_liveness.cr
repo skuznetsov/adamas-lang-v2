@@ -141,6 +141,15 @@ module AdamasV2
       node.children.each { |ref| loan_mentions(@tree.resolve(ref), index, last, edges, shadowed) }
     end
 
+    # A cancellation can bypass the final statement from any earlier
+    # branch, including a loop or handler. Only another task scope
+    # catches it before it reaches this scope's normal successor.
+    private def cancels_loan_scope?(node : SyntaxNode) : Bool
+      return true if scope_cancel?(node)
+      return false if node.kind.call_with_block? && task_scope_call?(@tree.resolve(node.children.first))
+      node.children.any? { |ref| cancels_loan_scope?(@tree.resolve(ref)) }
+    end
+
     # A loop body has no implicit backedge when every arm transfers
     # control. Keep indexing the explicit jumps and all their operands.
     # Accepted matches are exhaustive, including the guard-failure path.
@@ -148,8 +157,11 @@ module AdamasV2
       case node.kind
       when .return?, .failure_return?, .break?, .next?
         true
-      when .expressions?, .when_arm?, .when_body?, .else_arm?
+      when .expressions?, .when_arm?, .when_body?, .else_arm?, .block?
         node.child_count > 0 && loan_list_exit?(@tree.resolve(node.children.last))
+      when .call_with_block?
+        header, body = children(node)
+        task_scope_call?(header) && loan_list_exit?(body) && !cancels_loan_scope?(body)
       when .if?, .unless?
         _, yes, no = children(node)
         loan_list_exit?(yes) && loan_list_exit?(no)
