@@ -82,7 +82,7 @@ describe "Accessor commands" do
       "class C\n  property type : T\nend", "class C\n  property type = 1\nend", "class C\n  property type : T = 1, x : T\nend",
       "class C\n  property type: 1\nend", "class C\n  setter type : T\n  property? type : T = true\nend",
       "foo type", "foo type, 1", "foo 1, type", "foo type: 1", "foo type = 1", "foo type : T", "foo type.bar", "foo type[1]",
-      "foo type &.bar", "foo type if type", "foo type do\nend", "x.foo type", "x.foo type : T", "raise type unless type",
+      "foo type &.bar", "foo !type", "foo type if type", "foo type do\nend", "x.foo type", "x.foo type : T", "raise type unless type",
       "x = 1 ? foo type : 2", "{% foo type %}", "\"\#{foo type}\"",
     ].each do |source|
       renamed = accessor_shape(source).map { |node| {node[0], node[1].try(&.sub("type", "kind")), *node[2..]} }
@@ -98,7 +98,6 @@ describe "Accessor commands" do
     accessor_status([
       "class C\n  getter x { 1 }\nend", "class C\n  getter x : Int32 { 1 }\nend", "class C\n  getter x : Int32 -> Int32\nend",
       "class C\n  getter next : Int32\nend", "class C\n  getter @x : Int32\nend", "class C\n  getter x = 1 if true\nend",
-      "foo !type",
     ], AdamasV2::ParseStatus::Unsupported)
   end
 

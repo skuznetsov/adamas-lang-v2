@@ -409,14 +409,18 @@ describe "visibility-wrapped self Case with inline arm statements" do
     visibility_self_case_assert_tree_free_refusal(source, "second-statement-after-then")
   end
 
-  it "keeps a later-line second statement after inline then tree-free" do
-    source = "class C\n  private def self.run(value : Int32) : Int32\n    case value\n    when 0 then 1\n      2\n    else 0\n    end\n  end\nend\n"
-    visibility_self_case_assert_tree_free_refusal(source, "second-later-line-statement-after-then")
-  end
-
-  it "keeps a later-line second statement after inline else tree-free" do
-    source = "class C\n  private def self.run(value : Int32) : Int32\n    case value\n    when 0 then 1\n    else 0\n      2\n    end\n  end\nend\n"
-    visibility_self_case_assert_tree_free_refusal(source, "second-later-line-statement-after-inline-else")
+  it "continues the body of an inline then or else on the next lines" do
+    {
+      {AdamasV2::SyntaxNodeKind::WhenBody, "when 0 then 1\n      2\n    else 0"},
+      {AdamasV2::SyntaxNodeKind::ElseArm, "when 0 then 0\n    else 1\n      2"},
+    }.each do |kind, arms|
+      source = "class C\n  private def self.run(value : Int32) : Int32\n    case value\n    #{arms}\n    end\n  end\nend\n"
+      result = visibility_self_case_parse(source, "later-line-second-statement")
+      result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+      tree = result.tree.not_nil!
+      body = tree.nodes.find!(&.kind.==(kind))
+      body.children.map { |ref| visibility_self_case_source_at(source, tree.resolve(ref).span) }.should eq(["1", "2"])
+    end
   end
 
   it "admits a source-owned generic signature on a private receiver Case method" do
@@ -499,8 +503,8 @@ describe "visibility-wrapped self Case with inline arm statements" do
     visibility_self_case_source_at(source, tree.resolve(else_arm.children.first).span).should eq("0")
   end
 
-  it "rejects forged multi-statement bodies behind inline then and else separators" do
-    when_source = "when 0 then 1\n  2"
+  it "rejects forged statements on one line behind inline then and else separators" do
+    when_source = "when 0 then 1   2"
     when_revision = AdamasV2::SourceRevision.capture(
       AdamasV2::SourceUnitKey.new(
         "visibility-self-case-shape-spec",
@@ -537,26 +541,13 @@ describe "visibility-wrapped self Case with inline arm statements" do
       [first_when_statement.ref, second_when_statement.ref]
     )
     when_nodes = [condition, header, first_when_statement, second_when_statement, forged_when_body]
-    AdamasV2.validate_case_arm_shape_for_spec!(
-      when_revision, forged_when_body, [first_when_statement, second_when_statement], when_nodes
-    )
-    forged_when_arm = visibility_self_case_forged_node(
-      when_revision,
-      when_arena,
-      5_i64,
-      AdamasV2::SyntaxNodeKind::WhenArm,
-      0_i64,
-      17_i64,
-      [header.ref, forged_when_body.ref]
-    )
-    when_error = expect_raises(ArgumentError) do
+    body_error = expect_raises(ArgumentError) do
       AdamasV2.validate_case_arm_shape_for_spec!(
-        when_revision, forged_when_arm, [header, forged_when_body], when_nodes + [forged_when_arm]
+        when_revision, forged_when_body, [first_when_statement, second_when_statement], when_nodes
       )
     end
-    when_error.message.should eq("WhenArm requires one source-owned WhenHeader and following WhenBody")
-
-    else_source = "else 1\n  2"
+    body_error.message.should eq("WhenBody statements require source-owned line separators")
+    else_source = "else 1   2"
     else_revision = AdamasV2::SourceRevision.capture(
       AdamasV2::SourceUnitKey.new(
         "visibility-self-case-shape-spec",
@@ -588,6 +579,6 @@ describe "visibility-wrapped self Case with inline arm statements" do
         [first_else_statement, second_else_statement, forged_else_arm]
       )
     end
-    else_error.message.should eq("ElseArm requires its exact else token and admitted direct statements")
+    else_error.message.should eq("ElseArm statements require source-owned line separators")
   end
 end

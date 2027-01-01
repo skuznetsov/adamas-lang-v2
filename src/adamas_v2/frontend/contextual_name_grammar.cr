@@ -41,6 +41,12 @@ module AdamasV2
       ordinary_local_keyword_spelling?(name) && name != "out"
     end
 
+    # Keywords that start a value, and so the first argument of `f self`.
+    def self.command_argument_value_keyword?(name : String) : Bool
+      name.in?("nil", "true", "false", "self", "super", "yield", "typeof", "sizeof", "instance_sizeof",
+        "alignof", "instance_alignof", "offsetof")
+    end
+
     def self.typed_local_target?(kind : LexTokenKind, name : String) : Bool
       kind.identifier? || ordinary_local_keyword?(kind, name)
     end

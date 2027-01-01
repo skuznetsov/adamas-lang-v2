@@ -674,6 +674,21 @@ describe "common explicit and implicit exception handlers" do
     end
   end
 
+  it "does not mistake a suffix rescue or ensure for a clause out of order" do
+    # Crystal reads the first body of each row, and the second one is an error there.
+    {
+      {"a\nensure\n  b rescue nil", "a\nensure\n  b\nrescue\n  c", "rescue cannot follow else or ensure"},
+      {"a\nrescue\n  b rescue nil", "a\nrescue\n  b; rescue\n  c", "a catch-all rescue must be the final rescue arm"},
+      {"a\nensure\n  b ensure c", "a\nensure\n  b # c\nensure\n  d", "ensure may appear only once"},
+    }.each do |suffix, clause, message|
+      unread = common_exception_handler_parse("def q\n  #{suffix}\nend\n", "suffix-handler")
+      unread.status.should eq(AdamasV2::ParseStatus::Unsupported), suffix
+      unread.issue.not_nil!.message.should match(/\Aa suffix (rescue|ensure) is outside the parser slice\z/)
+      refused = common_exception_handler_parse("def q\n  #{clause}\nend\n", "clause-out-of-order")
+      {refused.status, refused.issue.not_nil!.message}.should eq({AdamasV2::ParseStatus::Rejected, message})
+    end
+  end
+
   it "rejects an unowned bare top-level rescue header" do
     bare_rescue = common_exception_handler_parse("work\nrescue Fault\n  fallback\n", "bare-top-level-rescue")
     bare_rescue.status.should_not eq(AdamasV2::ParseStatus::Complete)

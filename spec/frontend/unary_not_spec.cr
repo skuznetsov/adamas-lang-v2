@@ -436,7 +436,12 @@ describe "prefix not" do
 
   it "keeps method names that match a keyword out of prefix positions" do
     {"a.until !b", "a.break !b", "a.next !b", "a.else !b", "a.case !b", "a.then !b", "a.do !b"}.each do |source|
-      AdamasV2::PrefixNotSourceIndexProbe.query(source, [source.index!('!').to_i64]).should eq([false]), source
+      # The Not is the argument of that method.
+      AdamasV2::PrefixNotSourceIndexProbe.query(source, [source.index!('!').to_i64]).should eq([true]), source
+      tree = unary_not_result(source).tree.not_nil!
+      call = tree.nodes.find! { |node| node.kind.call? && node.name == source[2...-3] }
+      {call.name, call.call_form}.should eq({source[2...-3], AdamasV2::CallForm::ReceiverCommandArguments})
+      tree.resolve(call.children.last).kind.not?.should be_true, source
     end
     {"a.until != b", "a.next! != b", "break_even != b", "until_now != b"}.each do |source|
       result = unary_not_result(source)

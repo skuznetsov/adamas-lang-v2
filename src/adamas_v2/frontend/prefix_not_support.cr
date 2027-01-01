@@ -110,7 +110,8 @@ module AdamasV2
           end
 
           if token.text == "!" && !following_tilde?(token, tokens, index)
-            if prefix_position?(previous, token.line_before)
+            # `f !a` negates an argument, as the gap separates the sign from `f`.
+            if prefix_position?(previous, token.line_before) || (previous.identifier? && previous_finish < token.start_byte)
               scope_candidates << token.start_byte
               previous = PreviousToken::Bang
             else

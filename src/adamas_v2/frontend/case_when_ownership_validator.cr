@@ -293,7 +293,7 @@ module AdamasV2
       valid_body_gap = if body_empty
                          ordinary_gap || multiline_then
                        else
-                         ordinary_gap || (inline_then && body.try(&.children.size) == 1) || multiline_then
+                         ordinary_gap || inline_then || multiline_then
                        end
       unless header_end && plain_wrapper?(node) && children.size == 2 && children[0].kind.when_header? &&
              children[1].kind.when_body? && node.span.start_byte == children[0].span.start_byte &&
@@ -365,8 +365,7 @@ module AdamasV2
                        else
                          keyword && node.span.end_byte == children.last.span.end_byte &&
                            keyword.end_byte < children.first.span.start_byte &&
-                           (gap_has_line_break?(keyword.end_byte, children.first.span.start_byte) ||
-                             (inline_gap && children.size == 1)) &&
+                           (gap_has_line_break?(keyword.end_byte, children.first.span.start_byte) || inline_gap) &&
                            children.all? { |child| CaseWhenOwnershipValidator.statement_kind?(child.kind) }
                        end
       unless node.name.nil? && node.value.nil? && node.call_form.nil? && !node.path_is_absolute &&

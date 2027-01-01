@@ -82,10 +82,10 @@ module AdamasV2
         case token.value
         when "rescue"
           if else_seen || ensure_seen
-            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "rescue cannot follow else or ensure")
+            reject_clause!(token, "rescue cannot follow else or ensure")
           end
           if catch_all_seen
-            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "a catch-all rescue must be the final rescue arm")
+            reject_clause!(token, "a catch-all rescue must be the final rescue arm")
           end
           arm, catch_all = parse_rescue_arm(token, statements, context)
           arms << arm
@@ -99,7 +99,7 @@ module AdamasV2
           else_seen = true
         when "ensure"
           if ensure_seen
-            @session.reject(token.span, ParseIssueCode::UnexpectedToken, "ensure may appear only once")
+            reject_clause!(token, "ensure may appear only once")
           end
           arms << parse_clause_arm(token, "ensure", statements, context)
           ensure_seen = true
@@ -107,6 +107,19 @@ module AdamasV2
       end
 
       arms
+    end
+
+    # A `rescue` or `ensure` behind a statement on the same line belongs to that
+    # statement: `a rescue nil` is valid in any body, also in an `ensure` one.
+    private def reject_clause!(keyword : ParseToken, message : String) : NoReturn
+      cursor = keyword.span.start_byte - 1
+      while cursor >= 0 && @session.revision.byte_at(cursor).unsafe_chr.in?(' ', '\t')
+        cursor -= 1
+      end
+      if cursor >= 0 && !@session.revision.byte_at(cursor).unsafe_chr.in?('\n', '\r', ';')
+        @session.unsupported(keyword.span, "a suffix #{keyword.value} is outside the parser slice")
+      end
+      @session.reject(keyword.span, ParseIssueCode::UnexpectedToken, message)
     end
 
     private def parse_rescue_arm(

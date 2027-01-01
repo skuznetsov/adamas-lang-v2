@@ -318,38 +318,28 @@ describe "scalar assignment entry preservation" do
     assignment_entry_text(result, subject.span).should eq("item = value")
   end
 
-  it "records plain versus grouped Case-subject postfix ownership before refactoring" do
-    plain_source = "class AssignmentEntryPlainCaseSubject\n def run(value, enabled)\n  case item = value if enabled\n  when 1\n   item\n  else\n   0\n  end\n end\nend\n"
-    plain = assignment_entry_complete!(plain_source, "plain-case-subject-postfix")
-    plain_tree = plain.tree.not_nil!
-    plain_case = plain_tree.nodes.find(&.kind.case?).not_nil!
-    plain_assignment = plain_tree.resolve(plain_case.children.first)
-    plain_assignment.kind.assign?.should be_true
-    assignment_entry_text(plain, plain_assignment.span).should eq("item = value if enabled")
-    plain_rhs = plain_tree.resolve(plain_assignment.children.last)
-    plain_rhs.kind.if?.should be_true
-    assignment_entry_text(plain, plain_rhs.span).should eq("value if enabled")
-    plain_rhs.children.size.should eq(3)
-    plain_tree.resolve(plain_rhs.children.first).name.should eq("enabled")
-    plain_tree.resolve(plain_rhs.children[1]).name.should eq("value")
-    plain_tree.resolve(plain_rhs.children[2]).kind.nop?.should be_true
+  it "gives a grouped Case subject its suffix condition and refuses one without parentheses" do
+    source = "class AssignmentEntryCaseSubject\n def run(value, enabled)\n  case (item = value if enabled)\n  when 1\n   item\n  else\n   0\n  end\n end\nend\n"
+    grouped = assignment_entry_complete!(source, "grouped-case-subject-postfix")
+    tree = grouped.tree.not_nil!
+    subject = tree.resolve(tree.nodes.find(&.kind.case?).not_nil!.children.first)
+    subject.kind.expressions_paren?.should be_true
+    guard = tree.resolve(subject.children.first)
+    guard.kind.if?.should be_true
+    assignment_entry_text(grouped, guard.span).should eq("item = value if enabled")
+    guard.children.size.should eq(3)
+    tree.resolve(guard.children.first).name.should eq("enabled")
+    assignment = tree.resolve(guard.children[1])
+    assignment.kind.assign?.should be_true
+    assignment_entry_text(grouped, assignment.span).should eq("item = value")
+    tree.resolve(guard.children[2]).kind.nop?.should be_true
 
-    grouped_source = "class AssignmentEntryGroupedCaseSubject\n def run(value, enabled)\n  case (item = value) if enabled\n  when 1\n   item\n  else\n   0\n  end\n end\nend\n"
-    grouped = assignment_entry_complete!(grouped_source, "grouped-case-subject-postfix")
-    grouped_tree = grouped.tree.not_nil!
-    grouped_case = grouped_tree.nodes.find(&.kind.case?).not_nil!
-    grouped_subject = grouped_tree.resolve(grouped_case.children.first)
-    grouped_subject.kind.if?.should be_true
-    assignment_entry_text(grouped, grouped_subject.span).should eq("(item = value) if enabled")
-    grouped_subject.children.size.should eq(3)
-    grouped_tree.resolve(grouped_subject.children.first).name.should eq("enabled")
-    grouped_body = grouped_tree.resolve(grouped_subject.children[1])
-    grouped_body.kind.expressions_paren?.should be_true
-    assignment_entry_text(grouped, grouped_body.span).should eq("(item = value)")
-    grouped_assignment = grouped_tree.resolve(grouped_body.children.first)
-    grouped_assignment.kind.assign?.should be_true
-    assignment_entry_text(grouped, grouped_assignment.span).should eq("item = value")
-    grouped_tree.resolve(grouped_subject.children[2]).kind.nop?.should be_true
+    ["item = value if enabled", "(item = value) if enabled", "value unless enabled"].each do |written|
+      refused = assignment_entry_parse(source.sub("(item = value if enabled)", written), "case-subject-postfix")
+      refused.status.should eq(AdamasV2::ParseStatus::Rejected), written
+      refused.issue.not_nil!.message.should eq("a case subject takes no suffix condition")
+      refused.tree.should be_nil
+    end
   end
 
   it "admits right-associative local assignments in Proc value slots" do

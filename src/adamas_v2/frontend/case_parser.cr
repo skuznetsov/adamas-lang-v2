@@ -82,6 +82,7 @@ module AdamasV2
         if @session.empty_typed_hash_case_subject?(subject)
           @session.unsupported(@session.span_for(subject), "empty typed hashes are outside Case subject slots")
         end
+        reject_suffix_condition!(subject)
         consume_required_line_breaks!(context, "case subject requires a line break before its when arms")
 
         arms = [] of NodeRef
@@ -120,6 +121,19 @@ module AdamasV2
           end_span: ending.span
         )
       end
+    end
+
+    # `case a if b` and `case x = a if b` are errors, `case (a if b)` is not.
+    private def reject_suffix_condition!(subject : NodeRef) : Nil
+      node = node_for(subject)
+      while node.kind.assign? || node.kind.op_assign?
+        node = node_for(node.children.last)
+      end
+      return unless node.kind.if? || node.kind.unless?
+
+      condition = node_for(node.children[0]).span
+      return if condition.start_byte < node_for(node.children[1]).span.end_byte
+      @session.reject(condition, ParseIssueCode::UnexpectedToken, "a case subject takes no suffix condition")
     end
 
     private def reject_subjectless_case!(context : StatementContext) : Nil
@@ -205,6 +219,7 @@ module AdamasV2
               context,
               statements,
               loop_transfers_authorized,
+              ["when", "else", "end"],
               "when arm",
               "then requires one same-line statement or a line break"
             )
@@ -366,6 +381,7 @@ module AdamasV2
           context,
           statements,
           loop_transfers_authorized,
+          ["end"],
           "else arm",
           "else requires one same-line statement or a line break"
         )
@@ -428,6 +444,7 @@ module AdamasV2
       context : StatementContext,
       statements : StatementContinuation,
       loop_transfers_authorized : Bool,
+      stop_words : Array(String),
       construct : String,
       empty_message : String,
     ) : Array(NodeRef)
@@ -442,7 +459,7 @@ module AdamasV2
 
       statement = parse_case_arm_statement(context, statements, loop_transfers_authorized)
       consume_case_body_separators!(construct, context)
-      [statement]
+      [statement].concat(parse_body_until(context, statements, stop_words, construct, loop_transfers_authorized))
     end
 
     private def parse_case_arm_statement(

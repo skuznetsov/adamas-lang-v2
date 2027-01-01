@@ -532,7 +532,7 @@ module AdamasV2
       elsif command_arguments_ahead?(
               token,
               respect_binding: false,
-              allow_signed_numeric_argument: !expression_parse_context.macro_names?
+              allow_signed_argument: !expression_parse_context.macro_names?
             )
         parse_command_call(token, context, expression_parse_context)
       elsif expression_parse_context.macro_names?
@@ -2695,7 +2695,7 @@ module AdamasV2
       refuse_discard_read!(token) if token.kind.underscore? || token.value.in?("_?", "_!")
       if parenthesized_call_ahead?
         parse_direct_call(token, context, expression_parse_context)
-      elsif command_arguments_ahead?(token)
+      elsif command_arguments_ahead?(token, allow_signed_argument: !expression_parse_context.macro_names?)
         parse_command_call(token, context, expression_parse_context)
       elsif typed_local_declaration_ahead?(token, expression_parse_context)
         @typed_local_declarations.parse(token, context, expression_parse_context) do |initializer_context, initializer_expression_context|
@@ -2844,7 +2844,7 @@ module AdamasV2
       name : ParseToken,
       respect_binding : Bool = true,
       allow_parenthesized_argument : Bool = true,
-      allow_signed_numeric_argument : Bool = true,
+      allow_signed_argument : Bool = true,
     ) : Bool
       horizontal_gap = @session.raw_item_at(1).as?(ParseTrivia)
       return false unless horizontal_gap && horizontal_gap.kind.horizontal_space?
@@ -2875,17 +2875,32 @@ module AdamasV2
         return true if @out_arguments.command_argument_ahead?(following)
         return pointer_of_parenthesized_ahead?(following) if following.kind.keyword? && following.value == "pointerof"
         return false if !allow_parenthesized_argument && following.kind.left_paren?
-        if !allow_signed_numeric_argument && following.kind.in?(LexTokenKind::IntegerLiteral, LexTokenKind::FloatLiteral) &&
+        if !allow_signed_argument && following.kind.in?(LexTokenKind::IntegerLiteral, LexTokenKind::FloatLiteral) &&
            following.value.bytesize > 1 && following.value.byte_at(0).in?(0x2b_u8, 0x2d_u8)
           return false
         end
+        return true if following.kind.keyword? && ContextualNameGrammar.command_argument_value_keyword?(following.value)
+        return allow_signed_argument if following.kind.proc_arrow?
+        return true if command_prefix_argument?(following)
         ContextualNameGrammar.command_argument_keyword?(following.kind, following.value) ||
           following.kind.in?(LexTokenKind::Identifier, LexTokenKind::Underscore, LexTokenKind::Constant,
-            LexTokenKind::IntegerLiteral, LexTokenKind::FloatLiteral, LexTokenKind::StringLiteral, LexTokenKind::InstanceVariable,
-            LexTokenKind::LeftParen)
+            LexTokenKind::IntegerLiteral, LexTokenKind::FloatLiteral, LexTokenKind::StringLiteral, LexTokenKind::CharLiteral,
+            LexTokenKind::InstanceVariable, LexTokenKind::ClassVariable, LexTokenKind::LeftParen)
       else
         false
       end
+    end
+
+    # Signs that only start a value: `f !a`, `f ~a`, `f [a]` and `f ::A`.
+    # Crystal reads `a !~ b` as a comparison and `a :: B` as an error.
+    private def command_prefix_argument?(token : ParseToken) : Bool
+      return true if token.kind.in?(LexTokenKind::Tilde, LexTokenKind::LeftBracket)
+      return false unless token.kind.in?(LexTokenKind::Bang, LexTokenKind::DoubleColon)
+
+      following = token.span.end_byte
+      return true if following >= @session.revision.byte_size
+      byte = @session.revision.byte_at(following)
+      token.kind.bang? ? byte != 0x7e_u8 : !byte.in?(0x09_u8, 0x0a_u8, 0x0b_u8, 0x0c_u8, 0x0d_u8, 0x20_u8)
     end
 
     # In command-first-argument context Pin keeps `/=`, `//`, and slash

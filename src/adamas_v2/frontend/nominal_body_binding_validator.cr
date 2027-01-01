@@ -469,7 +469,8 @@ module AdamasV2
     private def validate_implicit_name!(node : SyntaxNode) : Nil
       name = node.name
       name_span = node.name_span
-      unless name && name_span && name != "_" && ContextualNameGrammar.local_binding_name?(name) &&
+      # `super` never names a local. ParenthesizedSuperOwnerFact checks its token.
+      unless name && name_span && name != "_" && (name == "super" || ContextualNameGrammar.local_binding_name?(name)) &&
              @layout.valid_identifier_spelling?(name) && @layout.span_matches?(name_span, name) &&
              @layout.span_matches?(node.span, name)
         raise ArgumentError.new("implicit Call name is not source-owned")

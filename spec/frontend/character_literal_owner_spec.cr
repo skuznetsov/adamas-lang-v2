@@ -215,7 +215,7 @@ describe "source-owned Char literal placement in method defaults" do
     character_owner_text(revision, value.span).should eq("'!'")
   end
 
-  it "refuses command-style Char arguments at the opening quote while preserving String arguments" do
+  it "owns a Char argument of a command like a String argument" do
     char_source = <<-CRYSTAL
       class CharacterCommandProbe
         def run
@@ -224,13 +224,13 @@ describe "source-owned Char literal placement in method defaults" do
       end
       CRYSTAL
     revision, result = character_owner_parse(char_source, "command-char")
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.tree.should be_nil
-    issue = result.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    span = issue.range.as(AdamasV2::SourceSpan)
-    span.validate_for!(revision)
-    span.start_byte.should eq(char_source.index("'!").not_nil!.to_i64)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    char_call = tree.nodes.find! { |node| node.kind.call? && node.name == "emit" }
+    char_call.call_form.should eq(AdamasV2::CallForm::ImplicitArguments)
+    argument = tree.resolve(char_call.children.last)
+    argument.kind.should eq(AdamasV2::SyntaxNodeKind::CharLiteral)
+    character_owner_text(revision, argument.span).should eq("'!'")
 
     string_source = <<-CRYSTAL
       class CharacterCommandProbe

@@ -386,7 +386,7 @@ module AdamasV2
     ALWAYS_OPENERS = {"annotation", "begin", "case", "class", "def", "enum", "lib", "macro", "module", "select", "struct"}
     CLOSING        = {")" => "(", "]" => "[", "}" => "{",
     }
-    PAIRS         = {"&&=", "||=", "//=", "<<=", ">>=", "...", "::", "&.", "&-=", "&+=", "&*=", "&-", "&+", "&*", "=>", "==", "!=", ">=", "<=", "&&", "||", "//", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", ".."}
+    PAIRS         = {"&&=", "||=", "//=", "<<=", ">>=", "...", "::", "&.", "&-=", "&+=", "&*=", "&-", "&+", "&*", "=>", "->", "==", "!=", ">=", "<=", "&&", "||", "//", "<<", ">>", "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", ".."}
     CONTROL_WORDS = {"begin", "break", "case", "def", "do", "else", "elsif", "end", "ensure", "for", "if", "macro", "next", "rescue", "return", "select", "then", "unless", "until", "when", "while", "yield"}
     @revision : SourceRevision
     @source_bytes : Bytes
@@ -542,6 +542,7 @@ module AdamasV2
         # arguments are comma-separated. Discover those spans first so the
         # parent scan does not claim the nested commas.
         discover_command_calls(candidate_nodes)
+        discover_annotation_named_arguments
         break unless @complete
         discover_calls
         break unless @complete
@@ -982,13 +983,19 @@ module AdamasV2
         )
         @annotations << fact
         @annotation_by_argument_opening[argument_opening_index.not_nil!] = fact if argument_opening_index
-        if inner_opening = argument_opening_index
-          discover_annotation_named_arguments(fact, inner_opening, @matching_delimiter[inner_opening])
-          return unless @complete
-        end
       end
     end
 
+    private def discover_annotation_named_arguments : Nil
+      @annotation_by_argument_opening.each do |opening_index, fact|
+        discover_annotation_named_arguments(fact, opening_index, @matching_delimiter[opening_index]?)
+        return unless @complete
+      end
+    end
+
+    # An annotation may leave out the commas after its values, so a label names
+    # an argument of `@[A(1 b: 2)]` too. In `@[A(b 1, c: 2)]` and `@[A(b c: 2)]`
+    # it belongs to the command call `b`, which has recorded it already.
     private def discover_annotation_named_arguments(
       annotation_fact : NamedCallArgumentsAnnotationFact,
       opening_index : Int32,
@@ -999,7 +1006,6 @@ module AdamasV2
         return
       end
       cursor = opening_index + 1
-      ternary_depth = 0_i32
       while cursor < closing_index.not_nil!
         token = @tokens[cursor]
         if token.text.in?("(", "[", "{", "@[")
@@ -1012,18 +1018,10 @@ module AdamasV2
           next
         end
 
-        if token.text == "?"
-          ternary_depth += 1
-          cursor += 1
-          next
-        elsif token.text == ":" && ternary_depth > 0
-          ternary_depth -= 1
-          cursor += 1
-          next
-        end
-
         colon = @tokens[cursor + 1]?
-        if ternary_depth == 0 && token.identifier && colon && colon.text == ":" && token.end_byte == colon.start_byte
+        if token.identifier && colon && colon.text == ":" && token.end_byte == colon.start_byte &&
+           (@tokens[cursor - 1].text.in?("(", ",") || command_value_ends_at?(cursor.to_i32 - 1)) &&
+           !@occurrences_by_key.has_key?(token.start_byte)
           @annotation_named_arguments << NamedCallArgumentsAnnotationNamedArgumentFact.new(
             annotation_fact.span,
             token.text,
@@ -1217,8 +1215,14 @@ module AdamasV2
     private def discover_command_calls(_candidate_nodes : Array(SyntaxNode)?) : Nil
       depths = command_delimiter_depths
       heads = [] of CommandNamedCallHead
+      annotation_end = -1
       @tokens.each_with_index do |token, index|
+        if @annotation_by_argument_opening.has_key?(index)
+          annotation_end = {annotation_end, @matching_delimiter[index]? || -1}.max
+        end
         next unless head = command_named_head_at(index.to_i32, depths)
+        # In `@[A(B c: 1)]` the value `B` is no command: the label names an argument of the annotation.
+        next if index < annotation_end && !@command_name_starts.includes?(token.start_byte)
         heads << head
       end
       return if heads.empty?
@@ -1314,7 +1318,7 @@ module AdamasV2
       following = @tokens[index + 1]?
       return nil unless following
       return nil if following.text == "(" && token.end_byte == following.start_byte
-      return nil if following.text.in?("{", "do", ")", "]", "}", ",", ";", ".", "&.", "::")
+      return nil if following.text.in?("{", "do", ")", "]", "}", ",", ";", ".", "&.")
       return nil unless !following.line_before && horizontal_source_gap?(token.end_byte, following.start_byte)
       return nil if following.text == ":" && token.end_byte == following.start_byte
       return nil if adamas_type_marker?(following) || !command_argument_start_after?(index, following)
@@ -1382,6 +1386,10 @@ module AdamasV2
       return true if following.identifier && (!KEYWORDS.includes?(following.text) ||
                      ContextualNameGrammar.command_argument_keyword_spelling?(following.text))
       return true if following.text == "&."
+      if following.text.in?("!", "~", "[", "->", "::", "@@") ||
+         (following.identifier && ContextualNameGrammar.command_argument_value_keyword?(following.text))
+        return @command_name_starts.includes?(@tokens[index].start_byte)
+      end
 
       if following.text.in?("-", "+", "*")
         operand = @tokens[index + 2]?
@@ -1460,6 +1468,12 @@ module AdamasV2
         if depths[cursor] == head.delimiter_depth
           if command_boundary?(cursor)
             break unless token.text == "do"
+            if proc_body_opening?(cursor.to_i32)
+              break unless body_end = @body_end_by_opener[cursor]?
+              last = body_end
+              cursor = body_end + 1
+              next
+            end
             # A call with a receiver leaves the block to the call around it,
             # but the body of a shorthand block such as `&.y` keeps it.
             owner = block_owners[cursor.to_i32]?
@@ -1472,11 +1486,11 @@ module AdamasV2
             cursor = block_end
             next
           end
-          if token.line_before
+          if token.line_before && !line_leading_dot?(cursor.to_i32)
             previous = @tokens[cursor - 1]?
             break unless previous && (previous.logical_operator? || previous.text.in?(",", "+", "-", "*", "/", "//", "&+", "&-", "&*", "=", "=>", "?", ":"))
           end
-          break if command_postfix_condition?(head, cursor.to_i32)
+          break if command_postfix_condition?(head, cursor.to_i32) || annotation_label_after_value?(head, cursor.to_i32)
           # In `a ? f 1 : 2` the colon ends the arguments of `f`.
           if token.text == "?"
             open_conditionals += 1
@@ -1522,7 +1536,13 @@ module AdamasV2
     # label `end:` only spell such a word.
     private def command_boundary?(index : Int32) : Bool
       text = @tokens[index].text
-      text == ";" || text.in?("do", "end", "else", "elsif", "rescue", "ensure", "when") && scope_keyword_at?(index)
+      text.in?(";", "%}") || text.in?("do", "end", "else", "elsif", "rescue", "ensure", "when") && scope_keyword_at?(index)
+    end
+
+    # A line that starts with `.name` goes on with the value before it.
+    private def line_leading_dot?(index : Int32) : Bool
+      following = @tokens[index + 1]?
+      @tokens[index].text == "." && following != nil && following.not_nil!.text != "."
     end
 
     private def conditional_colon?(head : CommandNamedCallHead, index : Int32) : Bool
@@ -1540,6 +1560,13 @@ module AdamasV2
       index == head.argument_start_index || @tokens[index - 1].text == "," || command_value_ends_at?(index - 1)
     end
 
+    # In `@[A(b 1 c: 2)]` the label ends the arguments of `b`.
+    private def annotation_label_after_value?(head : CommandNamedCallHead, index : Int32) : Bool
+      return false unless index > head.argument_start_index && @tokens[index + 1]?.try(&.text) == ":"
+      previous = @tokens[index - 1]
+      previous.text != "," && !@command_name_starts.includes?(previous.start_byte) && command_label_name?(head, index)
+    end
+
     # `foo a: 1 if ready` guards the whole call, so its arguments end before `if`.
     private def command_postfix_condition?(head : CommandNamedCallHead, index : Int32) : Bool
       token = @tokens[index]
@@ -1550,6 +1577,7 @@ module AdamasV2
     # Crystal attaches a brace block to the call right before it, so the block in
     # `foo a: b + c { 1 }` is part of the argument and not a block of `foo`.
     private def command_argument_brace_block?(head : CommandNamedCallHead, brace_index : Int32) : Bool
+      return true if proc_body_opening?(brace_index)
       name_index = brace_index - 1
       if @tokens[name_index]?.try(&.text) == ")"
         opening_index = @matching_delimiter[name_index]?
@@ -1565,10 +1593,22 @@ module AdamasV2
       previous.in?(".", "&.") || previous == "::" && name_index == brace_index - 1 || command_expression_call_name_at(name_index)
     end
 
+    # The `{` or `do` of `->{ a }`, `-> do a end` and `->(x : A) { x }` opens the
+    # body of a Proc literal and belongs to no call.
+    private def proc_body_opening?(index : Int32) : Bool
+      arrow_index = index - 1
+      if @tokens[arrow_index]?.try(&.text) == ")"
+        opening_index = @matching_delimiter[arrow_index]?
+        return false unless opening_index
+        arrow_index = opening_index - 1
+      end
+      arrow_index >= 0 && @tokens[arrow_index].text == "->"
+    end
+
     # `type if b` and `x.end if b` end a value with a word that is a keyword
     # elsewhere.
     private def command_value_ends_at?(index : Int32) : Bool
-      command_token_can_end_expression?(@tokens[index]?) || keyword_spelled_value?(index) ||
+      command_token_can_end_expression?(@tokens[index]?) || keyword_spelled_value?(index) || nilable_index_mark?(index) ||
         @tokens[index]?.try { |token| @type_value_ends.includes?(token.end_byte) } == true
     end
 
@@ -2023,9 +2063,7 @@ module AdamasV2
       head = @tokens[head_index]
       return false if separating_keyword?(head_index)
       return true if expression_atom_or_close?(head)
-      nilable_index_mark?(head_index) ||
-        head.text == ">" && head_index > 0 && @tokens[head_index - 1].text == "-" &&
-          @tokens[head_index - 1].end_byte == head.start_byte
+      nilable_index_mark?(head_index) || head.text == "->"
     end
 
     # `a[0]?` ends with a question mark that belongs to the index read.
