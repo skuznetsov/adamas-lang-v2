@@ -1085,7 +1085,7 @@ describe "parenthesized nominal method headers" do
     prior_reference.name.should eq("first")
   end
 
-  it "admits direct multiline defaults and typed instance variables but keeps nominal untyped multiline parameters denied" do
+  it "admits direct multiline defaults, typed instance variables and untyped parameters" do
     default_result = method_header_result("class Box\n  def f(value : Int32 = 1\n) : Int32\n    value\n  end\nend\n")
     default_result.status.should eq(AdamasV2::ParseStatus::Complete), default_result.issue.try(&.message)
     default_tree = default_result.tree.not_nil!
@@ -1095,13 +1095,20 @@ describe "parenthesized nominal method headers" do
       AdamasV2::SyntaxNodeKind::ParameterDefault,
     ])
 
-    method_header_assert_unsupported("class Box\n  def f(value\n) : Int32\n    value\n  end\nend\n")
+    untyped_result = method_header_result("class Box\n  def f(value\n) : Int32\n    value\n  end\nend\n")
+    untyped_result.status.should eq(AdamasV2::ParseStatus::Complete), untyped_result.issue.try(&.message)
+    untyped_result.tree.not_nil!.nodes.find(&.kind.method_parameter?).not_nil!.children.should be_empty
     ivar_result = method_header_result("class Box\n  def f(@value : Int32\n) : Int32\n    @value\n  end\nend\n")
     ivar_result.status.should eq(AdamasV2::ParseStatus::Complete), ivar_result.issue.try(&.message)
     ivar_tree = ivar_result.tree.not_nil!
     ivar_parameter = ivar_tree.nodes.find(&.kind.instance_variable_parameter?).not_nil!
     ivar_parameter.children.map { |ref| ivar_tree.resolve(ref).kind }.should eq([AdamasV2::SyntaxNodeKind::Path])
-    method_header_assert_unsupported("class Box\n  def f(value = 1\n) : Int32\n    value\n  end\nend\n")
+    untyped_default = method_header_result("class Box\n  def f(value = 1\n) : Int32\n    value\n  end\nend\n")
+    untyped_default.status.should eq(AdamasV2::ParseStatus::Complete), untyped_default.issue.try(&.message)
+    default_only = untyped_default.tree.not_nil!
+    default_only.nodes.find(&.kind.method_parameter?).not_nil!.children.map { |ref| default_only.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::ParameterDefault,
+    ])
   end
 
   it "keeps unmeasured comment, CRLF, and newline-before-comma gaps tree-free" do
@@ -1197,8 +1204,10 @@ describe "parenthesized nominal method headers" do
     ])
   end
 
-  it "does not widen the final-comma route to multiline untyped parameters" do
-    method_header_assert_tree_free("class Box\n  def f(value,\n  ) : Int32\n    value\n  end\nend\n")
+  it "admits a final comma after a multiline untyped parameter" do
+    result = method_header_result("class Box\n  def f(value,\n  ) : Int32\n    value\n  end\nend\n")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    result.tree.not_nil!.nodes.select(&.kind.method_parameter?).map(&.name).should eq(["value"])
   end
 
   it "admits a final comma after a multiline instance-variable parameter" do

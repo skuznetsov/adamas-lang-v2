@@ -59,6 +59,7 @@ describe "Verdicts on valid Crystal source" do
     expect_status([
       "lib A\n  fun def\nend", "lib A\n  fun foo = select\nend",
       "def a(b : T.class)\nend", "a.is_a?(T.class)", "def a(*b : *T)\nend",
+      "a = Union(T.class, Nil)", "def a(b : Array(T.class))\nend", "def a(b : {T.class, U})\nend", "alias A = Foo(T?.class)",
       "def a(& : (Pointer(T), U) ->)\nend", "struct A\n  @b : (self, K -> V)?\nend",
       "class A\n  B.c [Int8], D\nend", "class A\n  B.c\nend",
       "macro a?\nend", "macro a!(b)\nend", "macro +(b)\nend", "macro [](*b)\nend",
@@ -73,6 +74,7 @@ end),
     expect_status([
       "lib A\n  fun 1\nend", "lib A\n  fun foo = 1\nend",
       "def a(b : T.x)\nend", "def a(b : T.)\nend", "def a(b : T 1)\nend", "a.is_a?(T.b)", "a.is_a?(T 1)",
+      "a = Union(T.b, Nil)", "def a(b : Array(T.class?))\nend", "def a(b : {T.b, U})\nend", "a = Foo(T 1)",
       "class A\n  B 1\nend", "class A\n  B += 1\nend", "lib A\n  B.c\nend", "lib A\n  B =\nend",
       "macro 1\nend", "case 1\nwhen .1\n  1\nend",
     ], AdamasV2::ParseStatus::Rejected)

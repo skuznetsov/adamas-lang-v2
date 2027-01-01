@@ -114,7 +114,7 @@ module AdamasV2
         valid_restriction = if restriction
                               type_node?(restriction.kind) || @layout.experimental_adamas? && restriction.kind.proc_type?
                             else
-                              node.kind.method_parameter?
+                              true
                             end
         valid_children = if restriction
                            if default
@@ -122,11 +122,9 @@ module AdamasV2
                            else
                              children.size == 1 && children.first.ref == restriction.ref
                            end
-                         elsif node.kind.method_parameter?
+                         else
                            children.empty? && default.nil? ||
                              children.size == 1 && !default.nil? && first.try(&.ref) == default.not_nil!.ref
-                         else
-                           false
                          end
         parameter_end = if default
                           default.span.end_byte
@@ -149,9 +147,9 @@ module AdamasV2
                                 valid_method_parameter_colon_gap?(name_span, restriction.span) &&
                                   (!external_name || valid_external_parameter_colon_prefix?(name_span, restriction.span)) &&
                                   (!default || valid_parameter_default_gap?(restriction.span, default.span))
-                              elsif name_span && default && node.kind.method_parameter?
+                              elsif name_span && default
                                 valid_parameter_default_gap?(name_span, default.span)
-                              elsif name_span && node.kind.method_parameter? && children.empty?
+                              elsif name_span && children.empty?
                                 true
                               else
                                 false
@@ -373,10 +371,10 @@ module AdamasV2
       return false if separators.size > 1
       splats = elements.count(&.kind.method_splat_parameter?)
       return false if splats > 1 || splats > 0 && !separators.empty?
-      return false if !separators.empty? && !block_parameters.empty?
       if separator_index = separators.first?
-        return false if separator_index >= elements.size - 1
-        return false if parameters.empty? || parameter_facts.any?(&.untyped?)
+        # At least one named parameter stands between the separator and the
+        # end of the list or the block parameter.
+        return false if separator_index >= elements.size - block_parameters.size - 1
         positional_parameter_count = elements[0...separator_index].count do |element|
           !element.kind.method_keyword_separator?
         end
@@ -384,8 +382,6 @@ module AdamasV2
       else
         return false unless valid_required_default_order?(parameter_facts)
       end
-      has_untyped = parameter_facts.any?(&.untyped?)
-      return false if has_untyped && !@layout.line_terminator_free?(span.start_byte, span.end_byte)
 
       if span.start_byte == span.end_byte
         return parameters.empty? && result.nil? && forall.nil?

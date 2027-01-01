@@ -454,7 +454,8 @@ module AdamasV2
         end
         parameter = @nodes[parent_index_for_default]
         children = parameter.children
-        untyped_method_default = parameter.kind.method_parameter? && children.size == 1 && children.first == node.ref
+        untyped_method_default = parameter.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::InstanceVariableParameter) &&
+                                 children.size == 1 && children.first == node.ref
         typed_method_default = parameter.kind.method_parameter? && typed_parameter_default_slot?(children, node.ref)
         typed_instance_variable_default = parameter.kind.instance_variable_parameter? && typed_parameter_default_slot?(children, node.ref)
         unless untyped_method_default || typed_method_default || typed_instance_variable_default
@@ -1333,7 +1334,7 @@ module AdamasV2
           unless parameter.children.size == 1 && splat_child && splat_child.kind.method_parameter?
             raise ArgumentError.new("receiver-bearing MethodDef splats must wrap ordinary MethodParameter nodes")
           end
-        elsif !parameter.kind.method_parameter?
+        elsif !parameter.kind.in?(SyntaxNodeKind::MethodParameter, SyntaxNodeKind::MethodKeywordSeparator)
           raise ArgumentError.new("receiver-bearing MethodDef parameters must use ordinary MethodParameter nodes")
         end
       end

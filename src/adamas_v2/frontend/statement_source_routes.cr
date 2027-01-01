@@ -200,7 +200,8 @@ module AdamasV2
       return false if depth > @nodes.size
       declaration = node_at(declaration_index)
       return false unless declaration &&
-                          declaration.kind.in?(SyntaxNodeKind::MethodDef, SyntaxNodeKind::ClassDef, SyntaxNodeKind::ModuleDef)
+                          declaration.kind.in?(SyntaxNodeKind::MethodDef, SyntaxNodeKind::ClassDef,
+                            SyntaxNodeKind::ModuleDef, SyntaxNodeKind::EnumDef)
 
       member_index = declaration_index
       parent = parent_index[declaration_index]?
@@ -235,12 +236,20 @@ module AdamasV2
       end
 
       body = node_at(parent)
-      return false unless body && body.kind.nominal_body? && parent_index[member_index]? == parent
+      return false unless body && parent_index[member_index]? == parent &&
+                          (body.kind.nominal_body? || body.kind.enum_body?)
       owner_index = parent_index[parent]?
       return false unless owner_index && owner_index >= 0
       owner = node_at(owner_index)
-      return false unless owner && owner.kind.in?(SyntaxNodeKind::ClassDef, SyntaxNodeKind::ModuleDef) &&
-                          owner.children.last? == body.ref && valid_nominal_body_source_sequence(parent, owner_index)
+      return false unless owner && owner.children.last? == body.ref
+      if body.kind.enum_body?
+        # The declaration validator has checked the frame of the enum and
+        # the separators between its members.
+        return false unless owner.kind.enum_def? && body.children.includes?(member.ref)
+      else
+        return false unless owner.kind.in?(SyntaxNodeKind::ClassDef, SyntaxNodeKind::ModuleDef) &&
+                            valid_nominal_body_source_sequence(parent, owner_index)
+      end
 
       valid_declaration_route_to_root(owner_index, parent_index, depth + 1)
     end
@@ -331,6 +340,8 @@ module AdamasV2
                         "struct"
                       elsif child.kind.class_def?
                         "class"
+                      elsif child.kind.enum_def?
+                        "enum"
                       else
                         return false
                       end

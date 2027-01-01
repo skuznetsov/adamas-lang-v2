@@ -89,6 +89,7 @@ module AdamasV2
           root_c_export: root_c_export
         ).parse!(opening.not_nil!)
         closing = close
+        reject_setter_parameters!(name, parameters) if keyword.value == "def"
         @session.skip_horizontal_and_comments
       end
 
@@ -454,25 +455,6 @@ module AdamasV2
       )
     end
 
-    # These source shapes are parsed by the shared grammar but cannot be
-    # projected into the current MethodSignature layout. Keep this fact common
-    # to nominal and root MethodDef adapters.
-    def method_signature_layout_refusal(header : DefinitionHeaderParts) : Tuple(SourceSpan, String)?
-      layout = SyntaxSourceLayout.new(@session.revision)
-      has_untyped_parameter = header.parameters.any? do |parameter|
-        parameter.special_node.nil? && !parameter.name_token.nil? && parameter.restriction.nil?
-      end
-      if has_untyped_parameter &&
-         !layout.line_terminator_free?(header.signature_span.start_byte, header.signature_span.end_byte)
-        return {
-          header.signature_span,
-          "multiline method signatures are outside the SourceSpan slice",
-        }
-      end
-
-      nil
-    end
-
     # A default on a later line needs a nominal owner, with or without a
     # visibility modifier in front of the root definition.
     def root_multiline_default_refusal(header : DefinitionHeaderParts) : Tuple(SourceSpan, String)?
@@ -591,6 +573,21 @@ module AdamasV2
           composite: true
         )
       end
+    end
+
+    # `def size=(value)` takes at most one plain parameter. `[]=` is not a
+    # setter in this sense.
+    private def reject_setter_parameters!(name : DefinitionNameParts, parameters : Array(DefinitionParameterParts)) : Nil
+      return unless MethodDefinitionNameGrammar.setter_spelling?(name.kind, name.value)
+
+      if parameters.any? { |part| part.special_node.try { |ref| @session.node_for(ref).kind.method_block_parameter? } }
+        problem = "a block"
+      elsif parameters.size > 1 || parameters.any?(&.splat_token)
+        problem = "more than one parameter"
+      else
+        return
+      end
+      @session.reject(name.span, ParseIssueCode::UnexpectedToken, "setter method '#{name.value}' cannot have #{problem}")
     end
 
     private def reject_suffixed_setter_name!(name : ParseToken) : Nil

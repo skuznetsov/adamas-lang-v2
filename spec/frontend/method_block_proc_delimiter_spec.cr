@@ -250,7 +250,7 @@ describe "LF after a method block Proc output" do
     callback_use.name.should eq("callback")
   end
 
-  it "admits a wildcard Proc output before the LF signature close and keeps omitted and untyped controls" do
+  it "admits a wildcard Proc output before the LF signature close and keeps the omitted output refused" do
     source = "class CallbackHost\n def invoke(& : -> _\n) : Int32\n  1\n end\nend\n"
     tree = method_block_proc_delimiter_tree(source, "anonymous-wildcard-output-lf")
     method = tree.nodes.find { |node| node.kind.method_def? && node.name == "invoke" }.not_nil!
@@ -271,10 +271,11 @@ describe "LF after a method block Proc output" do
       "class CallbackHost\n def invoke(&callback : Int32 ->\n) : Int32\n  callback\n end\nend\n",
       "omitted-output-lf"
     )
-    method_block_proc_delimiter_unsupported(
+    mixed = method_block_proc_delimiter_tree(
       "class CallbackHost\n def invoke(value, &callback : Int32 -> Bool\n) : Int32\n  callback\n end\nend\n",
       "untyped-ordinary-before-block-formal-lf"
     )
+    mixed.nodes.find(&.kind.method_parameter?).not_nil!.children.should be_empty
   end
 
   it "rejects a missing close and keeps block-formal finality enforced" do

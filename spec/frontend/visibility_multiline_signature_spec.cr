@@ -260,17 +260,13 @@ describe "receiver-free visibility multiline signatures" do
     end
   end
 
-  it "keeps untyped layouts and root self-receiver wrappers refused" do
-    {
-      "untyped_multiline_private",
-      "default_rhs_linebreak_private",
-    }.each do |id|
-      row = visibility_multiline_signature_rows.find { |item| item["id"].as_s == id }.not_nil!
-      result = visibility_multiline_signature_parse(visibility_multiline_signature_source(row), id)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{id}: #{result.issue.try(&.message)}"
-      result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax), id
-      result.tree.should be_nil, id
-    end
+  it "keeps a line break before a default value refused" do
+    id = "default_rhs_linebreak_private"
+    row = visibility_multiline_signature_rows.find { |item| item["id"].as_s == id }.not_nil!
+    result = visibility_multiline_signature_parse(visibility_multiline_signature_source(row), id)
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    result.tree.should be_nil
   end
 
   it "parses a nullable tuple method result with a nil body" do

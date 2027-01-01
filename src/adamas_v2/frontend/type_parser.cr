@@ -766,6 +766,7 @@ module AdamasV2
           elsif delimiter.kind.colon?
             @session.unsupported(delimiter.span, "NamedTuple type syntax is outside the common type slice")
           else
+            @session.refuse_metaclass_type!(delimiter)
             @session.reject(delimiter.span, ParseIssueCode::UnexpectedToken, "expected ',' or '}' after tuple type element")
           end
         end
@@ -1029,6 +1030,7 @@ module AdamasV2
           elsif delimiter.kind.colon?
             @session.reject(delimiter.span, ParseIssueCode::UnexpectedToken, "named generic argument key must immediately precede ':'")
           else
+            @session.refuse_metaclass_type!(delimiter)
             @session.reject(delimiter.span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after generic type argument")
           end
         end

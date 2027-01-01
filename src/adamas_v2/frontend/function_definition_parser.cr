@@ -87,7 +87,7 @@ module AdamasV2
 
       if typed_profile
         build_typed_function(open, name, header, "def")
-      elsif refusal = @definitions.method_signature_layout_refusal(header) || root_method_projection_refusal(header)
+      elsif refusal = root_method_projection_refusal(header)
         @session.unsupported(refusal[0], refusal[1])
       else
         build_root_method(open, name, header)

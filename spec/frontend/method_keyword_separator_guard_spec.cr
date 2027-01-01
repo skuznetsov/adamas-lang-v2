@@ -389,12 +389,11 @@ describe "bare keyword-only separator tree guards" do
     end
   end
 
-  it "rejects a source-correct marked tree with an untyped suffix parameter" do
+  it "admits a source-correct marked tree with an untyped suffix parameter" do
     _source, tree, _marker = method_keyword_guard_complete_tree
     required = tree.nodes.find { |node| node.kind.method_parameter? && node.name == "required" }.not_nil!
-    expect_raises(ArgumentError) do
-      method_keyword_guard_forge_untyped_suffix(tree, required)
-    end
+    untyped = method_keyword_guard_forge_untyped_suffix(tree, required)
+    untyped.nodes.find { |node| node.kind.method_parameter? && node.name == "required" }.not_nil!.children.should be_empty
   end
 
   it "rejects a marker detached from the signature or method owner in the owner validator" do
@@ -421,7 +420,7 @@ describe "bare keyword-only separator tree guards" do
     end
   end
 
-  it "keeps untyped parameters outside the marker-specific typed corridor" do
+  it "admits untyped parameters on either side of the marker and refuses a trailing one" do
     ordinary = method_keyword_guard_parse(
       "class UntypedParameterPreservationProbe\n  def check(value)\n    value\n  end\nend\n",
       "untyped-preservation"
@@ -433,17 +432,15 @@ describe "bare keyword-only separator tree guards" do
       "class UntypedKeywordParameterGuardProbe\n  def check(value : Int32, *, required) : Int32\n    value\n  end\nend\n",
       "untyped-after-marker"
     )
-    marked.status.should eq(AdamasV2::ParseStatus::Unsupported), marked.issue.try(&.message)
-    marked.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    marked.tree.should be_nil
+    marked.status.should eq(AdamasV2::ParseStatus::Complete), marked.issue.try(&.message)
+    marked.tree.not_nil!.nodes.select(&.kind.method_parameter?).map { |node| {node.name, node.children.size} }.should eq([{"value", 1}, {"required", 0}])
 
     untyped_prefix = method_keyword_guard_parse(
       "class UntypedKeywordPrefixGuardProbe\n  def check(value, *, required : Bool) : Bool\n    required\n  end\nend\n",
       "untyped-before-marker"
     )
-    untyped_prefix.status.should eq(AdamasV2::ParseStatus::Unsupported), untyped_prefix.issue.try(&.message)
-    untyped_prefix.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    untyped_prefix.tree.should be_nil
+    untyped_prefix.status.should eq(AdamasV2::ParseStatus::Complete), untyped_prefix.issue.try(&.message)
+    untyped_prefix.tree.not_nil!.nodes.select(&.kind.method_parameter?).map { |node| {node.name, node.children.size} }.should eq([{"value", 0}, {"required", 1}])
 
     trailing = method_keyword_guard_parse(
       "class TrailingKeywordSeparatorGuardProbe\n  def check(value : Int32, *) : Int32\n    value\n  end\nend\n",
@@ -454,14 +451,13 @@ describe "bare keyword-only separator tree guards" do
     trailing.tree.should be_nil
   end
 
-  it "keeps receiver-qualified and top-level marker declarations outside the admitted owner" do
+  it "admits a marker in a receiver method and keeps top-level declarations outside" do
     receiver = method_keyword_guard_parse(
       "class ReceiverKeywordParameterGuardProbe\n  def self.check(value : Int32, *, required : Bool) : Bool\n    required\n  end\nend\n",
       "receiver-method"
     )
-    receiver.status.should eq(AdamasV2::ParseStatus::Unsupported), receiver.issue.try(&.message)
-    receiver.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    receiver.tree.should be_nil
+    receiver.status.should eq(AdamasV2::ParseStatus::Complete), receiver.issue.try(&.message)
+    receiver.tree.not_nil!.nodes.count(&.kind.method_keyword_separator?).should eq(1)
 
     top_level = method_keyword_guard_parse(
       "def check(value : Int32, *, required : Bool) : Bool\n  required\nend\n",

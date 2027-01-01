@@ -100,6 +100,7 @@ module AdamasV2
           end
         end
 
+        after_separator = false
         loop do
           unless token
             item = @session.current_item
@@ -108,11 +109,12 @@ module AdamasV2
           if token.kind.comma?
             @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected a definition parameter after ','")
           end
-          if @has_keyword_separator && !parameter_token?(token)
+          if @has_keyword_separator && !parameter_token?(token) && !(token.kind.bitwise_and? && !@policy.macro? && !after_separator)
             @session.unsupported(token.span, "keyword-only separator must be followed by a named parameter")
           end
 
           parameter = parse_parameter(token)
+          after_separator = parameter.requires_following_parameter
           parameters << parameter
           bind_parameter_after_default(parameter)
 
@@ -273,7 +275,8 @@ module AdamasV2
       if colon && line_terminator_in?(parameter_name_end, colon.span.start_byte)
         @session.reject(colon.span, ParseIssueCode::UnexpectedToken, "unexpected token: ':'")
       end
-      if colon.nil? && !horizontal_gap_only?(parameter_name_end, next_token_start_byte(parameter_name_end))
+      if colon.nil? && !horizontal_gap_only?(parameter_name_end, next_token_start_byte(parameter_name_end)) &&
+         (@policy.macro? || !signature_list_gap_supported?(parameter_name_end, next_token_start_byte(parameter_name_end)))
         @session.unsupported(internal.span, "multiline or commented untyped method signatures are outside the SourceSpan slice")
       end
       if external_name_token && colon && !horizontal_gap?(internal.span.end_byte, colon.span.start_byte)
@@ -291,13 +294,6 @@ module AdamasV2
       end
       if external_name_token && restriction.nil?
         @session.unsupported(external_name_token.span, "untyped external parameter aliases are outside the measured slice")
-      end
-      if @has_keyword_separator && restriction.nil? && !@policy.macro?
-        @session.unsupported(internal.span, "keyword-only method parameters require a type restriction")
-      end
-      if ivar && restriction.nil?
-        item = @session.current_item
-        @session.unsupported(item ? item.span : internal.span, "untyped instance-variable method parameters are outside the SourceSpan slice")
       end
       if restriction.nil?
         following = @session.current_token
@@ -335,7 +331,6 @@ module AdamasV2
     end
 
     private def parse_block_parameter(ampersand : ParseToken) : DefinitionParameterParts
-      @session.unsupported(ampersand.span, "typed block parameters after a keyword-only separator are outside the measured slice") if @has_keyword_separator
       @session.reject(ampersand.span, ParseIssueCode::UnexpectedToken, "method signature has more than one block parameter") if @has_block_parameter
       formal, name, restriction = MethodBlockParameterParser.new(@session, @expressions).parse!(ampersand)
       if name && @names.includes?(name)
@@ -358,7 +353,6 @@ module AdamasV2
       if following && following.kind.star? && star.span.end_byte == following.span.start_byte
         @session.unsupported(star.span, "double-splat definition parameters are outside the candidate AST projection")
       end
-      @session.unsupported(star.span, "keyword-only separator requires typed parameters") if @has_untyped_parameter && !@policy.macro?
       @session.unsupported(star.span, "method signature has more than one keyword-only separator") if @has_keyword_separator
       if @policy.macro?
         following = @session.peek_after_ignored(1).as?(ParseToken)

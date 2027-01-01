@@ -129,13 +129,13 @@ describe "parenthesized untyped method parameters" do
     body_value.name.should eq("value")
   end
 
-  it "classifies a multiline signature with a later untyped parameter as unsupported" do
+  it "admits a multiline signature with a later untyped parameter" do
     source = "class Box\n  def f(first : Int32,\n        second)\n    second\n  end\nend\n"
     result = untyped_method_parameter_result(source)
 
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    result.tree.should be_nil
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    parameters = untyped_method_parameter_nodes(result.tree.not_nil!)
+    parameters.map { |node| {node.name, node.children.size} }.should eq([{"first", 1}, {"second", 0}])
   end
 
   it "admits typed-only multiline signatures in the parenthesized header corridor" do
@@ -716,12 +716,13 @@ describe "parenthesized untyped method parameters" do
     body_value.name.should eq("value")
   end
 
-  it "keeps untyped instance-variable parameters outside this corridor" do
+  it "admits an untyped instance-variable parameter without a restriction child" do
     source = "class Box\n  def f(@value)\n    @value\n  end\nend\n"
     result = untyped_method_parameter_result(source)
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
-    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    result.tree.should be_nil
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    parameter = result.tree.not_nil!.nodes.find(&.kind.instance_variable_parameter?).not_nil!
+    parameter.name.should eq("value")
+    parameter.children.should be_empty
   end
 
   it "rejects a parameter whose missing restriction would hide its source colon" do

@@ -106,8 +106,7 @@ module AdamasV2
         @session.unsupported(prefix.receiver.not_nil!.span, "root receiver-qualified definitions are outside the parser slice")
       end
       refuse_unprojectable_header_parts!(header, context)
-      if refusal = @definitions.method_signature_layout_refusal(header) ||
-                   (context.top_level? ? @definitions.root_multiline_default_refusal(header) : nil)
+      if refusal = context.top_level? ? @definitions.root_multiline_default_refusal(header) : nil
         @session.unsupported(refusal[0], refusal[1])
       end
 
@@ -116,7 +115,7 @@ module AdamasV2
       end
       parameter_nodes = header.parameters.map do |parameter|
         if special = parameter.special_node
-          if receiver_ref && !(allow_typed_receiver_block_parameter && typed_method_block_parameter?(parameter))
+          if receiver_ref && !receiver_method_special?(parameter, allow_typed_receiver_block_parameter)
             @session.unsupported(@session.span_for(special), "receiver-qualified methods do not admit this special parameter form")
           end
           special
@@ -136,13 +135,12 @@ module AdamasV2
       result_type = header.result_type
 
       if receiver_ref
-        unless header.parameters.all? { |parameter| receiver_method_parameter?(parameter) ||
-               (allow_typed_receiver_block_parameter && typed_method_block_parameter?(parameter)) }
-          evidence = header.parameters.find do |parameter|
-            !receiver_method_parameter?(parameter) &&
-              !(allow_typed_receiver_block_parameter && typed_method_block_parameter?(parameter))
-          end
-            .try(&.name_token).try(&.span) || name.span
+        refused = header.parameters.find do |parameter|
+          !receiver_method_parameter?(parameter) &&
+            !receiver_method_special?(parameter, allow_typed_receiver_block_parameter)
+        end
+        if refused
+          evidence = refused.name_token.try(&.span) || name.span
           @session.unsupported(evidence, "receiver-qualified methods require ordinary parameters with supported restrictions")
         end
       end
@@ -199,9 +197,6 @@ module AdamasV2
       if parameter.external_name_token && parameter.restriction.nil?
         @session.unsupported(parameter.external_name_token.not_nil!.span, "untyped external method parameter names are outside the SourceSpan slice")
       end
-      if parameter.instance_variable && parameter.restriction.nil?
-        @session.unsupported(token.span, "untyped instance-variable method parameters are outside the SourceSpan slice")
-      end
 
       restriction = parameter.restriction
       default = parameter.default_value
@@ -233,6 +228,13 @@ module AdamasV2
       else
         true
       end
+    end
+
+    # A concrete method may own a keyword-only separator and a typed block.
+    private def receiver_method_special?(parameter : DefinitionParameterParts, concrete : Bool) : Bool
+      return false unless concrete && (special = parameter.special_node)
+
+      @session.node_for(special).kind.method_keyword_separator? || typed_method_block_parameter?(parameter)
     end
 
     private def typed_method_block_parameter?(parameter : DefinitionParameterParts) : Bool

@@ -161,8 +161,8 @@
       "file": "untyped_multiline_private.cr",
       "source_bytes": 69,
       "source_sha256": "d17eba1229c9bdbd9e55df9e797a9788e9262a2104744f36b7ace47b9e6a1b8b",
-      "expected_candidate_status": "unsupported",
-      "provenance": "authored-negative-control"
+      "expected_candidate_status": "complete",
+      "provenance": "authored-untyped-positive-control"
     },
     {
       "id": "default_rhs_linebreak_private",

@@ -122,21 +122,21 @@ describe "bare method keyword-only separator" do
     method_keyword_separator_assert_complete(source, "suffix-default-order", "check", ["before", "optional", "required"], 1)
   end
 
-  it "rejects untyped parameters on either side of the marker" do
-    method_keyword_separator_assert_unsupported(
+  it "admits untyped parameters on either side of the marker" do
+    method_keyword_separator_assert_complete(
       "class KeywordProbe\n  def check(value, *, required : Int32)\n  end\nend\n",
-      "untyped-prefix"
+      "untyped-prefix", "check", ["value", "required"], 1
     )
-    method_keyword_separator_assert_unsupported(
+    method_keyword_separator_assert_complete(
       "class KeywordProbe\n  def check(value : Int32, *, required)\n  end\nend\n",
-      "untyped-suffix"
+      "untyped-suffix", "check", ["value", "required"], 1
     )
   end
 
-  it "rejects receiver-qualified methods, duplicate markers, and a trailing marker" do
-    method_keyword_separator_assert_unsupported(
+  it "admits receiver-qualified methods and rejects duplicate markers and a trailing marker" do
+    method_keyword_separator_assert_complete(
       "class KeywordProbe\n  def self.check(value : Int32, *, required : Int32) : Int32\n    required\n  end\nend\n",
-      "receiver"
+      "receiver", "check", ["value", "required"], 1
     )
     method_keyword_separator_assert_unsupported(
       "class KeywordProbe\n  def check(first : Int32, *, second : Int32, *, third : Int32)\n  end\nend\n",

@@ -1082,9 +1082,17 @@ module AdamasV2
       opening : Int32,
     ) : Bool
       name_index = opening - 1
+      # A setter name ends in `=`, as in `def size=(` and `def []=(`.
+      if name_index > 1 && tokens[name_index].text == "=" &&
+         tokens[name_index - 1].end_byte == tokens[name_index].start_byte
+        name_index -= 1
+      end
+      name_index -= 1 if name_index > 1 && tokens[name_index].text == "?" && tokens[name_index - 1].text == "]"
+      index_name = name_index > 1 && tokens[name_index].text == "]" && tokens[name_index - 1].text == "["
+      name_index -= 1 if index_name
       return false if name_index < 1
       method_name = tokens[name_index]
-      if method_name.identifier
+      if method_name.identifier || index_name
         return true if tokens[name_index - 1].text.in?("def", "fun", "macro")
 
         return name_index >= 3 && tokens[name_index - 1].text == "." &&

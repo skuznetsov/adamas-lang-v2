@@ -918,20 +918,9 @@ describe "shared definition headers" do
       )
     end
 
-    untyped_source = "def f(\nfirst, second)\n  1\nend\n"
-    untyped_result = common_definition_header_parse(untyped_source, "root-untyped-after-open-lf")
-    untyped_result.status.should eq(AdamasV2::ParseStatus::Unsupported), untyped_result.issue.try(&.message)
-    untyped_issue = untyped_result.issue.not_nil!
-    untyped_issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
-    untyped_result.tree.should be_nil
-    untyped_result.root.should be_nil
-    untyped_open = untyped_source.index("(\n").not_nil!.to_i64
-    common_definition_header_assert_span(
-      untyped_result,
-      untyped_issue.range.as(AdamasV2::SourceSpan),
-      untyped_open,
-      "(\nfirst, second)"
-    )
+    untyped = common_definition_header_parse("def f(\nfirst, second)\n  1\nend\n", "root-untyped-after-open-lf")
+    untyped.status.should eq(AdamasV2::ParseStatus::Complete), untyped.issue.try(&.message)
+    untyped.tree.not_nil!.nodes.select(&.kind.method_parameter?).map(&.name).should eq(["first", "second"])
 
     [{"lf", "\n"}, {"crlf", "\r\n"}].each do |label, gap|
       source = "def copy(value : Int32) :#{gap}Int32\n  value\nend\n"
@@ -1217,7 +1206,7 @@ describe "shared definition headers" do
     {"external value : UInt64", "external", "external parameter names"},
     {"@value : UInt64", "@value", "instance variable parameters"},
     {"left : UInt64, *, right : UInt64", "*", "keyword-only separators"},
-    {"left, *, right : UInt64", "*", "keyword-only separator requires typed parameters"},
+    {"left, *, right : UInt64", "*", "keyword-only separators"},
   ].each do |formals, marker, message|
     it "locates an unsupported root formal in #{formals}" do
       source = "# café\ndef pick(#{formals}) : UInt64\n  1_u64\nend\n"
