@@ -992,6 +992,9 @@ module AdamasV2
       # A method name behind a dot and a local such as `type` are values, so
       # the colon behind them may separate two branches: `x ? a.def : 1`.
       return true if index > 0 && tokens[index - 1].text.in?(".", "&.")
+      # `getter type : T` declares the name `type` in a command argument.
+      return true if index > 0 && !token.line_before && tokens[index - 1].identifier &&
+                     ContextualNameGrammar.command_argument_keyword_spelling?(token.text)
       ContextualNameGrammar.ordinary_local_keyword_spelling?(token.text) &&
         (typed_local_target_position?(tokens, index) || !can_end_expression?(tokens[index - 1]))
     end

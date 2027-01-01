@@ -1583,7 +1583,10 @@ module AdamasV2
         dot = @session.current_token
         break unless dot && dot.kind.dot?
         @session.consume_item
-        name = @session.current_token
+        name = with_method_name_tokens { @session.current_token }
+        if name.nil? && method_name_after_newlines?(expression_parse_context.macro_names?)
+          @session.unsupported(dot.span, "a method name on the line after its dot is outside the parser slice")
+        end
         if name && name.kind.left_bracket? && @session.node_for(expression_ref).kind.implicit_block_receiver?
           if access = parse_index_access_after(expression_ref, context, expression_parse_context, dot.span)
             value = index_access_value(expression_ref, access)
@@ -1631,20 +1634,31 @@ module AdamasV2
           ))
           next
         end
-        unless name && generic_receiver_method_name?(name, expression_parse_context.macro_names?)
+        unless name && (generic_receiver_method_name?(name, expression_parse_context.macro_names?) ||
+               ContextualNameGrammar.when_receiver_operator_name?(name.kind, name.value))
           if @session.in_receiver_shorthand_body? && name && name.value.in?("as", "is_a?", "responds_to?")
             @session.unsupported(name.span, "special receiver shorthand suffix is outside the admitted expression slice")
+          end
+          if name && name.kind.left_bracket?
+            @session.unsupported(name.span, "an index method name after '.' is outside the parser slice")
           end
           item = @session.current_item
           @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after '.'")
         end
 
-        receiver_command_arguments = command_arguments_ahead?(name,
-          respect_binding: false,
-          allow_parenthesized_argument: false)
-        @session.consume_item
+        operator_name = ContextualNameGrammar.when_receiver_operator_spelling?(name.value)
+        receiver_command_arguments = with_method_name_tokens do
+          command_ahead = command_arguments_ahead?(name,
+            respect_binding: false,
+            allow_parenthesized_argument: false)
+          @session.consume_item
+          command_ahead
+        end
         if assignment = @session.peek_after_ignored(0).as?(ParseToken)
           if assignment.kind.assign?
+            if operator_name
+              @session.reject(assignment.span, ParseIssueCode::InvalidAssignmentTarget, "an operator call is not an assignment target")
+            end
             if receiver_shorthand_marker_on_receiver_spine?(expression_ref)
               @session.unsupported(assignment.span, "writes on receiver shorthand expressions are outside the index-read slice")
             end
@@ -1664,6 +1678,9 @@ module AdamasV2
         receiver_span = @session.span_for(expression_ref)
         property_span = @session.source_span(receiver_span.start_byte, name.span.end_byte)
         if operator = @op_assignments.operator_after_expression_span(property_span)
+          if operator_name
+            @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "an operator call is not an assignment target")
+          end
           if receiver_shorthand_marker_on_receiver_spine?(expression_ref)
             @session.unsupported(operator.span, "writes on receiver shorthand expressions are outside the index-read slice")
           end
@@ -1705,6 +1722,7 @@ module AdamasV2
                 expression_parse_context: expression_parse_context.fresh_expression_boundary,
                 allow_block_argument: true
               )
+              refuse_named_operator_arguments!(name, arguments) if operator_name
               receiver_span = @session.span_for(expression_ref)
               call_form = if shorthand
                             arguments.size == 1 ? CallForm::ReceiverParenthesizedShorthand : CallForm::ReceiverParenthesizedShorthandWithArguments
@@ -1728,6 +1746,7 @@ module AdamasV2
           @session.skip_horizontal_and_comments
           slot = @shorthand_blocks.receiver_command_argument_slot(expression_ref, name)
           arguments = parse_command_argument_list(context, expression_parse_context, slot)
+          refuse_named_operator_arguments!(name, arguments) if operator_name
           last_argument = arguments.last || raise ArgumentError.new("receiver command parsed without an argument")
           expression = ExpressionValue.node(@session.append(
             SyntaxNodeKind::Call,
@@ -2019,6 +2038,37 @@ module AdamasV2
           @session.unsupported(unsupported.span, "postfix composition on a typed array literal is outside the expression slice")
         end
       end
+    end
+
+    private def method_name_after_newlines?(macro_names : Bool) : Bool
+      offset = 0
+      while @session.raw_item_at(offset).is_a?(ParseTrivia)
+        offset += 1
+      end
+      following = @session.raw_item_at(offset).as?(ParseToken)
+      return false unless following
+
+      following.kind.keyword? || following.kind.left_bracket? || generic_receiver_method_name?(following, macro_names) ||
+        ContextualNameGrammar.when_receiver_operator_name?(following.kind, following.value)
+    end
+
+    # `x.//(y)`: right after a dot a slash spells a method name and never
+    # opens a regex.
+    private def with_method_name_tokens(& : -> T) : T forall T
+      item = @session.raw_item_at(0)
+      if item && item.span.start_byte < @session.revision.byte_size &&
+         @session.revision.byte_at(item.span.start_byte) == '/'.ord.to_u8
+        @session.with_multiplicative_tokens { yield }
+      else
+        yield
+      end
+    end
+
+    private def refuse_named_operator_arguments!(name : ParseToken, arguments : Array(NodeRef)) : Nil
+      return if name.kind == LexTokenKind::Tilde
+      return unless arguments.any? { |argument| @session.node_for(argument).kind.named_argument? }
+
+      @session.unsupported(name.span, "named arguments of an operator call are outside the parser slice")
     end
 
     private def generic_receiver_method_name?(token : ParseToken, macro_names : Bool = false) : Bool
@@ -2741,9 +2791,10 @@ module AdamasV2
            following.value.bytesize > 1 && following.value.byte_at(0).in?(0x2b_u8, 0x2d_u8)
           return false
         end
-        following.kind.in?(LexTokenKind::Identifier, LexTokenKind::Underscore, LexTokenKind::Constant,
-          LexTokenKind::IntegerLiteral, LexTokenKind::FloatLiteral, LexTokenKind::StringLiteral, LexTokenKind::InstanceVariable,
-          LexTokenKind::LeftParen)
+        ContextualNameGrammar.command_argument_keyword?(following.kind, following.value) ||
+          following.kind.in?(LexTokenKind::Identifier, LexTokenKind::Underscore, LexTokenKind::Constant,
+            LexTokenKind::IntegerLiteral, LexTokenKind::FloatLiteral, LexTokenKind::StringLiteral, LexTokenKind::InstanceVariable,
+            LexTokenKind::LeftParen)
       else
         false
       end

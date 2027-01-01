@@ -172,8 +172,9 @@ describe "source-authenticated wrapping-add syntax tree" do
     end
   end
 
-  it "does not admit receiver, direct-call, or unary forms through the binary addition rule" do
-    expect_raises(ArgumentError) { wrapping_add_receiver_wire_tree }
+  it "admits a receiver call, but no direct or unary form, next to the binary addition rule" do
+    tree = wrapping_add_receiver_wire_tree
+    tree.resolve(tree.root).call_form.should eq(AdamasV2::CallForm::ReceiverParenthesized)
     expect_raises(ArgumentError) { wrapping_add_direct_wire_tree }
     expect_raises(ArgumentError) { wrapping_add_unary_wire_tree }
   end

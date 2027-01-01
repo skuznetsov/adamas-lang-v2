@@ -833,7 +833,7 @@ module AdamasV2
       operator_form = operator && form.operator?
       tilde_receiver_shorthand_form = name == "~" &&
                                       (form.receiver_parenthesized_shorthand? || form.receiver_parenthesized_shorthand_with_arguments?)
-      receiver_operator_form = operator && !wrapping_operator &&
+      receiver_operator_form = operator &&
                                (form.receiver? || form.receiver_parenthesized? || form.receiver_command_arguments? ||
                                 tilde_receiver_shorthand_form)
       when_operator_receiver_form = ContextualNameGrammar.when_receiver_operator_spelling?(name) &&

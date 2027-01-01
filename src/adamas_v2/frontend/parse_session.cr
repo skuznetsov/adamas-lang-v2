@@ -405,9 +405,9 @@ module AdamasV2
       end
     end
 
-    def with_brace_call_block_tokens(&block : -> NodeRef) : NodeRef
+    def with_brace_call_block_tokens(&block : -> T) : T forall T
       @cursor.with_brace_call_block_tokens do
-        yield.as(NodeRef)
+        yield
       end
     end
 

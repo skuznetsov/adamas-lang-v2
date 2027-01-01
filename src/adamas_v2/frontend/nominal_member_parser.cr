@@ -2,6 +2,9 @@ module AdamasV2
   # Keeps nominal member dispatch and visibility ownership separate from the
   # declaration headers and from ParserRun's legacy expression grammar.
   private class NominalMemberParser
+    ACCESSORS = %w(getter getter? getter! setter class_getter class_getter? class_getter! class_setter
+      class_property class_property? class_property! property? property!)
+
     @session : ParseSession
     @expressions : ExpressionParser
     @macro_declarations : MacroDeclarationParser
@@ -85,7 +88,7 @@ module AdamasV2
         return parse_class_variable_assignment(token)
       end
 
-      if token.kind.identifier? && token.value == "getter"
+      if token.kind.identifier? && token.value == "getter" && single_typed_getter_ahead?
         return parse_getter(token)
       end
 
@@ -116,7 +119,83 @@ module AdamasV2
 
     private def declaration_identifier_ahead? : Bool
       following = @session.peek_after_ignored(1).as?(ParseToken)
-      following.try(&.kind.identifier?) == true
+      following ? accessor_name?(following) && !accessor_label_ahead? : false
+    end
+
+    # `property name: value` passes a named argument; a declared name is
+    # separated from the colon before its type.
+    private def accessor_label_ahead? : Bool
+      @session.with_scan_decision(LexScanDecision::DelimitedListIndex) do
+        name = visibility_expression_token_offset(1)
+        next false unless name
+
+        @session.raw_item_at(name + 1).as?(ParseToken).try(&.kind.colon?) == true
+      end
+    end
+
+    private def accessor_name?(token : ParseToken) : Bool
+      token.kind.identifier? || ContextualNameGrammar.command_argument_keyword?(token.kind, token.value)
+    end
+
+    # `getter name : Type` has its own shape. A default value, a second name
+    # or a block makes the line an ordinary accessor command.
+    private def single_typed_getter_ahead? : Bool
+      # The type of a declaration is scanned here only for its end, so the
+      # delimiters of types, defaults and blocks are all tokens.
+      @session.with_scan_decision(LexScanDecision::DelimitedListIndex) do
+        @session.with_brace_call_block_tokens do
+          name = visibility_expression_token_offset(1)
+          colon = visibility_expression_token_offset(name + 1) if name
+          # `getter name: value` passes a named argument.
+          next false unless name && colon && colon > name + 1
+
+          @session.raw_item_at(colon).as?(ParseToken).try(&.kind.colon?) == true && type_ends_statement?(colon)
+        end
+      end
+    end
+
+    private def type_ends_statement?(offset : Int32) : Bool
+      depth = 0
+      type_expected = true
+      loop do
+        offset += 1
+        item = @session.raw_item_at(offset)
+        if trivia = item.as?(ParseTrivia)
+          return true if depth == 0 && !type_expected && trivia.kind.newline?
+          next
+        end
+        return true unless following = item.as?(ParseToken)
+
+        case following.kind
+        when .left_paren?, .left_bracket?
+          depth += 1
+        when .left_brace?
+          return false if depth == 0 && !type_expected
+          depth += 1
+        when .right_paren?, .right_bracket?, .right_brace?
+          depth -= 1
+          return true if depth < 0
+        else
+          if depth == 0
+            return false if following.kind.assign? || following.kind.keyword? && following.value == "do"
+            return true if following.kind.semicolon?
+            # `getter x : A, B -> C` is one Proc type.
+            return false if following.kind.comma? && second_accessor_after?(offset)
+          end
+        end
+        type_expected = following.kind.in?(LexTokenKind::Pipe, LexTokenKind::ProcArrow, LexTokenKind::Comma)
+      end
+    end
+
+    private def second_accessor_after?(comma_offset : Int32) : Bool
+      offset = comma_offset
+      loop do
+        offset += 1
+        item = @session.raw_item_at(offset)
+        next if item.is_a?(ParseTrivia)
+        following = item.as?(ParseToken)
+        return !!(following && (following.kind.identifier? || following.kind.keyword?))
+      end
     end
 
     private def parenthesized_call_ahead? : Bool
@@ -159,7 +238,7 @@ module AdamasV2
         return
       end
 
-      pending = [root]
+      pending = accessor_command?(root_node) ? accessor_arguments_without_defaults(root_node) : [root]
       until pending.empty?
         node = @session.node_for(pending.pop)
         # Annotation applications and complete template controls have their
@@ -214,6 +293,18 @@ module AdamasV2
           @session.unsupported(node.span, "nominal expression form is outside the ordinary local-statement slice")
         end
         pending.concat(node.children) unless node.kind.path?
+      end
+    end
+
+    # `getter a = 1, b : Int32 = 2`: each argument names an accessor, and its
+    # value is an ordinary assignment operand.
+    private def accessor_command?(node : SyntaxNode) : Bool
+      node.kind.call? && node.call_form.try(&.implicit_arguments?) == true && ACCESSORS.includes?(node.name)
+    end
+
+    private def accessor_arguments_without_defaults(call : SyntaxNode) : Array(NodeRef)
+      call.children.reject do |argument|
+        @session.node_for(argument).kind.in?(SyntaxNodeKind::Assign, SyntaxNodeKind::TypedLocalDeclaration)
       end
     end
 
@@ -308,7 +399,7 @@ module AdamasV2
       statements : StatementContinuation,
       context : StatementContext,
     ) : NodeRef
-      expression = if typed_visibility_getter_ahead?
+      expression = if typed_visibility_getter_ahead? && single_typed_getter_ahead?
                      getter = @session.current_token.not_nil!
                      parse_getter(getter, context)
                    else
@@ -338,7 +429,7 @@ module AdamasV2
         offset = visibility_expression_token_offset(1)
         next false unless offset
         name = @session.raw_item_at(offset).as?(ParseToken)
-        next false unless name && name.kind.identifier?
+        next false unless name && accessor_name?(name)
 
         colon_offset = visibility_expression_token_offset(offset + 1)
         colon_offset ? @session.raw_item_at(colon_offset).as?(ParseToken).try(&.kind.colon?) == true : false
@@ -535,7 +626,7 @@ module AdamasV2
         item = @session.current_item
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a getter name")
       end
-      unless name.kind.identifier?
+      unless accessor_name?(name)
         @session.unsupported(name.span, "getter name form is outside the SourceSpan slice")
       end
       @session.consume_item

@@ -1307,7 +1307,7 @@ module AdamasV2
       return nil unless token && command_expression_call_name_at(index)
       return nil if definition_name_token?(index) || token.text.in?("def", "fun", "macro")
       # Exact input-type markers can precede another parameter and its colon.
-      return nil if token.text.in?("type", "of") && @adamas_type_syntax_starts.try(&.includes?(token.start_byte))
+      return nil if adamas_type_marker?(token)
       # `[] of T` and `{} of K => V` name element types.
       return nil if token.text == "of" && index > 0 && !token.line_before && @tokens[index - 1].text.in?("]", "}")
 
@@ -1317,7 +1317,7 @@ module AdamasV2
       return nil if following.text.in?("{", "do", ")", "]", "}", ",", ";", ".", "&.", "::")
       return nil unless !following.line_before && horizontal_source_gap?(token.end_byte, following.start_byte)
       return nil if following.text == ":" && token.end_byte == following.start_byte
-      return nil unless command_argument_start_after?(index, following)
+      return nil if adamas_type_marker?(following) || !command_argument_start_after?(index, following)
 
       receiver = nil.as(SourceSpan?)
       call_form = CallForm::ImplicitArguments
@@ -1344,6 +1344,10 @@ module AdamasV2
       )
     end
 
+    private def adamas_type_marker?(token : NamedCallArgumentsToken) : Bool
+      token.text.in?("type", "of") && @adamas_type_syntax_starts.try(&.includes?(token.start_byte)) == true
+    end
+
     private def command_argument_start_after?(index : Int32, following : NamedCallArgumentsToken) : Bool
       return true if following.text == "<literal>" || following.text == "("
       return command_symbol_argument_after?(index, following) if following.text == ":"
@@ -1354,7 +1358,8 @@ module AdamasV2
         return horizontal_source_gap?(following.end_byte, opening.start_byte)
       end
 
-      return true if following.identifier && !KEYWORDS.includes?(following.text)
+      return true if following.identifier && (!KEYWORDS.includes?(following.text) ||
+                     ContextualNameGrammar.command_argument_keyword_spelling?(following.text))
       return true if following.text == "&."
 
       if following.text == "&"

@@ -31,6 +31,16 @@ module AdamasV2
       name.in?("for", "of", "out", "type", "uninitialized", "union", "verbatim")
     end
 
+    # `foo type`: a word that is a name in expressions also starts the first
+    # argument of a command call. `foo out x` passes a C output argument.
+    def self.command_argument_keyword?(kind : LexTokenKind, name : String) : Bool
+      kind.keyword? && command_argument_keyword_spelling?(name)
+    end
+
+    def self.command_argument_keyword_spelling?(name : String) : Bool
+      ordinary_local_keyword_spelling?(name) && name != "out"
+    end
+
     def self.typed_local_target?(kind : LexTokenKind, name : String) : Bool
       kind.identifier? || ordinary_local_keyword?(kind, name)
     end

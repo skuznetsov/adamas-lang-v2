@@ -67,7 +67,7 @@ module AdamasV2
 
     private def parse_argument : NodeRef
       name = @session.current_token
-      unless name && name.kind.identifier?
+      unless name && (name.kind.identifier? || ContextualNameGrammar.command_argument_keyword?(name.kind, name.value))
         item = @session.current_item
         @session.unsupported(item ? item.span : @session.eof_span, "nominal Property arguments must start with an identifier")
       end
