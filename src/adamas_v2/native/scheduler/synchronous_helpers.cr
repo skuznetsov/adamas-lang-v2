@@ -94,17 +94,20 @@ module AdamasV2
       dst = allocate(call, helper.output)
       base = @frame.slots
       previous = @frame.borrowed?
+      previous_slots = @frame.borrowed_slots.dup
       actuals = args.map_with_index do |arg, index|
         kind = helper.params[index][1]
         if kind == Kind::ByteSlice
           view = byte_slice(arg)
           @frame.borrowed = true
+          view.backing.try { |id| @frame.borrowed_slots << id }
           view
         else
           typed_value(arg, kind)
         end
       end
       @frame.borrowed = previous
+      @frame.borrowed_slots = previous_slots
       lower_sync_helper(call, helper, dst, actuals)
       @frame.slots = base
       frame_value(dst, helper.output)
@@ -130,7 +133,7 @@ module AdamasV2
       @frame.helper_return = target
       helper.params.each_with_index do |(param, kind), i|
         slot = allocate(call, kind)
-        @frame.locals[param] = Local.new(slot, kind, kind == Kind::ByteSlice ? @frame : nil)
+        @frame.locals[param] = Local.new(slot, kind, kind == Kind::ByteSlice ? @frame : nil, backing: actuals.try(&.[i].backing))
         emit(assign_value(slot, actuals[i])) if actuals
       end
       in_source_tree(helper.tree) do

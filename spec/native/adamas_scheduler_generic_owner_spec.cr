@@ -61,8 +61,8 @@ describe "G6c ownership and loan boundaries" do
     {"pair = {p, 1}\n0", "cannot be copied or escape"},
     {"copy = p\ncopy.bias", "cannot be copied or escape"},
     {"x = p.payload\nx.size", "owned field cannot be copied"},
-    {"x = p.payload.move\nx.size", "owned field cannot be copied"},
-    {"p.payload.release\n0", "owned field cannot be copied"},
+    {"x = p.payload.move\np.payload.size", "moved or released"},
+    {"p.payload.release\np.release\n0", "moved or released"},
     {"p = p.move\n0", "move requires a fresh local"},
     {"q = p.move\np.bias", "moved or released"},
     {"q = p.move\np.payload.size", "moved or released"},
@@ -79,7 +79,7 @@ describe "G6c ownership and loan boundaries" do
     {"scope do\nchild = spawn do\np.bias\nend\nchild.join\nend", "cannot be captured"},
     {"l = p.borrow\nscope do\nchild = spawn do\nl.payload.size\nend\nchild.join\nend", "cannot be captured"},
     {"p.payload.slice.lines.each do |line|\np.release\nend\n0", "while a byte slice is borrowed"},
-    {"match ByteBuffer.new(5)\nwhen ok(other) then other.size\nelse -1\nend", "exclusive task buffer"},
+    {"match ByteBuffer.new(5)\nwhen ok(p) then p.size\nelse -1\nend", "fresh local"},
     {"q = Channel(Packet(ByteBuffer)).new\n0", "not a copyable scheduled value type"},
     {"a = StaticArray(Packet(ByteBuffer), 2).new(p)\n0", "not a copyable scheduled value type"},
   }.each do |body, reason|
@@ -115,11 +115,9 @@ describe "G6c ownership and loan boundaries" do
     OwnerHost.refuse_descriptor(source, "exact owning specialization Packet(Packet(ByteBuffer))")
   end
 
-  it "admits one stored leaf and prevents erasure, duplication and indirect storage" do
+  it "rejects erased parameters and indirect storage" do
     {
-      {"@bias : Int32", "store exactly one"},
-      {"@a : T, @b : T", "store exactly one"},
-      {"@a : Packet(T), @b : T", "store exactly one"},
+      {"@bias : Int32", "store each owning parameter"},
       {"@a : T, @q : Channel(Int32)", "cannot also store"},
       {"@a : T[2]", "copyable elements"},
       {"@a : Tuple(T, Int32)", "cannot store"},

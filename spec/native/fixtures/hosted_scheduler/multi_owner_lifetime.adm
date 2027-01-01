@@ -1,0 +1,107 @@
+struct Pair(T)
+  getter left : T
+  getter right : T
+  getter check : Int32
+  def initialize(@left : T, @right : T, @check : Int32)
+  end
+end
+
+enum FieldError
+  Interrupted
+end
+
+async def finish_field(mode : Int32, started : Channel(Int32)) : Int32 fails FieldError
+  if mode == 1
+    fail => FieldError::Interrupted
+  end
+  if mode == 2
+    started.send(20)
+    sleep_ms(5000)
+  end
+  0
+end
+
+async def reversed_owners(mode : Int32, started : Channel(Int32)) : Int32 fails (AllocationError | FieldError)
+  scope do
+    a = try ByteBuffer.new(11)
+    b = try ByteBuffer.new(17)
+    pair = Pair(ByteBuffer).new(b.move, a.move, try await finish_field(mode, started))
+    part = pair.left.move
+    part.capacity * 100 + pair.right.capacity + pair.check
+  end
+end
+
+async def inline_owners() : Int32 fails AllocationError
+  scope do
+    pair = Pair(ByteBuffer).new((try ByteBuffer.new(11)), (try ByteBuffer.new(17)), 0)
+    pair.left.capacity * 100 + pair.right.capacity + pair.check
+  end
+end
+
+async def hold_pair(pair : Pair(ByteBuffer), entered : Channel(Int32)) : Int32
+  entered.send(pair.left.capacity + pair.right.capacity)
+  sleep_ms(5000)
+  pair.left.capacity + pair.right.capacity
+end
+
+async def handed(entered : Channel(Int32), mode : Int32) : Int32 fails AllocationError
+  scope do
+    a = try ByteBuffer.new(11)
+    b = try ByteBuffer.new(17)
+    pair = Pair(ByteBuffer).new(b.move, a.move, 0)
+    if mode == 5
+      # The root and handed already occupy two of the 64 task slots.
+      i = 0
+      while i < 62
+        parked = spawn do
+          entered.receive
+        end
+        i += 1
+      end
+    end
+    task = hold_pair(pair.move, entered)
+    marker = entered.receive
+    task.cancel
+    rows = Task.all_settled(task)
+    match rows[0]
+    when ok then -1200
+    when cancelled then marker
+    end
+  end
+end
+
+fun multi_owner_lifetime(mode : Int32) : Int32
+  scope do
+    started = Channel(Int32).new
+    if mode == 0 || mode == 1
+      match await reversed_owners(1 - mode, started)
+      when ok(value) then value
+      when FieldError::Interrupted then -29
+      when AllocationError::InvalidSize(size) then -100 - size
+      when AllocationError::OutOfMemory(size) then -200 - size
+      end
+    elsif mode == 3
+      task = reversed_owners(2, started)
+      marker = started.receive
+      task.cancel
+      rows = Task.all_settled(task)
+      match rows[0]
+      when ok then -1000
+      when cancelled then marker
+      else -1100
+      end
+    elsif mode == 2
+      match await inline_owners()
+      when ok(value) then value
+      when AllocationError::InvalidSize(size) then -100 - size
+      when AllocationError::OutOfMemory(size) then -200 - size
+      end
+    else
+      match await handed(started, mode)
+      when ok(value) then value
+      when AllocationError::InvalidSize(size) then -100 - size
+      when AllocationError::OutOfMemory(size) then -200 - size
+      end
+    end
+  end
+end

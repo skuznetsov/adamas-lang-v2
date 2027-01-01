@@ -112,6 +112,7 @@ module AdamasV2
         frame_words: @after.report.frame_words - @before.report.frame_words,
         heap_peak_bytes: numeric_delta(left_heap.try(&.peak_bytes), right_heap.try(&.peak_bytes)),
         total_peak_bytes: numeric_delta(@before.total_peak_bytes, @after.total_peak_bytes),
+        heap_owner_slots: left_heap && right_heap ? right_heap.owner_slots.to_i64 - left_heap.owner_slots.to_i64 : nil,
         heap_transfers: left_heap && right_heap ? right_heap.transfers.to_i64 - left_heap.transfers.to_i64 : nil,
         heap_sites: left_heap && right_heap ? right_heap.sites.size.to_i64 - left_heap.sites.size.to_i64 : nil,
       }
@@ -128,7 +129,8 @@ module AdamasV2
                end
       heap_changed = if left_heap.nil? || right_heap.nil?
                        nil
-                     elsif heap_site_facts(@before, left_heap) != heap_site_facts(@after, right_heap) || left_heap.transfers != right_heap.transfers
+                     elsif heap_site_facts(@before, left_heap) != heap_site_facts(@after, right_heap) ||
+                           left_heap.transfers != right_heap.transfers || left_heap.owner_slots != right_heap.owner_slots
                        true
                      elsif left_heap.peak_bytes && right_heap.peak_bytes
                        left_heap.peak_bytes != right_heap.peak_bytes
@@ -284,6 +286,7 @@ Dynamic heap (requested ByteBuffer payload, allocator metadata excluded)"
       end
       peak = heap.peak_bytes ? "#{heap.peak_bytes} bytes" : "unknown"
       io.puts "    #{label}  heap payload peak bound #{peak}, #{heap.transfers} static transfer sites"
+      io.puts "      owner slots: #{heap.owner_slots}" if heap.owner_slots > 1
       io.puts "      #{heap.reason}"
       heap.sites.each do |site|
         io << "      " << output.location(site.location) << "  " << site.operation << "  requested ByteBuffer capacity bound "

@@ -87,7 +87,7 @@ module AdamasV2
         io << "#define AD_HAS_READ " << (@has_read ? 1 : 0) << "\n"
         io << "#define AD_HAS_READ_BUFFER 1\n" if @has_read_buffer
         io << "#define AD_HAS_BUFFER_PAIRS 1\n" if @has_buffer_pairs
-        io << "#define AD_HAS_OWNED_BUFFER 1\n" if @has_owned_buffer
+        io << "#define AD_HAS_OWNED_BUFFER 1\n#define AD_OWNER_SLOTS #{@owner_slots}\n" if @has_owned_buffer
         io << "#define AD_BORROWED_INPUT 1\n" if @borrowed_input
         io << "#define AD_HAS_EXACT_READ 1\n" if @has_exact_read
         io << "#define AD_HAS_RECORD_READ 1\n" if @has_record_read
@@ -113,7 +113,9 @@ module AdamasV2
         # Avoid duplicating the local switch in straight-line or solo code.
         quantum = fuse && @has_spawn && @has_loop
         io << "#define AD_IO_SPAN 1\n" if quantum && (@has_read || @has_write)
-        @storage.emit(io, admission_fds, @has_mux) if no_alloc?
+        # Extra owner descriptors multiply by the task count. Reuse the
+        # proven frame and launch bounds under the same 64 KiB stack cap.
+        @storage.emit(io, admission_fds, @has_mux) if no_alloc? || @owner_slots > 1
         io << RUNTIME << "\n"
         unless @static_arrays.empty?
           SchedulerStaticArrayLayout.emit_carriers(io)

@@ -24,7 +24,7 @@ module AdamasV2
       @steps.each_with_index.all? do |action, pc|
         if pc == at || pc == later
           pause = "t->pc = #{pc + 1}; "
-          release = "#{pause}ad_buffer_release(r, t);"
+          release = "#{pause}ad_owned_drop(r, t, 0);"
           action == (pc == at ? pause : release) && other.steps[pc] == (pc == at ? release : pause)
         else
           action == other.steps[pc]
@@ -62,7 +62,7 @@ module AdamasV2
     private def heap_window(window : HeapWindow?, node : SyntaxNode, name : String,
                             first : Int32, from : Int32) : HeapWindow?
       facts = @facts.not_nil!
-      return if @frame.owned.try(&.name) != name || @frame.borrowed? || heap_mentions?(node, name)
+      return if advice_owner_name != name || @frame.borrowed? || heap_mentions?(node, name)
       window ||= HeapWindow.new(name)
       if !window.launch && !window.pause && node.kind.call? && node.name == "yield_now" &&
          node.child_count == 0 && @cases.size == first + 1

@@ -4,7 +4,7 @@ module AdamasV2
       binding = @frame.locals[node.name]?
       reject(node, "unknown or uninitialized scheduled local '#{node.name}'") unless binding
       if binding.kind.owns_buffer?
-        owner_binding(node)
+        owner_place(node)
         reject(node, "an owned buffer cannot be copied or escape, use move or slice")
       end
       reject(node, "a task-local read buffer cannot be copied or captured") if binding.kind == Kind::ReadBuffer
@@ -75,10 +75,13 @@ module AdamasV2
       when .bool_literal?
         return Value.new(node.value == "true" ? "1" : "0", Kind::Bool)
       when .expressions_paren?
-        return expression(args.first, allow_outcome: allow_outcome) if args.size == 1
+        return expression(args.first, allow_outcome: allow_outcome, bind_owner: bind_owner) if args.size == 1
       when .try_propagation?
         result = propagate_join(node, expression(args.first, allow_outcome: true))
-        reject(node, "try on an owned buffer requires a fresh local") if result.kind == Kind::OwnedBytes && !bind_owner
+        if result.kind == Kind::OwnedBytes
+          reject(node, "try on an owned buffer requires a fresh local") unless bind_owner
+          return result.copy_with(owner_slots: [reserve_owner(node)])
+        end
         return result
       when .not?
         return Value.new("(!#{condition(args.first)})", Kind::Bool)
@@ -168,7 +171,10 @@ module AdamasV2
             if readable_buffer?(args.first)
               index = integer(args.last)
               # The index can launch a worker that takes this owner.
-              readable_buffer?(args.first)
+              if slot = buffer_slot(args.first)
+                # The private prefix loop assumes one immutable backing.
+                return output(node) { |dst| "#{select_owner(slot)}ad_buffer_get(r, t, #{index}, #{dst});" }
+              end
               return local_output(node, prefix_slot(args.last)) do |dst, private_step|
                 # The allocated word is in range. Expose its literal operand
                 # to the private loop so a promoted destination stays local.
@@ -247,7 +253,7 @@ module AdamasV2
       end
       if args.empty? && node.name.in?("size", "capacity") && readable_buffer?(receiver)
         field = node.name == "size" ? "read_count" : "read_capacity"
-        return output(node) { |dst| "t->v[#{dst}] = t->#{field};" }
+        return output(node) { |dst| "#{select_owner(buffer_slot(receiver))}t->v[#{dst}] = t->#{field};" }
       end
       if node.name.in?("split", "lines") && slice_operand?(receiver)
         reject(node, "a byte iterator requires an immediate each block")
@@ -298,9 +304,9 @@ module AdamasV2
         end
         reject(node, "unknown scheduled Channel operation")
       end
-      if args.empty? && (field = owner_field(node))
-        reject(node, "an owned field cannot be copied or moved out, borrow it through the struct") if field.kind.owns_buffer?
-        return field
+      if args.empty? && (place = owner_place(node))
+        reject(node, "an owned field cannot be copied, use move or read it directly") if place.kind.owns_buffer?
+        return frame_value(place.base, place.kind)
       end
       object = expression(receiver)
       if row = object.kind.completion_row
@@ -461,14 +467,13 @@ module AdamasV2
       # An omitted entry must have no materialized call sites.
       raise ElisionFallback.new(:MaterializedWorker, "the candidate still needs a materialized worker entry") if worker.entry < 0
       transfer = [] of Int32
-      moves_buffer = false
+      moved = [] of Int32
       formal = 0
       args = children(call).map_with_index do |arg, index|
         kind = worker.params[index][1]
         if kind.owns_buffer?
-          moves_buffer = true
           formal += kind.width
-          next move_words(arg, kind)
+          next move_words(arg, kind, moved)
         end
         value = typed_value(arg, kind)
         if kind.descriptor?
@@ -481,15 +486,18 @@ module AdamasV2
       end.flatten
       mask = move_mask(call, transfer)
       @storage.body.launch(@cases.size, worker.node.ref)
-      launch = heap_launch(@cases.size, worker.node.ref, call, moves_buffer)
+      launch = heap_launch(@cases.size, worker.node.ref, call, moved)
       result = output(call, worker.task) do |dst|
         setup = args.map_with_index { |arg, index| "r->tasks[t->v[#{dst}]].v[#{index}] = #{arg};" }.join(" ")
         # Keep ownership in the parent until the launch succeeds. No
         # dispatch can intervene between admission and this handoff.
-        setup += " ad_owned_move(r, t, t->v[#{dst}]);" if moves_buffer
+        unless moved.empty?
+          setup += " static const uint8_t sources[] = {#{moved.join(", ")}};"
+          setup += " ad_owned_transfer(r, t, t->v[#{dst}], sources, #{moved.size});"
+        end
         "ad_spawn(r, t, #{worker.entry}, #{dst}, #{mask}); if (!r->error) { #{setup} }"
       end
-      @frame.owned = nil if moves_buffer
+      @frame.owners.reject! { |region| moved.includes?(region.slot) } unless moved.empty?
       result.copy_with(launch: launch)
     end
   end

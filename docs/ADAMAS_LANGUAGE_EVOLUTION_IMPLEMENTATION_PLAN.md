@@ -25,7 +25,7 @@ The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md) separates the target langua
 
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
-| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. G6a checks static array keys and scheduled value layouts. G6b exports generic value structs across Adamas modules. G6c checks one owned buffer per hosted task. | Prove independent field lifetimes, partial drop order and heap bounds before widening storage. |
+| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. G6a checks static array keys and scheduled value layouts. G6b exports generic value structs across Adamas modules. G6c checks move-only wrappers. G6d adds individual field moves, inferred reads and reverse partial cleanup. | Check last-use loan shortening and branch merges before admitting conditional moves. |
 | English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in` and `not in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
@@ -1129,7 +1129,7 @@ crystal spec spec/native/adamas_scheduler_linux_spec.cr -e "imported generic val
   Check nested metadata and byte projections before and after suspension.
   Move a multiword owner before, between and after other worker arguments.
   Read from a real descriptor to catch a shifted formal. Reject implicit
-  copies, stale names, projected moves, conflicting views, wrong concrete
+  copies, stale names, stale projections, conflicting views, wrong concrete
   types and `no alloc` ownership without publishing an artifact.
 * Suspend first in the last constructor field, then in the last worker
   argument after moving the wrapper. For each, check success, typed
@@ -1145,6 +1145,52 @@ crystal spec spec/native/adamas_scheduler_linux_spec.cr -e "imported generic val
 Rollback removes the owning specialization path, projections and loan
 bindings together. Preserve raw buffer cleanup, G6b copyable imports
 and the invocation-wide allocation guard.
+
+### G6d. Multiple owners and field moves
+
+At `878ec8e9` the second allocation and a repeated owning parameter
+each failed before execution. A single pointer and a scalar heap charge
+cannot distinguish equal-typed fields. [G6d](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6d-multiple-owners-and-field-moves)
+keeps a stable slot per live resource, an ordered cleanup list and
+compile-time provenance for owner-relative views.
+
+#### G6d verification
+
+Use the hosted toolchain and repeat the [G6c regression commands](#g6c-verification).
+
+```sh
+crystal spec spec/native/adamas_scheduler_multi_owner*_spec.cr
+crystal spec spec/cli/explain_heap_spec.cr
+```
+
+* Compare equal-sized buffers with different contents across two helper
+  arguments. Hold a view of one field while moving its sibling. Check
+  nested moves, reversed constructor inputs, worker remapping and slot
+  reuse. Reject stale aliases, partial whole moves, erased parameters,
+  conflicting loans and owning specializations under `no alloc`.
+* Trace native allocation attempts and frees by pointer and request
+  size in debug and release. Reverse the input order and interrupt the
+  third argument. Check the opposite order after moving out the first
+  field. Inject failure into the second inline allocation and require
+  exactly one free for the successful first allocation. Exhaust the
+  scheduler before launching a two-owner worker. Require the task
+  limit status and both frees, in parent order.
+* Index different-length siblings in both orders under a loop bound
+  derived from the longer buffer. Require a checked trap at the first
+  invalid index. Use the shorter bound as a successful control.
+* Check live capacity sums, partial handoff and repeated launches against
+  the reported upper bound. Round-trip a multi-owner baseline with a
+  peak above the single-owner limit. Keep unknown requests unbounded.
+* Pass a sibling slice through a suspended read into the extracted
+  field. Require the original and replacement bytes in the output.
+  Changing the slice to alias the destination must reject the write.
+  While two sibling buffers are live, match a third allocating read.
+  Check success, EOF, truncation and a failed descriptor read. Require
+  both previous buffers to retain their original bytes in every case.
+
+Rollback restores the G6c single-slot admission rules, expression
+lowering, heap accounting and task layout together. Retain the original
+whole-program allocation checks and copyable module profile.
 
 ## Iteration and additional language candidates
 

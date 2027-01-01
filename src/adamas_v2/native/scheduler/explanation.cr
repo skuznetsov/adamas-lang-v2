@@ -142,9 +142,9 @@ module AdamasV2
       bounds["Float64"] = FLOAT64_BYTES if @parse_float
       heap = if @has_owned_buffer
                waits = @has_io || @has_timer || @has_mux || @has_failure || @has_race || @has_settlement || @has_completions || @has_continuation
-               @heap_analysis.not_nil!.explanation(layout.task_capacity, @cases, waits, bounds)
+               @heap_analysis.not_nil!.explanation(layout.task_capacity, @owner_slots, @cases, waits, bounds)
              else
-               SchedulerHeapExplanation.empty
+               SchedulerHeapExplanation.empty(@owner_slots)
              end
       # A declared but uncalled worker has lowered code and no request.
       # Keep owned operations aligned with the heap traversal, including

@@ -22,7 +22,7 @@ module AdamasV2
         view = byte_slice(operand)
         @parse_slice = true
         output(node, kind) do |dst|
-          "ad_parse_slice(r, t, #{view.code}, #{view.words[1]}, #{floating ? 1 : 0}, #{dst});"
+          "#{select_owner(view.backing)}ad_parse_slice(r, t, #{view.code}, #{view.words[1]}, #{floating ? 1 : 0}, #{dst});"
         end
       else
         value = expression(operand)

@@ -29,10 +29,12 @@ module AdamasV2
     # An unnamed view can be live while lowering sibling arguments, a
     # subslice bound or an index. A read in one of those operands would
     # replace the prefix before the earlier operand is consumed.
-    private def borrowing_bytes(&)
+    private def borrowing_bytes(backing : Int32? = nil, &)
       previous = @frame.borrowed?
+      added = backing && @frame.borrowed_slots.add?(backing)
       @frame.borrowed = true
       result = yield
+      @frame.borrowed_slots.delete(backing) if backing && added
       @frame.borrowed = previous
       result
     end
@@ -43,18 +45,26 @@ module AdamasV2
       if node.kind.var?
         binding = @frame.locals[node.name.not_nil!]
         reject(node, "a byte slice cannot be captured by another task") unless binding.owner.same?(@frame)
-        return frame_value(binding.slot, Kind::ByteSlice)
+        return frame_value(binding.slot, Kind::ByteSlice).copy_with(backing: binding.backing)
       end
       parts = children(node)
       source = parts.shift
       reject(node, "slice expects an optional offset and length") if parts.size > 2
-      parent = readable_buffer?(source) ? ["0", "t->read_count"] : byte_slice(source).words
-      borrowing_bytes do
+      # Keep provenance in the compiler. Slice words still carry just
+      # offset and length, including across nested helper calls.
+      if readable_buffer?(source)
+        parent = ["0", "t->read_count"]
+        backing = buffer_slot(source)
+      else
+        view = byte_slice(source)
+        parent, backing = view.words, view.backing
+      end
+      borrowing_bytes(backing) do
         offset = parts.empty? ? "0" : integer(parts.first)
         count = parts.size == 2 ? integer(parts.last) : "0"
         output(node, Kind::ByteSlice) do |dst|
-          "ad_slice_make(r, t, #{parent[0]}, #{parent[1]}, #{offset}, #{count}, #{parts.size < 2 ? 1 : 0}, #{dst});"
-        end
+          "#{select_owner(backing)}ad_slice_make(r, t, #{parent[0]}, #{parent[1]}, #{offset}, #{count}, #{parts.size < 2 ? 1 : 0}, #{dst});"
+        end.copy_with(backing: backing)
       end
     end
 
@@ -82,7 +92,7 @@ module AdamasV2
       @frame.slots = base
       cursor = allocate(source, Kind::ByteSlice)
       emit(assign_value(cursor, view))
-      borrowing_bytes do
+      borrowing_bytes(view.backing) do
         # Snapshot before entering the loop, even for a mutable local.
         separator = "-1"
         unless lines
@@ -96,9 +106,9 @@ module AdamasV2
         @has_loop = true
         start = reserve
         done = local_loop(start) do
-          loop_handler(block, field, [Kind::ByteSlice], start, "each")
+          loop_handler(block, field, [Kind::ByteSlice], start, "each", view.backing)
         end
-        @cases[start] = "t->pc = ad_slice_next(r, t, #{cursor}, #{field}, #{separator}) ? #{start + 1} : #{done};"
+        @cases[start] = "#{select_owner(view.backing)}t->pc = ad_slice_next(r, t, #{cursor}, #{field}, #{separator}) ? #{start + 1} : #{done};"
       end
       @frame.slots = base
       finish("0") if tail
@@ -106,11 +116,11 @@ module AdamasV2
 
     private def slice_index(node : SyntaxNode, receiver : SyntaxNode, arg : SyntaxNode) : Value
       view = byte_slice(receiver)
-      borrowing_bytes do
+      borrowing_bytes(view.backing) do
         index = integer(arg)
         # Deliberately outside PrefixRead. Its loop proof is relative to
         # the whole buffer and would discard the inner slice's bounds.
-        output(node) { |dst| "ad_slice_get(r, t, #{view.code}, #{view.words[1]}, #{index}, #{dst});" }
+        output(node) { |dst| "#{select_owner(view.backing)}ad_slice_get(r, t, #{view.code}, #{view.words[1]}, #{index}, #{dst});" }
       end
     end
   end

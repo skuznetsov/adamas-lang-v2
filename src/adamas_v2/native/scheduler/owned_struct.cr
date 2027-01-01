@@ -1,53 +1,93 @@
 module AdamasV2
   private class SchedulerProgram
-    # Project from a live local or a lexical loan. A projection containing
-    # the owner is an intermediate path only, never a copyable expression.
-    private def owner_field(node : SyntaxNode) : Value?
-      return unless node.kind.call? && node.child_count == 1 &&
-                    node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)
-      receiver = children(node).first
-      if binding = owner_binding(receiver)
-        object = frame_value(binding.slot, binding.kind)
-      else
-        object = owner_field(receiver)
+    # base is the metadata word in the current frame. offset is relative
+    # to the owning root, so two getters of one field share one capability.
+    private record OwnerPlace, root : String, base : Int32, offset : Int32, kind : Kind
+
+    private def live_regions(place : OwnerPlace) : Array(OwnedRegion)
+      @frame.owners.select do |r|
+        r.name == place.root && r.offset >= place.offset && r.offset < place.offset + place.kind.width
       end
-      return unless object && object.kind.owns_buffer? && (index = object.kind.readers[node.name]?)
-      check_visible_types(node, @reader_types[{object.kind, node.name.not_nil!}]?)
-      project_field(node, object, index)
     end
 
-    # Writable destinations continue to require a directly owned buffer.
+    private def require_complete(node : SyntaxNode, place : OwnerPlace) : Array(OwnedRegion)
+      regions = live_regions(place)
+      if regions.size != place.kind.owner_offsets.size
+        reject(node, "a partially moved or released struct cannot be moved or borrowed as a whole")
+      end
+      regions.sort_by(&.offset)
+    end
+
+    # A direct projection is an inferred read. Walking through a partial
+    # parent is legal as long as the selected subtree is still live.
+    private def owner_place(node : SyntaxNode) : OwnerPlace?
+      if node.kind.var?
+        binding = @frame.locals[node.name]?
+        return unless binding && binding.kind.owns_buffer?
+        reject(node, "an owned buffer cannot be captured by another task") unless binding.owner.same?(@frame)
+        place = binding.loan || OwnerPlace.new(node.name.not_nil!, binding.slot, 0, binding.kind)
+      else
+        return unless node.kind.call? && node.child_count == 1 &&
+                      node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)
+        parent = owner_place(children(node).first)
+        return unless parent && parent.kind.owns_buffer? && (index = parent.kind.readers[node.name]?)
+        check_visible_types(node, @reader_types[{parent.kind, node.name.not_nil!}]?)
+        delta = parent.kind.fields.first(index).sum(&.width)
+        place = OwnerPlace.new(parent.root, parent.base + delta, parent.offset + delta, parent.kind.fields[index])
+      end
+      if place.kind.owns_buffer? && live_regions(place).empty?
+        reject(node, "a moved or released buffer cannot be used again")
+      end
+      place
+    end
+
+    # Projected buffers allow reads only. Writable destinations still
+    # require a directly owned buffer, obtained by moving the field out.
     private def readable_buffer?(node : SyntaxNode) : Bool
-      read_buffer?(node) || owner_field(node).try(&.kind) == Kind::OwnedBytes
+      read_buffer?(node) || owner_place(node).try(&.kind) == Kind::OwnedBytes
+    end
+
+    private def buffer_slot(node : SyntaxNode) : Int32?
+      place = owner_place(node)
+      live_regions(place).first.slot if place && place.kind == Kind::OwnedBytes
     end
 
     private def owner_type_name(kind : Kind) : String
       kind.name.gsub(Kind::OwnedBytes.name, "ByteBuffer")
     end
 
-    # The buffer itself remains in the task's cleanup slot even if a
-    # later argument fails or suspends. Only metadata and a zero marker
-    # travel in frame words. A child takes the pointer after admission.
-    private def move_words(arg : SyntaxNode, kind : Kind) : Array(String)
+    private def move_words(arg : SyntaxNode, kind : Kind, slots : Array(Int32)) : Array(String)
       unless owned_operation?(arg, "move")
         reject(arg, "#{owner_type_name(kind)} requires an explicit move")
       end
       source = children(arg).first
-      binding = @frame.locals[source.name.not_nil!]
-      unless binding.kind == kind
+      place = owner_place(source).not_nil!
+      unless place.kind == kind
         reject(arg, "a move requires the exact owning specialization #{owner_type_name(kind)}")
       end
-      consume_owned(source, pending: true)
-      kind == Kind::OwnedBytes ? ["0"] : frame_value(binding.slot, kind).words
+      consume_owned(source).each { |region| slots << region.slot }
+      kind == Kind::OwnedBytes ? ["0"] : frame_value(place.base, kind).words
     end
 
     private def construct_owner(node : SyntaxNode, kind : Kind, args : Array(SyntaxNode)) : Value
       reject(node, "wrong number of scheduled value fields") unless args.size == kind.fields.size
+      slots = [] of Int32
       words = args.map_with_index do |arg, i|
         field = kind.fields[i]
-        field.owns_buffer? ? move_words(arg, field) : typed_value(arg, field).words
+        next typed_value(arg, field).words unless field.owns_buffer?
+        while arg.kind.expressions_paren? && arg.child_count == 1
+          arg = children(arg).first
+        end
+        if field == Kind::OwnedBytes && arg.kind.try_propagation?
+          fresh = expression(arg, bind_owner: true)
+          reject(arg, "an owning field requires a fresh ByteBuffer") unless fresh.kind == field
+          slots.concat(fresh.owner_slots.not_nil!)
+          ["0"]
+        else
+          move_words(arg, field, slots)
+        end
       end.flatten
-      Value.new(words, kind)
+      Value.new(words, kind, owner_slots: slots)
     end
   end
 end

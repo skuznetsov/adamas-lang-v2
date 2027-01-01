@@ -48,13 +48,22 @@ module AdamasV2
       @has_write = @has_write_all = true
       explain_await(site, node, Kind::Task, "io", error) if @facts
       output(node, outcome_type(error)) do |dst|
-        "ad_write_all(r, t, #{object.code}, #{view.code}, #{view.words[1]}, #{dst});"
+        "#{select_owner(view.backing)}ad_write_all(r, t, #{object.code}, #{view.code}, #{view.words[1]}, #{dst});"
+      end
+    end
+
+    private def check_buffer_write(node : SyntaxNode, destination : SyntaxNode) : Nil
+      return unless @frame.borrowed?
+      slot = buffer_slot(destination)
+      unless slot && !@frame.borrowed_slots.empty? && !@frame.borrowed_slots.includes?(slot)
+        reject(node, "cannot replace the buffer while a byte slice is borrowed or a struct loan is live")
       end
     end
 
     private def read_into(site : SyntaxNode, node : SyntaxNode, allow_outcome : Bool) : Value
-      reject(node, "cannot replace the buffer while a byte slice is borrowed") if @frame.borrowed?
       args = children(node)
+      # Report a conflicting loan even when the destination is a projection.
+      check_buffer_write(node, args[1]) if args.size >= 2
       exact = node.name == "read_exactly_into"
       if exact
         reject(node, "read_exactly_into requires match or try") unless allow_outcome
@@ -69,7 +78,7 @@ module AdamasV2
       object = expression(receiver)
       reject(receiver, "await #{node.name} requires a descriptor") unless object.kind.descriptor?
       limit = args.size == 3 ? integer(args[2]) : "t->read_capacity"
-      owned_buffer?(args[1]) # The bound may move the destination to a worker.
+      selection = select_owner(buffer_slot(args[1])) # Recheck after a potentially consuming bound.
       # The bound can suspend or transfer the receiver descriptor. Record the
       # read only after both operands have been lowered.
       descriptor_access(receiver, object.descriptor_slot.not_nil!, false)
@@ -79,10 +88,10 @@ module AdamasV2
         @has_exact_read = true
         error = Kind::ExactReadError
         explain_await(site, node, Kind::Task, "io", error) if @facts
-        return output(node, outcome_type(error)) { |dst| "ad_read_into(r, t, #{object.code}, #{dst}, #{limit}, AD_READ_EXACT);" }
+        return output(node, outcome_type(error)) { |dst| "#{selection}ad_read_into(r, t, #{object.code}, #{dst}, #{limit}, AD_READ_EXACT);" }
       end
       explain_await(site, node, Kind::Task, "io") if @facts
-      value = output(node) { |dst| "ad_read_into(r, t, #{object.code}, #{dst}, #{limit}, AD_READ_PREFIX);" }
+      value = output(node) { |dst| "#{selection}ad_read_into(r, t, #{object.code}, #{dst}, #{limit}, AD_READ_PREFIX);" }
       @read_resumes << @cases.size
       value
     end

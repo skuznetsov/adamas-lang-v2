@@ -193,12 +193,15 @@ module AdamasV2
           end
           branch = reserve
           matched = @cases.size
-          owned_name = nil.as(String?)
           if value.kind.outcome && value.kind.variants["ok"].first == Kind::OwnedBytes && parsed.first.key == 0
             reject(header, "an owned result requires an unguarded ok(name) arm") if guard || bindings.size != 1
             owned_name = bindings.first.name
-            @frame.heap.try { |heap| heap.owner = pending_capacity }
             reject(header, "a buffer requires a fresh local") if locals.has_key?(owned_name)
+            # Only this arm owns the successful allocation. Prior arms
+            # have left their scopes and cannot consume outer owners.
+            owner_slot = available_owner(header)
+            add_owner(owner_slot, owned_name, 0)
+            @frame.heap.try { |heap| heap.owners[owner_slot] = pending_capacity.not_nil! }
           end
           bindings.each do |binding|
             if binding.kind == Kind::OwnedBytes
@@ -218,7 +221,7 @@ module AdamasV2
           end
           body_start = @cases.size
           @pattern_bindings << bindings.map(&.name).to_set
-          statements(children(body).flat_map { |part| sequence(part) }, tail, arm, owned_name)
+          statements(children(body).flat_map { |part| sequence(part) }, tail, arm)
           @pattern_bindings.pop
           skip = reserve
           skips << skip

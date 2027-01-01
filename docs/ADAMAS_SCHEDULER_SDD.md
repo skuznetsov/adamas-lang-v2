@@ -1216,7 +1216,11 @@ pointer travels in a task word or survives a yield.
   inside the scope that will transfer the buffer. A worker receiving
   an owned parameter cannot forward it into a nested async scope. The
   parameter belongs to the worker's outer block. A task may use a
-  static store or owned storage, with at most one live owner at a time.
+  static store or owned storage. Successive `try` bindings can own
+  several independent buffers. An allocating `match` binds another
+  buffer only in its successful arm. [G6d](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6d-multiple-owners-and-field-moves)
+  permits moving a field or a whole generic struct. Direct reads and
+  byte views require no `.borrow`. A view protects its own buffer.
   Other tasks choose independently. Captures, copies, channel payloads,
   task results and C exports of the owner are outside this profile.
 - [`adamas explain`](FRONTIER_SDD.md#explaining-scheduled-programs)

@@ -15,6 +15,9 @@ module AdamasV2
     getter? handles : ::Bool
     getter? local_only : ::Bool
     getter? owns_buffer : ::Bool
+    # Word offsets identify stored leaves even when getters alias a field
+    # or several type parameters specialize to the same type.
+    getter owner_offsets = [] of Int32
     getter static_array : SchedulerStaticArrayLayout?
     getter failure : SchedulerValueType?
     getter success : SchedulerValueType?
@@ -30,6 +33,14 @@ module AdamasV2
         @width = layout.words
         @fields = Array.new(layout.length, layout.element)
         @indexed = true
+      end
+      if @owns_buffer
+        @owner_offsets << 0 if @fields.empty?
+        base = 0
+        @fields.each do |field|
+          field.owner_offsets.each { |offset| @owner_offsets << base + offset }
+          base += field.width
+        end
       end
       @local_only ||= @fields.any?(&.local_only?) ||
                       @variants.any? { |_, fields| fields.any?(&.local_only?) } || @alternatives.any?(&.local_only?)
@@ -482,6 +493,13 @@ module AdamasV2
       @types[key] = kind
     end
 
+    # Check parameter use before substitution erases the distinction
+    # between two equal actuals. Nested layouts check their own parameters.
+    private def stores_parameter?(type : SyntaxNode, param : String) : Bool
+      return path?(type, param) if type.kind.path?
+      (type.kind.generic_type? || type.kind.generic_application?) && children(type)[1..].any? { |part| stores_parameter?(part, param) }
+    end
+
     private def build_nominal(decl : Declaration, key : String, args : Array(TypeArgument)) : Kind
       node = decl.node
       vars = decl.parameters.zip(args).to_h
@@ -497,17 +515,20 @@ module AdamasV2
         kind = Kind.new(key, width, variants: variants)
       else
         fields = decl.fields.values.map { |type| resolve_type(type, vars) }
-        owning = args.count { |arg| arg.is_a?(Kind) && arg.owns_buffer? }
-        if owning > 0
-          unless owning == 1 && fields.count(&.owns_buffer?) == 1
-            reject(node, "an owning specialization must store exactly one owned buffer")
+        owning = fields.any?(&.owns_buffer?)
+        vars.each do |param, arg|
+          next unless arg.is_a?(Kind) && arg.owns_buffer?
+          unless owning && decl.fields.any? { |_, type| stores_parameter?(type, param) }
+            reject(node, "an owning specialization must store each owning parameter")
           end
+        end
+        if owning
           reject(node, "an owning struct cannot also store task or channel handles") if fields.any?(&.handles?)
           if decl.readers.any? { |reader, _| reader.in?("move", "borrow", "release") }
             reject(node, "an owning struct reserves move, borrow and release")
           end
         end
-        kind = Kind.new(key, words(node, fields), fields: fields, owns_buffer: owning == 1)
+        kind = Kind.new(key, words(node, fields), fields: fields, owns_buffer: owning)
         decl.readers.each do |reader, info|
           field, type = info
           index = decl.fields.keys.index(field)

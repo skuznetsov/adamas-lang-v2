@@ -139,12 +139,16 @@ module AdamasV2
       site
     end
 
+    private def self.heap_peak_limit(largest : Int64, task_capacity : Int32, owner_slots : Int32) : Int64
+      largest * task_capacity.to_i64 * owner_slots.to_i64
+    end
+
     private def self.decode_report(r) : SchedulerExplanation
       memory = r["memory"].as_h
       layout = SchedulerMemoryLayout.new(memory["run_bytes"].as_i, memory["task_bytes"].as_i,
         memory["task_capacity"].as_i, memory["frame_capacity_words"].as_i, memory["pool_bytes"].as_i)
       words = memory["frame_words"].as_i
-      unless layout.task_bytes > 0 && layout.task_capacity > 0 && layout.pool_bytes >= 0 &&
+      unless layout.task_bytes > 0 && layout.task_capacity.in?(1..64) && layout.pool_bytes >= 0 &&
              layout.frame_capacity_words > 0 && 0 <= words <= layout.frame_capacity_words &&
              layout.task_bytes.to_i64 * layout.task_capacity + layout.pool_bytes <= layout.run_bytes &&
              layout.frame_capacity_words.to_i64 * 4 <= layout.task_bytes
@@ -175,11 +179,7 @@ module AdamasV2
         heap_peak = memory["heap_peak_bytes"].as_i64? unless memory["heap_peak_bytes"].raw.nil?
         total_peak = memory["total_peak_bytes"].as_i64? unless memory["total_peak_bytes"].raw.nil?
         if heap_peak
-          invalid!("heap peak exceeds analysis bound") unless 0 <= heap_peak <= layout.task_capacity.to_i64 * Int32::MAX
-          expected_total = layout.run_bytes.to_i64 + heap_peak
-          unless total_peak == expected_total
-            invalid!("inconsistent total heap peak")
-          end
+          invalid!("invalid heap peak") if heap_peak < 0
         elsif total_peak
           invalid!("total heap peak requires a known heap peak")
         end
@@ -187,6 +187,9 @@ module AdamasV2
         unless h["scope"].as_s == "requested_bytebuffer_payload_bytes" && h["allocator_metadata"].as_s == "excluded"
           invalid!("inconsistent heap payload scope")
         end
+        owner_slots = h["owner_slots"]?.try(&.as_i) || 1
+        invalid!("invalid heap owner slot count") unless owner_slots.in?(1..64)
+        invalid!("no-alloc baseline has multiple owner slots") if proved && owner_slots != 1
         heap_sites = h["sites"].as_a.map do |item|
           site = item.as_h
           capacity = site["capacity_bytes"].as_i64? unless site["capacity_bytes"].raw.nil?
@@ -200,8 +203,16 @@ module AdamasV2
         reason = h["reason"].as_s
         transfers = h["transfers"].as_i
         if heap_peak
+          unless heap_peak <= heap_peak_limit(Int32::MAX.to_i64, layout.task_capacity, owner_slots)
+            invalid!("heap peak exceeds analysis bound")
+          end
+          if layout.run_bytes.to_i64 > Int64::MAX - heap_peak
+            invalid!("total heap peak overflows")
+          end
+          expected_total = layout.run_bytes.to_i64 + heap_peak
+          invalid!("inconsistent total heap peak") unless total_peak == expected_total
           largest = heap_sites.max_of? { |site| site.capacity_bytes || invalid!("unknown capacity with a known peak") } || 0_i64
-          unless largest <= heap_peak <= largest * layout.task_capacity
+          unless largest <= heap_peak <= heap_peak_limit(largest, layout.task_capacity, owner_slots)
             invalid!("heap peak inconsistent with request sizes and task slots")
           end
         end
@@ -209,7 +220,7 @@ module AdamasV2
                (!proved || (heap_peak == 0 && transfers == 0 && heap_sites.empty?))
           invalid!("inconsistent heap explanation")
         end
-        heap = SchedulerHeapExplanation.new(heap_peak, reason, transfers, heap_sites)
+        heap = SchedulerHeapExplanation.new(heap_peak, reason, transfers, heap_sites, owner_slots: owner_slots)
       end
       buffers = [] of SchedulerBufferOperation
       if operations = r["buffer_operations"]?

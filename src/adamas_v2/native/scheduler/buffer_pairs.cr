@@ -53,7 +53,7 @@ module AdamasV2
         unless args.size == 1 && read_buffer?(args.first) && !@frame.helper_return && !@borrowed_input
           reject(node, "#{operation} requires one task-local byte buffer")
         end
-        reject(node, "cannot replace the buffer while a byte slice is borrowed") if @frame.borrowed?
+        check_buffer_write(node, args.first)
         unless @types[type_key(node, Kind::BufferError.name)]? == Kind::BufferError
           reject(node, "#{operation} requires the built-in BufferError")
         end
@@ -64,7 +64,8 @@ module AdamasV2
       if facts = @facts
         facts.buffer_sites[facts.location(node)] = {operation, size}
       end
-      output(node, outcome) { |dst| yield (owned ? 1 : 0), dst }
+      slot = owned ? available_owner(node) : buffer_slot(args.first)
+      output(node, outcome) { |dst| select_owner(slot) + (yield (owned ? 1 : 0), dst) }
     end
 
     private def emit_spelling(io : IO, value : String) : Nil

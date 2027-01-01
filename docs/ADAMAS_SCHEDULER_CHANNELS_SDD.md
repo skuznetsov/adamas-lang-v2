@@ -45,10 +45,10 @@ An [exported template](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6b-exported-generi
 retains its defining module across direct imports and aliases. Its
 concrete arguments and resulting layout must be self-contained, even
 when an argument occupies no field.
-A [move-only specialization](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6c-move-only-generic-structs)
-can transfer one backing buffer to a named worker in the single-file
-allocating profile. Its frame words alone cannot transfer ownership,
-so it cannot enter a channel or a worker result.
+A [move-only specialization](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6d-multiple-owners-and-field-moves)
+can transfer one field or the complete set of owned buffers to a named
+worker in the single-file allocating profile. Its frame words alone
+cannot transfer ownership, so it cannot enter a channel or a worker result.
 A typed `getter field : T` or a typed method that reads one stored field
 must agree with the initializer. Tuples support `Tuple(T, U)` and `{T, U}`.
 A `StaticArray(T, N).new(value)` evaluates the fill once. A stored

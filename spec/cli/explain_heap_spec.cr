@@ -18,6 +18,44 @@ private def explain_heap_source(capacity : String = "37") : String
     ADM
 end
 
+private def explain_multi_owner_source(right_capacity : String = "19") : String
+  <<-ADM
+    struct Pair(T)
+      getter left : T
+      getter right : T
+      def initialize(@left : T, @right : T)
+      end
+    end
+
+    async def consume(pair : Pair(ByteBuffer)) : Int32
+      pair.left.capacity + pair.right.capacity
+    end
+
+    async def build(limit : Int32) : Int32 fails AllocationError
+      scope do
+        i = 0
+        while i < limit
+          a = try ByteBuffer.new(11)
+          b = try ByteBuffer.new(#{right_capacity})
+          pair = Pair(ByteBuffer).new(b.move, a.move)
+          child = consume(pair.move)
+          i += 1
+        end
+        0
+      end
+    end
+
+    fun exercise() : Int32
+      scope do
+        match await build(2)
+        when ok(n) then n
+        else -1
+        end
+      end
+    end
+    ADM
+end
+
 describe "adamas explain heap limits" do
   it "reports known and unknown heap peaks, checks inclusive limits, and keeps portable baselines" do
     src, _ = ExplainHeapBridge.pinned_roots
@@ -59,6 +97,7 @@ describe "adamas explain heap limits" do
       total_peak.should eq(run_bytes + heap_peak)
 
       heap = memory["heap"]
+      heap["owner_slots"]?.should be_nil
       heap["reason"].as_s.should_not be_empty
       heap["transfers"].as_i.should eq(0)
       sites = heap["sites"].as_a
@@ -166,6 +205,46 @@ describe "adamas explain heap limits" do
       changed["memory_delta"]["heap_peak_bytes"].as_i.should eq(4)
       changed["memory_delta"]["total_peak_bytes"].as_i.should eq(4)
       changed["heap_delta"]["changed"].as_bool.should be_true
+
+      owners_main = File.join(scratch, "owners.adm")
+      owners_baseline = File.join(scratch, "owners-baseline.json")
+      File.write(owners_main, explain_multi_owner_source)
+      saved_owners, err = invoke.call(scratch, ["--baseline", owners_baseline, "owners.adm", "--json"], 0)
+      err.should be_empty
+      JSON.parse(saved_owners)["status"].as_s.should eq("baseline_saved")
+      owners_json = File.read(owners_baseline)
+      owners_report = JSON.parse(owners_json)["report"]
+      owners_heap = owners_report["memory"]["heap"]
+      owners_heap["owner_slots"].as_i.should eq(2)
+      owners_heap["sites"].as_a.size.should eq(2)
+      owners_report["memory"]["heap_peak_bytes"].as_i.should eq(2432)
+
+      round_trip, err = invoke.call(scratch, %w(--check --baseline owners-baseline.json owners.adm --json), 0)
+      err.should be_empty
+      JSON.parse(round_trip)["report"]["changed"].as_bool.should be_false
+
+      {0, 65}.each do |bad_owner_slots|
+        malformed = JSON.parse(owners_json).as_h
+        malformed.delete("sha256")
+        malformed["report"].as_h["memory"].as_h["heap"].as_h["owner_slots"] = JSON::Any.new(bad_owner_slots)
+        malformed["sha256"] = JSON::Any.new(Digest::SHA256.hexdigest(malformed.to_json))
+        bad_path = "bad-owner-slots-#{bad_owner_slots}.json"
+        File.write(File.join(scratch, bad_path), malformed.to_pretty_json + "\n")
+        rejected, err = invoke.call(scratch, ["--check", "--baseline", bad_path, "owners.adm", "--json"], 1)
+        err.should be_empty
+        JSON.parse(rejected)["diagnostics"][0]["code"].as_s.should eq("InvalidBaseline")
+      end
+
+      File.write(owners_main, explain_multi_owner_source("20"))
+      owner_change, err = invoke.call(scratch, %w(--diff --baseline owners-baseline.json owners.adm --json), 0)
+      err.should be_empty
+      owner_diff = JSON.parse(owner_change)
+      owner_diff["before"]["memory"]["heap"]["owner_slots"].as_i.should eq(2)
+      owner_diff["after"]["memory"]["heap"]["owner_slots"].as_i.should eq(2)
+      owner_diff["before"]["memory"]["heap_peak_bytes"].as_i.should eq(2432)
+      owner_diff["after"]["memory"]["heap_peak_bytes"].as_i.should eq(2560)
+      owner_diff["memory_delta"]["heap_owner_slots"].as_i.should eq(0)
+      owner_diff["heap_delta"]["changed"].as_bool.should be_true
 
       # A worker lowered but never launched contributes no heap request.
       File.write(main, <<-ADM)

@@ -30,7 +30,7 @@ describe "task-local ByteBuffer ownership" do
     {"while n > 0\nother = bytes.move\nbreak\nend\nbytes.size", "only move or release in its owning block"},
     {"n = bytes.move\nn", "move requires a fresh local"},
     {"buffer = StaticArray(UInt8, 2).uninitialized\n0", "one read buffer"},
-    {"match await feed.read(n)\nwhen ok(other) then other.size\nelse -1\nend", "exclusive task buffer"},
+    {"match await feed.read(n)\nwhen ok(bytes) then bytes.size\nelse -1\nend", "fresh local"},
     {"scope do\nchild = spawn do\nbytes.size\nend\nchild.join\nend", "cannot be captured"},
     {"scope do\nchild = spawn do\nview = bytes.slice\nview.size\nend\nchild.join\nend", "cannot be captured"},
   }.each do |body, reason|

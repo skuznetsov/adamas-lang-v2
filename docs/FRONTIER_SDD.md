@@ -20,6 +20,17 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Multiple owners and field moves
+
+**Step 104 · 2026-12-31.** [G6d](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6d-multiple-owners-and-field-moves)
+tracks each owned field and its byte views independently. Reading
+`p.right` through a slice leaves `p.left.move` legal. A later failure
+during construction drops only initialized leaves in reverse order.
+The heap bound includes retained siblings across worker handoff.
+The [probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6d-verification)
+compare native free order and field identity. Recheck after changes
+to specialization, loans, admission, heap accounting or teardown.
+
 ## Move-only generic structs
 
 **Step 103 · 2026-12-31.** A hosted task can wrap one owned
@@ -572,22 +583,26 @@ arguments. Charge requests for `ByteBuffer.new`, `read` and `read_exactly`
 at full capacity even during suspension. A failed allocation adds no
 live bytes. A failed read releases its storage before publishing the error.
 
-- A task can own one buffer at a time. Maximize across sequential
-  allocations. Sum potentially overlapping child peaks and the parent's
-  retained capacity. Passing an owner moves that charge to the child.
-  A local rename makes no new request.
+- Maximize across sequential allocations. Since [G6d](#multiple-owners-and-field-moves),
+  sum the capacities of live leaves in the same task, including pending
+  constructor fields. Add potentially overlapping child peaks. Passing
+  an owner moves that charge to the child. A local rename makes no new
+  request.
 - An unconditional untimed join on a known launch retires its owner.
   Preserve possible unscoped descendants until the enclosing group
   drains. Conditional waits, aliases, branches and independent child
   maxima can make the bound conservative. For a launch that can survive
-  a loop iteration, use the target slot count times the largest resolved
-  capacity. A draining scope per iteration or a join immediately after
-  its launch can reuse storage. A `next` before a later wait can skip it.
+  a loop iteration, multiply task capacity by owner slots per task and
+  the largest resolved request. A draining scope per iteration or a join
+  immediately after launch can reuse storage. A `next` before a later wait
+  can skip it.
 - JSON `memory.heap_peak_bytes` and `memory.total_peak_bytes` are
   inclusive upper bounds. `memory.heap` gives the reason, static
-  inter-task transfer site count and source locations with the largest
-  request per allocation site. Both peaks are null for an unresolved
-  size or an exhausted task analysis budget. Stop beyond depth 64 or
+  inter-task transfer count (one per leaf per launch site) and source
+  locations with the largest request per allocation site. Multi-owner
+  reports include `memory.heap.owner_slots` per task. A missing field
+  means one, preserving single-owner baselines. Both peaks are null for
+  an unresolved size or an exhausted task analysis budget. Stop beyond depth 64 or
   65,536 events including body entries. A truncated report labels
   its site list as potentially incomplete. `--check` fails either
   requested dynamic limit with `HeapPeakUnknown`. Static limits remain
@@ -624,7 +639,7 @@ The success arm can lend initialized bytes to the same checked decoder
 and writer as the fixed-storage route. `try` propagates typed failures.
 
 - [Ownership checks](../src/adamas_v2/native/scheduler/owned_buffer.cr)
-  track one live owner per task. A local move changes the binding.
+  track each live owner in a task. A local move changes the binding.
   A [worker handoff](../spec/native/fixtures/hosted_scheduler/owned_transfer.adm)
   commits after successful admission in the same step. Failed admission
   leaves the source task responsible. A live loan prevents consumption.
@@ -9272,9 +9287,10 @@ result annotation guard, G3 invariant HIR matching,
 [G4d named constraints](#named-generic-constraints),
 [G5 private inference](#private-generic-signatures),
 [G6a static arrays](#static-array-specializations),
-[G6b generic value exports](#exported-generic-value-structs) and
-[G6c move-only structs](#move-only-generic-structs) are implemented
-within their stated profiles. Multiple owners per task remain open.
+[G6b generic value exports](#exported-generic-value-structs),
+[G6c move-only structs](#move-only-generic-structs) and
+[G6d field moves](#multiple-owners-and-field-moves) are implemented
+within their stated profiles. Conditional moves across merges remain open.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).
 

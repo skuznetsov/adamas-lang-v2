@@ -47,10 +47,22 @@ struct timespec { long tv_sec, tv_nsec; };
 #define AD_HAS_OWNED_BUFFER 0
 #endif
 #if AD_HAS_OWNED_BUFFER
+#ifndef AD_OWNER_SLOTS
+#define AD_OWNER_SLOTS 1
+#endif
+#if AD_OWNER_SLOTS < 1 || AD_OWNER_SLOTS > 64
+#error "owned buffer slot count must be between 1 and 64"
+#endif
 #if AD_NO_ALLOC || !defined(__APPLE__)
 #error "owned buffers require an allocating standalone Darwin program"
 #endif
 #include <stdlib.h>
+#if AD_OWNER_SLOTS > 1
+typedef struct {
+    uint8_t *buffer;
+    int read_capacity, read_count, read_limit;
+} ad_owned_saved;
+#endif
 #endif
 
 #define AD_HAS_WATCHES (AD_HAS_READ || AD_HAS_WRITE || AD_HAS_MUX_IO)
@@ -109,6 +121,11 @@ typedef struct {
 #endif
 #if AD_HAS_OWNED_BUFFER
     uint8_t *owned_buffer;
+#if AD_OWNER_SLOTS > 1
+    uint8_t owned_active_slot, owned_order_count;
+    uint8_t owned_order[AD_OWNER_SLOTS];
+    ad_owned_saved owned_saved[AD_OWNER_SLOTS];
+#endif
 #endif
     uint32_t prefix;
     uint64_t deadline, ticket;

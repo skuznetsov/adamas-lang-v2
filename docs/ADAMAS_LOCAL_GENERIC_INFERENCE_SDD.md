@@ -15,8 +15,10 @@ G6a checks concrete static array keys in HIR and specializes scheduled
 value structs with stored array extents. G6b exports these value
 templates across explicit Adamas module imports. G6c checks a move-only
 generic struct with one owned buffer in the hosted scheduler.
+[G6d](#g6d-multiple-owners-and-field-moves) extends this model to
+independent fields, inferred reads and ordered partial cleanup.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6c-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6d-verification).
 
 ## Goal and starting point
 
@@ -593,6 +595,9 @@ a public C aggregate ABI and noncopyable module exports remain open.
 
 ## G6c. Move-only generic structs
 
+This section describes the initial one-owner profile. [G6d](#g6d-multiple-owners-and-field-moves)
+supersedes its field-count and extraction restrictions.
+
 A specialization can own one built-in `ByteBuffer` in an allocating,
 single-file hosted program. The following fragment runs in the successful
 arm of `match ByteBuffer.new(n)` with `ok(bytes)`. The same template
@@ -659,16 +664,110 @@ argument. An owning specialization requires the allocating profile.
 An invocation-wide `no alloc` contract rejects it. G6b module exports
 remain self-contained. Channels, worker results, aliases, static arrays,
 tuples, unions and synchronous helpers cannot transport an owner. A
-synchronous helper can receive a checked byte slice. General destructors,
-independent field moves, multiple owners per task and owning module
-exports remain open. Multiple owners would require distinct storage,
-a live set per exit, cleanup order for partially initialized fields and
-heap accounting for overlapping lifetimes.
+synchronous helper can receive a checked byte slice. General destructors
+and owning module exports remain open.
 
 Recompute the specialization and its loan checks on every capture.
 Rerun the [G6c probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6c-verification)
 after edits to type substitution, argument order, frame layout, lifetime
 regions, task admission, heap analysis or runtime cleanup.
+
+## G6d. Multiple owners and field moves
+
+An allocating, single-file hosted task can keep several independent
+`ByteBuffer` values. The G6c one-leaf restriction is lifted. Each
+owning type parameter must occur in storage. Two fields of the same
+type require two distinct live sources. Repeating a type parameter
+does not license a copy.
+
+```text
+struct Pair(T)
+  getter left : T
+  getter right : T
+  def initialize(@left : T, @right : T)
+  end
+end
+
+# Inside a worker with fails AllocationError
+a = try "AB".encode
+b = try "CD".encode
+p = Pair(ByteBuffer).new(b.move, a.move)
+view = p.right.slice
+part = p.left.move
+part.release
+view[0] * 100 + p.right[1]  # 6566
+```
+
+**Reads and loans.** Prefer ordinary reads. The compiler infers the
+backing store for `p.left.size`, `p.left[i]`, `p.left.slice` and byte
+views passed to synchronous helpers. A named read-only alias such as
+`loan = p.borrow` explicitly borrows a complete struct or subtree for
+the enclosing block. Neither reading nor passing a view requires it.
+`q = p` remains an error for an owner. A named slice protects its
+specific leaf for the block. An unnamed slice protects it through its
+consumer, including later arguments and bounds. Moving another leaf
+is legal. Mutation through a projected getter is excluded. A writable
+destination must first be moved to a local. A view of a sibling can
+stay live across fresh allocations and writes to that local. Replacing
+the borrowed bytes themselves remains illegal.
+
+**Identity and state.** The [layout](../src/adamas_v2/native/scheduler/payloads.cr)
+enumerates owning leaves by flattened word offset. The compiler resolves
+each [projection](../src/adamas_v2/native/scheduler/owned_struct.cr) to
+a binding and offset, even through nested wrappers or two getters of
+one field. A [live region](../src/adamas_v2/native/scheduler/owned_buffer.cr)
+maps that place to a stable task-local slot. Slice provenance survives
+helper calls, nested views, iteration and suspension without extending
+the two-word slice representation. The runtime selects the corresponding
+pointer, capacity, filled length and limit at each operation. The pool
+and owned storage remain mutually exclusive within a task.
+
+| Operation | Checked transition |
+| --- | --- |
+| `x = p.left.move` | Retire the selected subtree and bind the same slots under a fresh local. Leave disjoint siblings usable. |
+| `p.left.release` | End the selected obligations. A dead field stays dead even if a new allocation reuses its slot. |
+| `p.move` or `p.borrow` | Require every leaf of the selected value to be live. A whole move also requires all of them to be free of loans. |
+| `p.release` after a partial move | Drop just the remaining leaves in reverse initialization order. A subtree with no live leaves is inaccessible. |
+| Worker handoff | One owning formal can receive a whole specialization or a matching field. After admission, validate all source slots before transferring the first pointer. Child slots follow field order. Other slots stay with the parent. |
+
+**Partial construction.** Evaluate arguments left to right. Each
+successful inline `try` allocation or moved field becomes a cleanup
+obligation immediately. It has no accessible destination name until
+the constructor succeeds. An input move takes effect before the next
+argument, even when that argument suspends. A fresh allocation failure
+adds no obligation. A later error, trap or cancellation drops initialized
+leaves newest first. For example, allocate 11 then 17 bytes, construct
+from the 17-byte owner first and the 11-byte owner second, then fail
+in a third argument. The required frees are 11 then 17. Moving the first
+field out to a fresh local after successful construction instead makes
+17 the newest obligation. Selecting a buffer for a read never changes
+the order. Lexical exits and task teardown both use this rule.
+
+**Bounds and limits.** The program reserves the maximum simultaneous
+slot count required by any task, up to 64. The singleton keeps its
+existing task layout. For multiple slots the compiler also computes
+the task, frame and pool bounds. The 65,536-byte static limit on
+`ad_run` still applies. Pointers never enter copyable frame words.
+`explain` charges live capacities while evaluating later arguments,
+counts each transferred leaf at its launch site and retains the
+parent's other capacities. Repeated launches are bounded by task
+capacity times slots per task times the largest known request.
+A [saved baseline](../src/adamas_v2/cli/explain_baseline.cr) uses
+`memory.heap.owner_slots` to check the same bound. Single-slot reports
+omit the field. Unknown capacities remain unknown. Multi-owner programs
+have no automatic early-release suggestion. A wrapper adds no heap allocation,
+but a built-in owning specialization still fails the invocation-wide
+`no alloc` gate.
+
+Use successive `try` bindings, inline `try` fields or an allocating
+`match`. Its unguarded `ok(name)` arm receives a fresh slot scoped to
+that arm. On error the failed acquisition leaves earlier owners and
+their views intact. Consumption is confined to the owning block. Conditional
+moves across a merge, exported owners, user-defined destructors,
+ownership in messages or results and last-use shortening of named
+loans remain open. Recompute the [G6d probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6d-verification)
+when layouts, projection identity, operand order, heap accounting,
+admission, suspension or cleanup change.
 
 ### Decisions for the next gates
 

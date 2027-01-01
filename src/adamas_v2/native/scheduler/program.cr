@@ -5,8 +5,9 @@ module AdamasV2
   # Neither task entry points nor C expressions are supplied by callers.
   private class SchedulerProgram
     record Local, slot : Int32, kind : Kind, owner : Frame? = nil,
-      capacity : HeapCapacity? = nil, launch : HeapLaunch? = nil, loan : Bool = false
-    record Value, words : Array(String), kind : Kind, descriptor_slot : Int32? = nil, launch : HeapLaunch? = nil do
+      capacity : HeapCapacity? = nil, launch : HeapLaunch? = nil, loan : OwnerPlace? = nil, backing : Int32? = nil
+    record Value, words : Array(String), kind : Kind, descriptor_slot : Int32? = nil, launch : HeapLaunch? = nil,
+      owner_slots : Array(Int32)? = nil, backing : Int32? = nil do
       def initialize(code : String, @kind : Kind, @descriptor_slot : Int32? = nil)
         @words = [code]
       end
@@ -38,9 +39,10 @@ module AdamasV2
       property record_position : RecordPosition?
       property record_loop : NamedTuple(source: Int32, scopes: Int32)?
       property? uses_owned_buffer = false
-      property owned : OwnedRegion?
+      getter owners = [] of OwnedRegion
       property heap : HeapBody?
       property? borrowed = false
+      property borrowed_slots = Set(Int32).new
       property helper_return : HelperReturn?
       property failure : Kind?
       property await_target : AwaitTarget?
@@ -100,6 +102,7 @@ module AdamasV2
     @has_read = false
     @has_read_buffer = false
     @has_owned_buffer = false
+    @owner_slots = 1
     @has_exact_read = false
     @has_record_read = false
     @has_csv = false
@@ -416,8 +419,10 @@ module AdamasV2
         if kind.owns_buffer?
           @has_read_buffer = @has_owned_buffer = true
           @frame.uses_owned_buffer = true
-          bind_owned(name)
-          @frame.heap.try { |heap| heap.owner = HeapCapacity.new(incoming: true) }
+          kind.owner_offsets.each_with_index do |offset, id|
+            add_owner(id, name, offset)
+            @frame.heap.try { |heap| heap.owners[id] = HeapCapacity.new(incoming: id) }
+          end
         end
         capacity = if kind == Kind::Int && @heap_analysis.try(&.writes[{@worker_ref, name}]) == 0
                      HeapCapacity.new(parameter: index)
@@ -539,11 +544,11 @@ module AdamasV2
       finish("0") if tail && !scope.exits.empty?
     end
 
-    private def statements(nodes : Array(SyntaxNode), tail : Bool, owner : SyntaxNode, owned_name : String? = nil) : Nil
+    private def statements(nodes : Array(SyntaxNode), tail : Bool, owner : SyntaxNode) : Nil
       # A shadowing pattern can hide a binding without ending its loan.
       # Restore the outer loan only when the entire lexical block ends.
-      bind_owned(owned_name) if owned_name
       borrowed = @frame.borrowed?
+      previous_slots = @frame.borrowed_slots.dup
       if tail && nodes.empty?
         reject(owner, "scheduled functions must produce #{@frame.result_type}") if @frame.typed_result?
         finish("0")
@@ -552,7 +557,7 @@ module AdamasV2
       nodes.each_with_index do |node, i|
         first = @cases.size
         heap = @frame.heap
-        name = heap && !@frame.borrowed? && owning_block? ? @frame.owned.not_nil!.name : nil
+        name = advice_owner_name if heap && !@frame.borrowed?
         from = heap.try(&.events.size) || 0
         statement(node, tail && i == nodes.size - 1, window)
         window = name ? heap_window(window, node, name, first, from) : nil
@@ -562,14 +567,15 @@ module AdamasV2
           (first...@cases.size).each { |pc| offsets[pc] ||= node.span.start_byte }
         end
       end
-      if owning_block?
+      leaving = @frame.owners.select { |region| owning_block?(region) }
+      unless leaving.empty?
         window.try(&.finish(@heap_analysis.not_nil!))
         # Terminal paths release through task cleanup.
-        emit("ad_buffer_release(r, t);") unless tail
-        @frame.owned = nil
-        @frame.heap.try { |heap| heap.owner = nil }
+        emit_drops(leaving) unless tail
+        forget_owners(leaving)
       end
       @frame.borrowed = borrowed
+      @frame.borrowed_slots = previous_slots
     end
 
     # PC order differs from source order. Walk the sealed revision once.
@@ -619,7 +625,7 @@ module AdamasV2
       done
     end
 
-    private def loop_handler(block : SyntaxNode, offset : Int32, fields : Array(Kind), start : Int32, label : String) : Nil
+    private def loop_handler(block : SyntaxNode, offset : Int32, fields : Array(Kind), start : Int32, label : String, backing : Int32? = nil) : Nil
       params = block.block_parameters
       unless params.size == fields.size
         reject(block, "fragment loop requires a byte slice and #{fields.size - 1} completion flag(s)") if label == "fragment"
@@ -636,7 +642,7 @@ module AdamasV2
         field = fields[i]
         unless param.discard?
           reject(block, "duplicate #{label} block parameter") unless names.add?(param.name)
-          @frame.locals[param.name] = Local.new(offset, field, field.in?(Kind::ByteSlice, Kind::CsvRow) ? @frame : nil)
+          @frame.locals[param.name] = Local.new(offset, field, field.in?(Kind::ByteSlice, Kind::CsvRow) ? @frame : nil, backing: backing)
         end
         offset += field.width
       end
@@ -657,11 +663,11 @@ module AdamasV2
       base = @frame.slots
       if owned_operation?(node, "release")
         reject(node, "release requires a following result") if tail
-        consume_owned(parts.first)
+        leaving = consume_owned(parts.first, release: true)
         # Only a resolved owner operation can supply the later release.
         window.try(&.finish(@heap_analysis.not_nil!, @facts.not_nil!.location(node), @cases.size))
-        @frame.heap.try { |heap| heap.owner = nil }
-        emit("ad_buffer_release(r, t);")
+        emit_drops(leaving)
+        forget_owners(leaving)
         return
       end
       candidate = node.kind.assign? ? parts.last : node
@@ -695,7 +701,7 @@ module AdamasV2
         # An exit through the containing scope skips the loop's normal
         # epilogue. An inner scope exit keeps the current record live.
         emit("t->read_count = 0;") if @frame.record_loop.try(&.[:scopes]) == @frame.scopes.size
-        emit("ad_buffer_release(r, t);") if @frame.owned.try(&.scopes) == @frame.scopes.size
+        emit_drops(@frame.owners.select { |region| region.scopes == @frame.scopes.size })
         scope.exits << reserve
         return
       end
@@ -739,7 +745,7 @@ module AdamasV2
       when .break?, .next?
         head = @frame.loop_head
         reject(node, "loop control requires a local loop without a value") unless head && parts.empty?
-        emit("ad_buffer_release(r, t);") if @frame.owned.try(&.loop_head) == head
+        emit_drops(@frame.owners.select { |region| region.loop_head == head })
         count = @frame.scopes.size - @frame.loop_scopes
         emit("ad_scope_abort(r, t, #{count});") if count > 0
         if node.kind.break?
@@ -771,17 +777,19 @@ module AdamasV2
           reject(target, "a buffer move requires a fresh local") if previous
           reject(node, "a buffer cannot escape as a result") if tail
           from = children(rhs).first
-          consume_owned(from)
-          @frame.locals[name] = @frame.locals[from.name.not_nil!]
-          bind_owned(name)
+          place = owner_place(from).not_nil!
+          regions = consume_owned(from)
+          @frame.locals[name] = Local.new(place.base, place.kind, @frame)
+          bind_owned(name, place.kind, regions.map(&.slot))
           return
         end
         if node.kind.assign? && owned_operation?(rhs, "borrow")
           reject(target, "a borrow requires a fresh local") if previous
           reject(node, "a borrow cannot escape as a result") if tail
-          binding = @frame.locals[children(rhs).first.name.not_nil!]
-          reject(rhs, "use slice to borrow bytes") if binding.kind == Kind::OwnedBytes
-          @frame.locals[name] = binding.copy_with(loan: true)
+          place = owner_place(children(rhs).first).not_nil!
+          reject(rhs, "use slice to borrow bytes") if place.kind == Kind::OwnedBytes
+          require_complete(rhs, place).each { |region| @frame.borrowed_slots << region.slot }
+          @frame.locals[name] = Local.new(place.base, place.kind, @frame, loan: place)
           @frame.borrowed = true
           return
         end
@@ -791,8 +799,9 @@ module AdamasV2
           value = byte_slice(rhs)
           @frame.slots = base
           slot = allocate(target, Kind::ByteSlice)
-          @frame.locals[name] = Local.new(slot, Kind::ByteSlice, @frame)
+          @frame.locals[name] = Local.new(slot, Kind::ByteSlice, @frame, backing: value.backing)
           @frame.borrowed = true
+          value.backing.try { |id| @frame.borrowed_slots << id }
           emit(assign_value(slot, value))
           return
         end
@@ -820,8 +829,7 @@ module AdamasV2
             reject(node, "a buffer cannot escape as a result") if tail
             @frame.slots = base
             @frame.locals[name] = Local.new(base, Kind::OwnedBytes, @frame)
-            bind_owned(name)
-            @frame.heap.try { |heap| heap.owner = heap.pending }
+            bind_owned(name, value.kind, value.owner_slots.not_nil!)
             return
           end
           if value.kind.owns_buffer?
@@ -830,7 +838,7 @@ module AdamasV2
             @frame.slots = base
             slot = allocate(target, value.kind)
             @frame.locals[name] = Local.new(slot, value.kind, @frame)
-            bind_owned(name)
+            bind_owned(name, value.kind, value.owner_slots.not_nil!)
             emit(assign_value(slot, value))
             return
           end

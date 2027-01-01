@@ -23,6 +23,64 @@ static void ad_zero(void *data, size_t bytes)
 #endif
 }
 
+#if AD_HAS_OWNED_BUFFER
+/* Keep the active descriptor in the existing I/O fields, including
+ * across a parked operation. The active entry in owned_saved is empty.
+ * Reading another slot never changes the order of destruction. */
+static int ad_owned_select(ad_task *t, int slot)
+{
+    if (slot < 0 || slot >= AD_OWNER_SLOTS) return 0;
+#if AD_OWNER_SLOTS > 1
+    if (slot == t->owned_active_slot) return 1;
+    if (t->read_capacity && !t->owned_buffer) return 0; /* pool reservation */
+    t->owned_saved[t->owned_active_slot] = (ad_owned_saved){
+        t->owned_buffer, t->read_capacity, t->read_count, t->read_limit
+    };
+    ad_owned_saved *next = &t->owned_saved[slot];
+    t->owned_buffer = next->buffer;
+    t->read_capacity = next->read_capacity;
+    t->read_count = next->read_count;
+    t->read_limit = next->read_limit;
+    *next = (ad_owned_saved){0};
+    t->owned_active_slot = (uint8_t)slot;
+#else
+    (void)t;
+#endif
+    return 1;
+}
+
+#if AD_OWNER_SLOTS > 1
+static int ad_owned_order_remove(ad_task *t, int slot)
+{
+    for (int i = 0; i < t->owned_order_count; ++i) {
+        if (t->owned_order[i] != slot) continue;
+        --t->owned_order_count;
+        for (; i < t->owned_order_count; ++i)
+            t->owned_order[i] = t->owned_order[i + 1];
+        return 1;
+    }
+    return 0;
+}
+
+/* A local move rebinds a registered obligation. Only allocation and
+ * successful transfer to a child may introduce a new one. */
+static void ad_owned_touch(ad_task *t, int slot)
+{
+    if (ad_owned_order_remove(t, slot))
+        t->owned_order[t->owned_order_count++] = (uint8_t)slot;
+}
+#endif
+
+static int ad_owned_any(const ad_task *t)
+{
+#if AD_OWNER_SLOTS > 1
+    return t->owned_order_count != 0;
+#else
+    return t->owned_buffer != NULL;
+#endif
+}
+#endif
+
 /* Publish initialized prefixes rather than clearing all task slots
  * and the pool. The wrapper writes plan/metrics before admission. The
  * root needs all its locals even when it takes no arguments, since spawn
@@ -253,7 +311,7 @@ static void ad_buffer_init(ad_run *r, ad_task *t, int capacity)
 {
     int words;
 #if AD_HAS_OWNED_BUFFER
-    if (t->owned_buffer) {
+    if (ad_owned_any(t)) {
         ad_fail(r, AD_INVALID, capacity);
         return;
     }
@@ -287,7 +345,12 @@ static void ad_buffer_release(ad_run *r, ad_task *t)
     uint8_t *owned = t->owned_buffer;
     /* Clear ownership before free so every teardown path is idempotent. */
     t->owned_buffer = NULL;
-    if (owned) t->read_capacity = t->read_count = t->read_limit = 0;
+    if (owned) {
+        t->read_capacity = t->read_count = t->read_limit = 0;
+#if AD_OWNER_SLOTS > 1
+        ad_owned_order_remove(t, t->owned_active_slot);
+#endif
+    }
     if (owned) free(owned);
 #endif
 #if AD_HAS_READ_BUFFER
@@ -314,6 +377,38 @@ static void ad_buffer_release(ad_run *r, ad_task *t)
     (void)r;
 #endif
 }
+
+#if AD_HAS_OWNED_BUFFER
+static void ad_owned_drop(ad_run *r, ad_task *t, int slot)
+{
+    if (!ad_owned_select(t, slot)) {
+        ad_fail(r, AD_INVALID, slot);
+        return;
+    }
+    if (t->owned_buffer)
+        ad_buffer_release(r, t);
+}
+
+static void ad_owned_release_all(ad_run *r, ad_task *t)
+{
+#if AD_OWNER_SLOTS > 1
+    while (t->owned_order_count) {
+        int slot = t->owned_order[t->owned_order_count - 1];
+        if (!ad_owned_select(t, slot)) {
+            ad_fail(r, AD_INVALID, slot);
+            return;
+        }
+        if (t->owned_buffer) {
+            ad_buffer_release(r, t);
+        } else {
+            ad_owned_order_remove(t, slot);
+        }
+    }
+#endif
+    /* This also releases a pooled read reservation when there are no owners. */
+    ad_buffer_release(r, t);
+}
+#endif
 #endif
 
 #if AD_HAS_READ_BUFFER
@@ -457,11 +552,17 @@ static int ad_owned_allocate(ad_task *t, int capacity)
     uint8_t *buffer;
     if (capacity < 1) return 1;
     if (t->owned_buffer || t->read_capacity) return 3;
+#if AD_OWNER_SLOTS > 1
+    if (t->owned_order_count >= AD_OWNER_SLOTS) return 3;
+#endif
     buffer = malloc((size_t)capacity);
     if (!buffer) return 2;
     t->owned_buffer = buffer;
     t->read_capacity = capacity;
     t->read_count = t->read_limit = 0;
+#if AD_OWNER_SLOTS > 1
+    t->owned_order[t->owned_order_count++] = t->owned_active_slot;
+#endif
     return 0;
 }
 
@@ -488,27 +589,56 @@ static void ad_owned_new(ad_run *r, ad_task *t, int capacity, int dst)
     out[0] = out[1] = out[2] = 0;
 }
 
-/* Transfer the one live owner to a newly spawned task without copying bytes. */
-static void ad_owned_move(ad_run *r, ad_task *parent, int child_id)
+/* ad_spawn has admitted a fresh, zeroed child. Validate the entire
+ * mapping before moving any pointer. Selecting a slot only changes
+ * which descriptor is active, never who owns it or its drop order. */
+static void ad_owned_transfer(ad_run *r, ad_task *parent, int child_id,
+                              const uint8_t *sources, int count)
 {
-    ad_task *child;
-    if (child_id < 0 || child_id >= r->count) {
+    if (child_id < 0 || child_id >= r->count || count < 1 || count > AD_OWNER_SLOTS) {
         ad_fail(r, AD_INVALID, child_id);
         return;
     }
-    child = &r->tasks[child_id];
-    if (child == parent || !parent->owned_buffer || parent->read_capacity < 1 ||
-        parent->read_count < 0 || parent->read_count > parent->read_capacity ||
-        child->owned_buffer || child->read_capacity || child->read_count || child->read_limit) {
+    ad_task *child = &r->tasks[child_id];
+    if (child == parent || ad_owned_any(child) || child->read_capacity) {
         ad_fail(r, AD_INVALID, child_id);
         return;
     }
-    child->owned_buffer = parent->owned_buffer;
-    child->read_capacity = parent->read_capacity;
-    child->read_count = parent->read_count;
-    child->read_limit = 0;
-    parent->owned_buffer = NULL;
-    parent->read_capacity = parent->read_count = parent->read_limit = 0;
+#if AD_OWNER_SLOTS > 1
+    uint64_t live = 0;
+    for (int i = 0; i < parent->owned_order_count; ++i)
+        live |= UINT64_C(1) << parent->owned_order[i];
+#else
+    uint64_t live = 1;
+#endif
+    for (int i = 0; i < count; ++i) {
+        int src = sources[i];
+        if (src >= AD_OWNER_SLOTS || !(live & (UINT64_C(1) << src)) ||
+            !ad_owned_select(parent, src) || !parent->owned_buffer ||
+            parent->read_capacity < 1 || parent->read_count < 0 ||
+            parent->read_count > parent->read_capacity) {
+            ad_fail(r, AD_INVALID, src);
+            return;
+        }
+        live &= ~(UINT64_C(1) << src);
+    }
+    /* No dispatch or fallible operation between preflight and commit.
+     * Child slots are contiguous in the formal's flattened field order. */
+    for (int dst = 0; dst < count; ++dst) {
+        int src = sources[dst];
+        ad_owned_select(parent, src);
+        ad_owned_select(child, dst);
+        child->owned_buffer = parent->owned_buffer;
+        child->read_capacity = parent->read_capacity;
+        child->read_count = parent->read_count;
+        child->read_limit = 0;
+        parent->owned_buffer = NULL;
+        parent->read_capacity = parent->read_count = parent->read_limit = 0;
+#if AD_OWNER_SLOTS > 1
+        ad_owned_order_remove(parent, src);
+        child->owned_order[child->owned_order_count++] = (uint8_t)dst;
+#endif
+    }
 }
 #endif
 
@@ -580,7 +710,9 @@ static void ad_decimal(ad_run *r, ad_task *t, uint64_t bits, int is_signed, int 
  * number may already have been reused by the operating system. */
 static void ad_drop_fd(ad_run *r, ad_task *t)
 {
-#if AD_HAS_READ_BUFFER || AD_HAS_OWNED_BUFFER
+#if AD_HAS_OWNED_BUFFER
+    ad_owned_release_all(r, t);
+#elif AD_HAS_READ_BUFFER
     ad_buffer_release(r, t);
 #endif
 #if AD_HAS_IO

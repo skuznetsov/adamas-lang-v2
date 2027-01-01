@@ -1,54 +1,104 @@
 module AdamasV2
   private class SchedulerProgram
-    # One backing store per task keeps every slice relative to a single
-    # owner. No pointer is ever placed in the copyable frame words.
-    private record OwnedRegion, name : String?, depth : Int32, loop_head : Int32?, scopes : Int32
+    # Each stored leaf has a stable task-local slot. Moving a leaf changes
+    # its binding and position in the cleanup order, never its identity.
+    # A nil name reserves the slot while later operands can still fail.
+    private record OwnedRegion, slot : Int32, name : String?, offset : Int32,
+      depth : Int32, loop_head : Int32?, scopes : Int32
 
-    private def bind_owned(name : String) : Nil
-      @frame.owned = OwnedRegion.new(name, @frame.depth, @frame.loop_head, @frame.scopes.size)
+    private def add_owner(slot : Int32, name : String?, offset : Int32) : Nil
+      @owner_slots = Math.max(@owner_slots, slot + 1)
+      @frame.owners << OwnedRegion.new(slot, name, offset, @frame.depth, @frame.loop_head, @frame.scopes.size)
     end
 
-    private def owner_binding(node : SyntaxNode) : Local?
-      return unless node.kind.var?
-      binding = @frame.locals[node.name]?
-      return unless binding && binding.kind.owns_buffer?
-      reject(node, "an owned buffer cannot be captured by another task") unless binding.owner.same?(@frame)
-      live = binding.loan ? @frame.borrowed? && !!@frame.owned : @frame.owned.try(&.name) == node.name
-      reject(node, "a moved or released buffer cannot be used again") unless live
-      binding
+    private def available_owner(node : SyntaxNode) : Int32
+      (0...64).find { |id| @frame.owners.none? { |r| r.slot == id } } ||
+        reject(node, "a task can own at most 64 buffers at once")
+    end
+
+    # Reserve only on the successful edge of try. A failed allocation
+    # never adds a destructor, even for a partially built aggregate.
+    private def reserve_owner(node : SyntaxNode) : Int32
+      slot = available_owner(node)
+      add_owner(slot, nil, 0)
+      @frame.heap.try { |heap| heap.owners[slot] = heap.pending }
+      slot
+    end
+
+    private def bind_owned(name : String, kind : Kind, slots : Array(Int32)) : Nil
+      kind.owner_offsets.each_with_index do |offset, i|
+        index = @frame.owners.index { |r| r.slot == slots[i] }.not_nil!
+        region = @frame.owners[index]
+        @frame.owners[index] = region.copy_with(name: name, offset: offset)
+      end
+    end
+
+    private def owning_block?(region : OwnedRegion) : Bool
+      region.depth == @frame.depth && region.scopes == @frame.scopes.size && region.loop_head == @frame.loop_head
+    end
+
+    private def advice_owner_name : String?
+      return unless @frame.owners.size == 1
+      region = @frame.owners.first
+      region.name if owning_block?(region)
+    end
+
+    private def emit_drops(regions : Array(OwnedRegion)) : Nil
+      return if regions.empty?
+      emit(regions.reverse.map { |region| "ad_owned_drop(r, t, #{region.slot});" }.join(" "))
+    end
+
+    private def forget_owners(regions : Array(OwnedRegion)) : Nil
+      regions.each do |region|
+        @frame.owners.delete(region)
+        @frame.heap.try { |heap| heap.owners.delete(region.slot) }
+      end
     end
 
     private def owned_buffer?(node : SyntaxNode) : Bool
-      owner_binding(node).try(&.kind) == Kind::OwnedBytes
+      node.kind.var? && owner_place(node).try(&.kind) == Kind::OwnedBytes
     end
 
     private def owned_operation?(node : SyntaxNode, operation : String) : Bool
       node.kind.call? && node.name == operation && node.child_count == 1 &&
-        node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized) && !!owner_binding(children(node).first)
+        node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized) &&
+        !!owner_place(children(node).first).try(&.kind.owns_buffer?)
     end
 
     # Depth includes short-circuit operands and loop tests. A nested
     # scope can also skip the move by taking a scope.cancel exit.
-    private def owning_block? : Bool
-      region = @frame.owned
-      !!region && region.depth == @frame.depth && region.scopes == @frame.scopes.size
-    end
-
-    private def consume_owned(node : SyntaxNode, *, pending = false) : Nil
-      reject(node, "cannot move or release a buffer while a byte slice is borrowed or a struct loan is live") if @frame.borrowed?
-      unless owning_block?
+    private def consume_owned(node : SyntaxNode, *, release = false) : Array(OwnedRegion)
+      place = owner_place(node).not_nil!
+      regions = release ? live_regions(place) : require_complete(node, place)
+      if regions.any? { |region| @frame.borrowed_slots.includes?(region.slot) }
+        reject(node, "cannot move or release a buffer while a byte slice is borrowed or a struct loan is live")
+      end
+      unless regions.all? { |region| owning_block?(region) }
         reject(node, "a buffer can only move or release in its owning block")
       end
-      # The name dies at the move. Keep the lexical cleanup region and
-      # exclusive reservation until all remaining operands have completed.
-      region = @frame.owned.not_nil!
-      @frame.owned = pending ? region.copy_with(name: nil) : nil
+      return regions if release
+      # Reorder immediately, before evaluating the next constructor field.
+      # The runtime must agree even on an interrupted or cancelled path.
+      if @frame.owners.size > 1
+        emit(regions.map { |region| "ad_owned_touch(t, #{region.slot});" }.join(" "))
+      end
+      regions.each do |region|
+        @frame.owners.delete(region)
+        @frame.owners << region.copy_with(name: nil)
+      end
+      regions
+    end
+
+    private def select_owner(slot : Int32?) : String
+      slot ? "if (!ad_owned_select(t, #{slot})) { ad_fail(r, AD_INVALID, #{slot}); return; } " : ""
     end
 
     private def prepare_owned(node : SyntaxNode, allow_outcome : Bool) : Nil
       unproven(node, "#{node.name} allocates a ByteBuffer") if no_alloc?
       reject(node, "an owned buffer requires match or try") unless allow_outcome
-      if @frame.read_buffer || @frame.owned || @frame.borrowed? || @frame.helper_return
+      # A fresh slot cannot alias an existing owned view. A pooled or
+      # external view has no slot and still requires exclusive storage.
+      if @frame.read_buffer || @frame.helper_return || (@frame.borrowed? && @frame.borrowed_slots.empty?)
         reject(node, "an owned buffer requires an exclusive task buffer")
       end
       unless @types[type_key(node, Kind::AllocationError.name)]? == Kind::AllocationError
@@ -64,7 +114,7 @@ module AdamasV2
       capacity = integer(args.first)
       heap_allocation(node, args.first, "ByteBuffer.new")
       output(node, outcome_type(Kind::AllocationError, Kind::OwnedBytes)) do |dst|
-        "ad_owned_new(r, t, #{capacity}, #{dst});"
+        "#{select_owner(available_owner(node))}ad_owned_new(r, t, #{capacity}, #{dst});"
       end
     end
 
@@ -86,7 +136,7 @@ module AdamasV2
       @has_read = @has_exact_read = true
       explain_await(site, node, Kind::Task, "io", error, Kind::OwnedBytes) if @facts
       output(node, outcome_type(error, Kind::OwnedBytes)) do |dst|
-        "ad_owned_read(r, t, #{object.code}, #{dst}, #{limit}, #{exact ? 1 : 0});"
+        "#{select_owner(available_owner(node))}ad_owned_read(r, t, #{object.code}, #{dst}, #{limit}, #{exact ? 1 : 0});"
       end
     end
   end

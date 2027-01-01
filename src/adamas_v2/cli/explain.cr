@@ -113,6 +113,7 @@ module AdamasV2
           io.puts "  Total peak bound  unknown"
         end
         io.puts "  Static transfer sites  #{heap.transfers}"
+        io.puts "  Owner slots  #{heap.owner_slots}" if heap.owner_slots > 1
         io.puts "  #{heap.reason}"
         heap.sites.each do |site|
           io << "    " << location(site.location) << "  " << site.operation << "  requested ByteBuffer capacity bound "
@@ -155,6 +156,24 @@ module AdamasV2
       }
     end
 
+    private def heap_payload(heap : SchedulerHeapExplanation, portable : Bool)
+      sites = heap.sites.map do |site|
+        {
+          location:       coordinates(site.location, portable),
+          operation:      site.operation,
+          capacity_bytes: site.capacity_bytes,
+        }
+      end
+      common = {
+        scope:              "requested_bytebuffer_payload_bytes",
+        allocator_metadata: "excluded",
+        reason:             heap.reason,
+        transfers:          heap.transfers,
+        sites:              sites,
+      }
+      heap.owner_slots == 1 ? common : common.merge({owner_slots: heap.owner_slots})
+    end
+
     def payload(portable = false)
       memory = @report.memory
       layout = {
@@ -166,19 +185,7 @@ module AdamasV2
                          layout.merge({
                            heap_peak_bytes:  heap.peak_bytes,
                            total_peak_bytes: total_peak_bytes,
-                           heap:             {
-                             scope:              "requested_bytebuffer_payload_bytes",
-                             allocator_metadata: "excluded",
-                             reason:             heap.reason,
-                             transfers:          heap.transfers,
-                             sites:              heap.sites.map do |site|
-                               {
-                                 location:       coordinates(site.location, portable),
-                                 operation:      site.operation,
-                                 capacity_bytes: site.capacity_bytes,
-                               }
-                             end,
-                           },
+                           heap:             heap_payload(heap, portable),
                          })
                        else
                          # Keep legacy v1 baselines byte-for-byte canonical.
