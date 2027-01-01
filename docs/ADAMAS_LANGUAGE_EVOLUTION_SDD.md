@@ -71,6 +71,10 @@ operand that may run still protects its loan.
 propagates known local flags and integer selectors through copies and
 agreeing continuations. A possible change on a repeat, a cancellation
 or a different incoming path keeps the read reachable.
+[G6r](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6r-branch-facts-in-loan-analysis)
+uses the selected edge of a condition to bound later reads. Inside
+`if x > 10`, a test for `x < 5` cannot keep a view live unless
+something can change `x` first.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.

@@ -3122,7 +3122,7 @@ describe "G6q repeated and isolated assignments" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("local-values") do |dir|
       {false, true}.each do |entry|
         exits = {"enabled = false" => false, "enabled = true" => true, "yield_now()" => entry,
-                 "enabled = flag == 0" => nil, "return n" => :returned}
+                 "enabled = n == 65" => nil, "return n" => :returned}
         {"if flag == 0", "unless flag == 1", "match flag\nwhen 0"}.each do |header|
           exits.keys.each_repeated_permutation(2) do |arms|
             {false, true}.each do |read_on|
@@ -3175,5 +3175,368 @@ describe "G6q contextual outcome names" do
       ADM
     loan_fixed_check(body.sub("n += view[0]", "n += 1"), 66, 67)
     LoanHost.refuse_descriptor(loan_fixed(body), "while a byte slice is borrowed")
+  end
+end
+
+describe "G6r branch facts at loan uses" do
+  it "intersects both edges with a known bound and rejects a reachable endpoint or write" do
+    body = <<-ADM
+      x = flag
+      bound = 0
+      n = view[flag]
+      #{REFILL}
+      if bound < (x)
+        if x <= 0
+          n += view[1]
+        end
+      else
+        unless !(x > 0)
+          n += view[0]
+        end
+      end
+      n
+      ADM
+    loan_fixed_check(body, 155, 156)
+    {"if x <= 1", "x = 0\nif x <= 0", "x -= 1\nif x <= 0"}.each do |guard|
+      LoanHost.refuse_descriptor(loan_fixed(body.sub("if x <= 0", guard)), "while a byte slice is borrowed")
+    end
+    LoanHost.refuse_descriptor(loan_fixed(body.sub("!(x > 0)", "!(x >= 0)")), "while a byte slice is borrowed")
+  end
+
+  it "carries a surviving parameter bound across a return but keeps both continuing arms" do
+    body = <<-ADM
+      unless flag >= 1
+        return -5
+      end
+      saved = flag
+      n = view[flag]
+      #{REFILL}
+      if saved < 1
+        n += view[0]
+      end
+      n
+      ADM
+    loan_fixed_check(body, -5, 156)
+    LoanHost.refuse_descriptor(loan_fixed(body.sub("return -5", "yield_now()")), "while a byte slice is borrowed")
+  end
+
+  it "uses only necessary Boolean and integer facts inside compound tests" do
+    body = <<-ADM
+      enabled = flag == 1
+      n = view[flag]
+      #{REFILL}
+      unless !enabled || flag < 1
+        if !enabled || flag == 0
+          n += view[0]
+        end
+      end
+      if flag >= 0 && flag < 2
+        if flag < 0 || flag > 1
+          n += view[1]
+        end
+      end
+      n
+      ADM
+    loan_fixed_check(body, 155, 156)
+    LoanHost.refuse_descriptor(loan_fixed(body.sub("!enabled || flag < 1", "!enabled && flag < 1")), "while a byte slice is borrowed")
+    LoanHost.refuse_descriptor(loan_fixed(body.sub("flag >= 0 &&", "flag >= 0 ||")), "while a byte slice is borrowed")
+  end
+
+  it "narrows a short-circuit operand only after evaluating the left side" do
+    body = <<-ADM
+      n = view[flag]
+      #{REFILL}
+      if flag > 0 && (flag < 1 && view[0] == 65)
+        n += 10
+      end
+      if flag == 0 || (flag != 0 || view[1] == 66)
+        n += 1
+      end
+      n
+      ADM
+    loan_fixed_check(body, 156, 157)
+    {"flag < 2 && view[0] == 65", "view[0] == 65 && flag < 1"}.each do |rhs|
+      LoanHost.refuse_descriptor(loan_fixed(body.sub("flag < 1 && view[0] == 65", rhs)), "while a byte slice is borrowed")
+    end
+    LoanHost.refuse_descriptor(loan_fixed(body.sub("flag != 0", "flag != 1")), "while a byte slice is borrowed")
+  end
+
+  it "retains a guarded fact in the match body and restores the shadowed local" do
+    body = <<-ADM
+      key = 0
+      n = view[flag]
+      #{REFILL}
+      match flag
+      when key if key > 0
+        if key < 1
+          n += view[1]
+        end
+      else yield_now()
+      end
+      if key != 0
+        n += view[0]
+      end
+      n
+      ADM
+    loan_fixed_check(body, 155, 156)
+    LoanHost.refuse_descriptor(loan_fixed(body.sub("key < 1", "key <= 1")), "while a byte slice is borrowed")
+    LoanHost.refuse_descriptor(loan_fixed(body.sub("key != 0", "key == 0")), "while a byte slice is borrowed")
+  end
+
+  it "keeps the generation of a moved owner readable only until its last feasible use" do
+    body = <<-ADM
+      loan = p.borrow
+      n = loan.left[0]
+      p.left.release
+      p.left = try "XY".encode
+      if n > 10
+        if n < 5
+          n += loan.left[1]
+        end
+      end
+      n * 100 + p.left[0]
+      ADM
+    loan_check(body, 6588, 3)
+    LoanHost.refuse_descriptor(loan_owner(body.sub("n < 5", "n == 65")), "while a byte slice is borrowed")
+  end
+end
+
+private def loan_compare(x : Int32, op : String, y : Int32) : Bool
+  case op
+  when "<"  then x < y
+  when "<=" then x <= y
+  when ">"  then x > y
+  when ">=" then x >= y
+  when "==" then x == y
+  when "!=" then x != y
+  else           raise "unexpected comparison"
+  end
+end
+
+describe "G6r refinement boundaries" do
+  it "checks reversed operands and both polarities against every region around zero and one" do
+    checked = 0
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("branch-facts") do |dir|
+      %w(< <= > >= == !=).each_repeated_permutation(2) do |ops|
+        { {0, 0}, {0, 1}, {1, 0} }.each do |(a, b)|
+          {"if", "unless"}.each do |branch|
+            # These four representatives cover the entire signed domain
+            # for tests whose only cut points are 0 and 1.
+            live = {-1, 0, 1, 2}.any? do |x|
+              (loan_compare(x, ops[0], a) == (branch == "if")) && loan_compare(b, ops[1], x)
+            end
+            source = loan_fixed(<<-ADM)
+              n = view[0]
+              #{REFILL}
+              #{branch} flag #{ops[0]} #{a}
+                if #{b} #{ops[1]} flag
+                  n += view[1]
+                end
+              end
+              n
+              ADM
+            control = scope_loan_error(dir, source.sub(REFILL, "n += 1"))
+            control.should be_nil, "#{control}\n#{source}"
+            error = scope_loan_error(dir, source)
+            if live
+              error.should_not be_nil, source
+              error.not_nil!.should contain("while a byte slice is borrowed"), source
+            else
+              error.should be_nil, "#{error}\n#{source}"
+            end
+            checked += 1
+          end
+        end
+      end
+    end
+    checked.should eq(216)
+  end
+
+  it "handles strict signed limits and preserves both sides of an excluded point" do
+    body = <<-ADM
+      n = view[flag]
+      #{REFILL}
+      if flag < -2147483648 || flag > 2147483647
+        n += view[0]
+      end
+      if flag >= -1 && flag <= 1 && flag != 0
+        if flag == 0
+          n += view[1]
+        end
+      end
+      n
+      ADM
+    loan_fixed_check(body, 155, 156)
+    {"flag <= -2147483648", "flag >= 2147483647"}.each do |edge|
+      LoanHost.refuse_descriptor(loan_fixed(body.sub("flag < -2147483648", edge)), "while a byte slice is borrowed")
+    end
+    {-1, 1}.each do |side|
+      LoanHost.refuse_descriptor(loan_fixed(body.sub("flag == 0", "flag == #{side}")), "while a byte slice is borrowed")
+    end
+  end
+
+  it "removes an excluded signed endpoint before the next ordered comparison" do
+    body = <<-ADM
+      n = view[flag]
+      #{REFILL}
+      if flag != -2147483648 && flag < -2147483647
+        n += view[0]
+      end
+      unless flag == 2147483647
+        if 2147483647 <= flag
+          n += view[1]
+        end
+      end
+      n
+      ADM
+    loan_fixed_check(body, 155, 156)
+    {"flag <= -2147483647", "flag < -2147483646"}.each do |test|
+      LoanHost.refuse_descriptor(loan_fixed(body.sub("flag < -2147483647", test)), "while a byte slice is borrowed")
+    end
+    LoanHost.refuse_descriptor(loan_fixed(body.sub("2147483647 <= flag", "2147483646 <= flag")), "while a byte slice is borrowed")
+  end
+
+  it "derives each loop body from its repeated test and preserves break and next" do
+    {"while x < 2", "until x >= 2"}.each do |header|
+      body = <<-ADM
+        x = flag
+        n = view[flag]
+        #{REFILL}
+        #{header}
+          if x >= 2
+            n += view[1]
+          end
+          x += 1
+        end
+        n
+        ADM
+      loan_fixed_check(body, 155, 156)
+      LoanHost.refuse_descriptor(loan_fixed(body.sub("if x >= 2", "if x >= 1")), "while a byte slice is borrowed")
+      after = body.sub("x += 1", "break").sub("\nend\nn", "\nend\nif x < 2\nn += view[0]\nend\nn")
+      LoanHost.refuse_descriptor(loan_fixed(after), "while a byte slice is borrowed")
+    end
+    source = loan_fixed(<<-ADM)
+      x = flag
+      n = view[flag]
+      #{REFILL}
+      if x > 0
+        while x < 2
+          if x <= 0
+            n += view[0]
+            break
+          end
+          x = 0
+          next
+        end
+      end
+      n
+      ADM
+    LoanHost.refuse_descriptor(source, "while a byte slice is borrowed")
+  end
+
+  it "does not export a refinement of a possible scalar binder as an outer fact" do
+    body = <<-ADM
+      ok = 0
+      n = view[flag]
+      match flag
+      when ok
+        if ok < 1
+          return -5
+        end
+      end
+      #{REFILL}
+      if ok == 0
+        n += view[0]
+      end
+      n
+      ADM
+    loan_fixed_check(body.sub(REFILL, "n += 1"), -5, 132)
+    LoanHost.refuse_descriptor(loan_fixed(body), "while a byte slice is borrowed")
+  end
+
+  it "uses a literal pattern only in its own arm and includes guard failure in the fallback" do
+    body = <<-ADM
+      n = view[flag]
+      #{REFILL}
+      match flag
+      when 1 if n == 65
+        if flag != 1
+          n += view[0]
+        end
+      else yield_now()
+      end
+      n
+      ADM
+    loan_fixed_check(body, 155, 156)
+    LoanHost.refuse_descriptor(loan_fixed(body.sub("yield_now()", "if flag == 1\nn += view[0]\nend")), "while a byte slice is borrowed")
+  end
+end
+
+describe "G6r continuing paths and scalar tags" do
+  it "retains the outer bound across an inner split and includes both reaching writes" do
+    body = <<-ADM
+      x = flag
+      n = view[flag]
+      #{REFILL}
+      if x >= 0
+        if x > 0
+          yield_now()
+        else
+          yield_now()
+        end
+        if x < 0
+          n += view[0]
+        end
+      end
+      n
+      ADM
+    loan_fixed_check(body, 155, 156)
+    {"x = -1", "x = n - 200"}.each do |write|
+      LoanHost.refuse_descriptor(loan_fixed(body.sub("yield_now()", write)), "while a byte slice is borrowed")
+    end
+    LoanHost.refuse_descriptor(loan_fixed(body.sub("x < 0", "x == 0")), "while a byte slice is borrowed")
+  end
+
+  it "distinguishes a Boolean condition from a comparison on an unknown union tag" do
+    body = <<-ADM
+      enabled = flag == 1
+      n = view[flag]
+      #{REFILL}
+      if enabled != false
+        if !enabled
+          n += view[0]
+        end
+      end
+      n
+      ADM
+    loan_fixed_check(body, 155, 156)
+    union = body.sub("enabled = flag == 1", "events = Channel(Int32 | Bool).new(1)\nevents.send(flag)\nenabled = events.receive")
+      .sub("if !enabled", "if enabled != true")
+    loan_fixed_check(union.sub(REFILL, "n += 1"), 131, 132)
+    LoanHost.refuse_descriptor(loan_fixed(union), "while a byte slice is borrowed")
+  end
+
+  it "isolates a saved copy from reassignment and a possible scope cancellation" do
+    body = <<-ADM
+      x = flag
+      n = view[flag]
+      #{REFILL}
+      if x >= 0
+        saved = x
+        scope do
+          x = -1
+          if flag == 1
+            scope.cancel
+          end
+          x = 2
+        end
+        if saved < 0
+          n += view[1]
+        end
+      end
+      n
+      ADM
+    loan_fixed_check(body, 155, 156)
+    LoanHost.refuse_descriptor(loan_fixed(body.sub("saved < 0", "x < 0")), "while a byte slice is borrowed")
   end
 end

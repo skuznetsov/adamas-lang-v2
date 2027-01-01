@@ -186,6 +186,12 @@ private module LinuxSchedulerSpec
     files
   end
 
+  def self.refined_refill_project : Hash(String, String)
+    files = reachable_refill_project
+    files["main.adm"] = files["main.adm"].sub("if false", "if count < 2")
+    files
+  end
+
   def self.shadow_refill_project : Hash(String, String)
     files = slice_view_project
     files["main.adm"] = <<-ADM
@@ -337,6 +343,7 @@ describe "Linux scheduler no alloc publication" do
     "G6o" => LinuxSchedulerSpec.scope_refill_project,
     "G6p" => LinuxSchedulerSpec.reachable_refill_project,
     "G6q" => LinuxSchedulerSpec.known_refill_project,
+    "G6r" => LinuxSchedulerSpec.refined_refill_project,
   }.each do |gate, files|
     it "rejects an injected allocation in the #{gate} refill path before publication" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-slice-refill-effect") do |dir|

@@ -1,11 +1,12 @@
+require "./loan_ranges"
+
 module AdamasV2
   private class SchedulerProgram
-    private alias LoanScalar = Int32 | Bool
-    private alias LoanValues = Hash(String, LoanScalar?)
+    private alias LoanValues = Hash(String, LoanFact?)
 
     private class Frame
       property loan_root : Array(SyntaxNode)?
-      getter(loan_reads) { {} of NodeRef => LoanScalar }
+      getter(loan_reads) { {} of NodeRef => LoanFact }
     end
 
     # Run the same control-flow walk once from task entry on first demand.
@@ -29,10 +30,20 @@ module AdamasV2
       def add(values : LoanValues, restored : Array(String)) : Nil
         restored.each { |name| values[name] = @outer[name]? }
         if common = @common
-          @outer.each_key { |name| common[name] = nil unless common[name]? == values[name]? }
+          @outer.each_key { |name| common[name] = merge(common[name]?, values[name]?) }
         else
           @common = values
         end
+      end
+
+      # Keep the smallest interval covering both continuations. In
+      # particular, a nested split need not erase its enclosing bound.
+      private def merge(a : LoanFact?, b : LoanFact?) : LoanFact?
+        return a if a == b
+        return unless a.is_a?(Int32 | LoanRange) && b.is_a?(Int32 | LoanRange)
+        lo = Math.min(a.is_a?(Int32) ? a : a.low, b.is_a?(Int32) ? b : b.low)
+        hi = Math.max(a.is_a?(Int32) ? a : a.high, b.is_a?(Int32) ? b : b.high)
+        LoanRange.new(lo, hi)
       end
 
       def finish : Nil
@@ -41,9 +52,12 @@ module AdamasV2
       end
     end
 
-    private def loan_arm_exit(node : SyntaxNode, scan : LoanScan, join : LoanJoin?, restored = NO_LOANS) : LoanFlow
+    private def loan_arm_exit(node : SyntaxNode, scan : LoanScan, join : LoanJoin?, restored = NO_LOANS, masked = NO_LOANS) : LoanFlow
       flow = loan_mentions(node, scan)
       if join && flow.includes?(LoanFlow::Fallthrough) && (values = scan.values)
+        # A possible binder may also be an outcome tag. Neither its
+        # refined inner value nor the old outer value is safe to export.
+        masked.each { |name| values[name] = nil }
         join.add(values, restored)
       end
       flow
@@ -60,23 +74,6 @@ module AdamasV2
         end
       end
       node.children.each { |ref| forget_loan_writes(@tree.resolve(ref), values) }
-    end
-
-    private def loan_comparison(node : SyntaxNode, entry : LoanValues?) : Bool?
-      return unless node.call_form == CallForm::Operator && node.child_count == 2 &&
-                    node.name.in?("==", "!=", "<", "<=", ">", ">=")
-      a = loan_scalar(@tree.resolve(node.children.first), entry)
-      b = loan_scalar(@tree.resolve(node.children.last), entry)
-      return if a.nil? || b.nil?
-      return a == b if node.name == "=="
-      return a != b if node.name == "!="
-      return unless a.is_a?(Int32) && b.is_a?(Int32)
-      case node.name
-      when "<"  then a < b
-      when "<=" then a <= b
-      when ">"  then a > b
-      when ">=" then a >= b
-      end
     end
   end
 end

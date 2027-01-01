@@ -43,8 +43,10 @@ jumps through task scopes while preserving cancellation paths.
 paths that the structured last-use analysis considers possible.
 [G6q](#g6q-known-local-values-in-loan-analysis) follows known local
 values to the point where a condition, guard or match reads them.
+[G6r](#g6r-branch-facts-in-loan-analysis) uses facts implied by each
+condition to check which later reads can still execute.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6q-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6r-verification).
 
 ## Goal and starting point
 
@@ -856,6 +858,8 @@ task scope in a list can reach the list's normal successor.
 and jumps can execute before that successor.
 [G6q](#g6q-known-local-values-in-loan-analysis) extends the same
 analysis to known Boolean and integer locals.
+[G6r](#g6r-branch-facts-in-loan-analysis) narrows their possible
+values on each edge of a test.
 
 **Boundaries.** This is structured control-flow analysis. Ambiguous
 outcome tags and conditions that would require proving two predicates
@@ -1689,8 +1693,9 @@ Only values untouched by the loop survive it. This also covers a
 zero-delivery exit, `break` and `next`. A write in dead code can
 still cost precision at a repeat or a cancelling scope.
 
-**Limits and refresh.** Unknown values keep every possible path.
-There is no inference from paired predicates, arithmetic ranges,
+**Limits and refresh.** G6q alone keeps every path for an
+unknown local. [G6r](#g6r-branch-facts-in-loan-analysis) adds
+bounds implied by a test. Neither predicts arithmetic results,
 call results or scheduling order. [Scheduled expressions](../src/adamas_v2/native/scheduler/expressions.cr)
 cannot assign to a local in the current frame. If expression writes
 become legal, join the skipped and evaluated right-hand sides of
@@ -1701,6 +1706,71 @@ FIFO, emitted tests and the `no alloc` proof retain their existing
 rules. Rerun the [G6q probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6q-verification)
 when changing binding forms, scalar operations, writes, exits,
 task capture or repeated delivery.
+
+## G6r. Branch facts in loan analysis
+
+An unknown input can still rule out a read on a particular path.
+For example, a [scheduled caller](../spec/native/adamas_scheduler_linux_spec.cr)
+can refill a buffer after the last reachable use of its view.
+
+```text
+count = await feed.read_into(buffer, 4096)
+if count < 2
+  return -1
+end
+view = buffer.slice(0, count)
+value = second(view)
+more = await feed.read_into(buffer, 1)
+if count < 2
+  value += second(view)
+end
+return value + more
+```
+
+Only `count >= 2` reaches the refill. Changing the second test to
+`count <= 2` admits a read of the old bytes and must prevent reuse.
+Likewise, inside `if x > 10`, a read under `if x < 5` is impossible.
+Assigning `x = 3` before that test makes the read possible again.
+
+**What a condition proves.** The [range analysis](../src/adamas_v2/native/scheduler/loan_ranges.cr)
+refines a local on each edge of `if` and `unless`. It understands
+parentheses, `!`, a Boolean used as a condition and comparisons
+against a known scalar on either side. Integer bounds are inclusive.
+Compute strict endpoints in `Int64` before narrowing to `Int32`.
+Keep at most one excluded point. Forgetting an older exclusion may
+cost precision. It must never discard either side of the gap.
+For a tagged `Int32 | Bool`, `x != false` still admits an integer.
+Only a direct Boolean operand can rely on there being two values.
+
+**Evaluation order.** Index the left operand before considering the
+right. The right of `&&` sees a true left operand and the right of
+`||` sees a false one. Both conjuncts must hold on a true conjunction.
+Both alternatives must fail on a false disjunction. The opposite
+edges do not justify assuming either particular operand. A single
+scalar literal in a `when` arm constrains the subject in that arm.
+A guard constrains its own body. A failed guard can still reach
+the fallback with the same subject. Mask binders before the guard.
+Do not export facts about a possible binder such as bare `ok`.
+
+**Continuations.** The [join](../src/adamas_v2/native/scheduler/loan_values.cr)
+uses only arms with a normal successor. Retain identical facts, or
+cover all reaching integer values with one interval. Other differences
+become unknown. A copy keeps the fact established when it was read.
+An assignment replaces the destination fact. Compound writes and
+unproved results clear it. Apply the G6q zero-trip and write rules
+before refining a `while` or `until` body on its entering edge.
+A `break` can leave the loop with its condition still true. No loop
+exit inherits a presumed final test. Cancellation still invalidates
+possible writes, including a write before a skipped restoration.
+
+**Limits and refresh.** This is a last-use proof for named slices and
+struct loans. It does not track relations between two unknown locals,
+arithmetic results, arbitrary sets of holes or correlations between
+alternative arms. Lowering still checks every branch, and the scheduler,
+drop order, ABI and allocation verifier are unchanged. Rerun the
+[G6r probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6r-verification)
+after changes to comparison semantics, tag coercion, binding identity,
+expression effects, control transfers or the [use walk](../src/adamas_v2/native/scheduler/loan_liveness.cr).
 
 ### Decisions for the next gates
 

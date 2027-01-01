@@ -1280,6 +1280,11 @@ pointer travels in a task word or survives a yield.
   can prove zero iterations. Otherwise invalidate all body writes
   before the repeated test and all sibling handlers. A cancelling
   scope also invalidates its writes. Child assignments stay local.
+  [G6r](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6r-branch-facts-in-loan-analysis)
+  refines Boolean conditions and signed bounds on each branch and
+  in a short-circuit operand. A loop body inherits its entering
+  condition after invalidating writes. A break can reach the exit
+  without failing that test. The scheduler emits the original tests.
   Other tasks choose independently. Captures, copies, channel payloads,
   task results and C exports of the owner are outside this profile.
 - [`adamas explain`](FRONTIER_SDD.md#explaining-scheduled-programs)

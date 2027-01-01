@@ -205,3 +205,21 @@ describe "G6q known locals across record and field deliveries" do
       scheduler_selectors: [] of Int32, replay: true, compare_native: true, interposer: File.join(CSV_FIXTURES, "heap_observe.c"))
   end
 end
+
+describe "G6r branch facts across record and field deliveries" do
+  it "keeps cancellation when the field length can reach the inner endpoint" do
+    field = <<-ADM
+      width = field.size
+      if width > 0
+        if width < 1
+          scope.cancel
+        end
+      end
+      digest = append_csv_field(digest, field)
+      ADM
+    source = scoped_csv_source.sub("digest = append_csv_field(digest, field)", field)
+    CsvContract.refuse_descriptor(source.sub("width < 1", "width <= 1"), "while a byte slice is borrowed")
+    CsvContract.check("release", "c", source, File.read(File.join(CSV_FIXTURES, "csv_stream.c")),
+      scheduler_selectors: [] of Int32, replay: true, compare_native: true, interposer: File.join(CSV_FIXTURES, "heap_observe.c"))
+  end
+end

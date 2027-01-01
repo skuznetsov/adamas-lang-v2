@@ -93,7 +93,14 @@ module AdamasV2
     private def loan_truth(node : SyntaxNode, entry : LoanValues? = nil) : Bool?
       case node.kind
       when .var?
-        loan_scalar(node, entry).as?(Bool)
+        value = loan_fact(node, entry)
+        # Direct condition operands must be Bool. A comparison with
+        # true or false, in contrast, can also test a tagged union.
+        if value.is_a?(LoanExcept) && value.value.is_a?(Bool)
+          !value.value
+        else
+          value.as?(Bool)
+        end
       when .call?
         loan_comparison(node, entry)
       when .bool_literal?
@@ -113,29 +120,28 @@ module AdamasV2
       end
     end
 
-    private def loan_scalar(node : SyntaxNode, entry : LoanValues? = nil) : LoanScalar?
+    private def loan_fact(node : SyntaxNode, entry : LoanValues? = nil) : LoanFact?
       case node.kind
       when .var?
         entry ? entry[node.name]? : @frame.loan_reads[node.ref]?
       when .number_literal?
         node.integer_literal.try(&.int32_value)
       when .expressions_paren?
-        loan_scalar(@tree.resolve(node.children.first), entry) if node.child_count == 1
+        loan_fact(@tree.resolve(node.children.first), entry) if node.child_count == 1
       else
         loan_truth(node, entry)
       end
     end
 
-    # Only compare known scalar values. An unfamiliar pattern keeps
-    # both the arm and its fallback reachable.
-    private def loan_pattern_match(value : Int32 | Bool | Nil, patterns : Array(SyntaxNode)) : Bool?
+    # An unfamiliar pattern keeps both the arm and fallback reachable.
+    private def loan_pattern_match(value : LoanFact?, patterns : Array(SyntaxNode)) : Bool?
       return if value.nil?
       unknown = false
       patterns.each do |pattern|
         return true if pattern.kind.wildcard_pattern? || pattern.kind.var?
-        key = loan_scalar(pattern)
-        return true if key == value
-        unknown = true if key.nil?
+        equal = loan_equal(value, loan_fact(pattern))
+        return true if equal
+        unknown = true if equal.nil?
       end
       false unless unknown
     end
@@ -143,7 +149,7 @@ module AdamasV2
     private def loan_match_mentions(node : SyntaxNode, scan : LoanScan) : LoanFlow
       subject = @tree.resolve(node.children.first)
       loan_mentions(subject, scan)
-      value = loan_scalar(subject)
+      value = loan_fact(subject)
       # The value walk can start inside a nested scope. Its current
       # locals need not be the subject's bindings.
       plain = scan.values.nil? && plain_loan_subject?(subject, scan.shadowed)
@@ -163,15 +169,20 @@ module AdamasV2
         next if matched == false
         bound = loan_arm_shadows(patterns, NO_LOANS, plain)
         inner = inner.copy_with(shadowed: scan.shadowed + bound)
+        masked = NO_LOANS
         if values = inner.values
-          # A bare ok can hide an outer scalar or leave it writable.
-          # Mask both possibilities, restore only definite binders.
-          loan_arm_shadows(patterns, NO_LOANS, true).each { |name| values[name] = nil }
+          if patterns.size == 1 && (name = loan_variable(subject))
+            literal = loan_fact(patterns.first)
+            values[name] = literal if literal.is_a?(LoanScalar)
+          end
+          masked = loan_arm_shadows(patterns, NO_LOANS, true)
+          masked.each { |name| values[name] = nil }
         end
         loan_mentions(guard, inner) if guard
         passes = guard ? loan_truth(guard) : true
         next if passes == false
-        flow |= loan_arm_exit(body, inner, join, bound)
+        refine_loan_test(guard, values, true) if guard && values
+        flow |= loan_arm_exit(body, inner, join, bound, masked)
         break if matched && passes
       end
       join.try &.finish
@@ -202,7 +213,11 @@ module AdamasV2
         enters = !enters if node.kind.until? && !enters.nil?
         return LoanFlow::Fallthrough if enters == false
         edges = scan.edges.copy_with(on_break: NO_LOANS, on_next: NO_LOANS)
-        body_flow = loan_mentions(body, scan.copy_with(edges: edges, values: scan.values.try(&.dup)))
+        inner = scan.copy_with(edges: edges, values: scan.values.try(&.dup))
+        if loop_test && (body_values = inner.values)
+          refine_loan_test(header, body_values, node.kind.while?)
+        end
+        body_flow = loan_mentions(body, inner)
         flow = body_flow & LoanFlow::Cancel
         flow |= LoanFlow::Fallthrough if enters.nil? || body_flow.includes?(LoanFlow::LoopBreak)
         flow
@@ -239,17 +254,17 @@ module AdamasV2
         flow = LoanFlow::None
         yes, no = no, yes if node.kind.unless?
         unless truth == false
-          flow |= loan_arm_exit(yes, scan.copy_with(values: scan.values.try(&.dup)), join)
+          flow |= loan_arm_exit(yes, loan_branch(scan, test, true), join)
         end
         unless truth == true
-          flow |= loan_arm_exit(no, scan.copy_with(values: scan.values.try(&.dup)), join)
+          flow |= loan_arm_exit(no, loan_branch(scan, test, false), join)
         end
         join.try &.finish
         return flow
       when .and?, .or?
         left, right = children(node)
         loan_mentions(left, scan)
-        loan_mentions(right, scan) unless loan_truth(left) == node.kind.or?
+        loan_mentions(right, loan_branch(scan, left, node.kind.and?)) unless loan_truth(left) == node.kind.or?
         return LoanFlow::Fallthrough
       when .expressions?, .block?, .when_body?, .else_arm?
         if node.kind.block? && !node.block_parameters.empty?
@@ -266,8 +281,12 @@ module AdamasV2
       when .var?
         name = node.name.not_nil!
         scan.last[name] = scan.index unless scan.shadowed.includes?(name)
-        value = scan.values.try { |values| values[name]? }
-        @frame.loan_reads[node.ref] = value unless value.nil?
+        if values = scan.values
+          # Parameters first seen in a test also participate in its join.
+          values[name] = nil unless values.has_key?(name)
+          value = values[name]
+          @frame.loan_reads[node.ref] = value unless value.nil?
+        end
       when .next?
         # Jumps use the destination bindings even when hidden here.
         scan.edges.on_next.each { |name| scan.last[name] = scan.index }
@@ -287,7 +306,7 @@ module AdamasV2
       if (values = scan.values) && (node.kind.assign? || node.kind.op_assign?)
         target, rhs = children(node)
         if target.kind.var?
-          values[target.name.not_nil!] = node.kind.assign? ? loan_scalar(rhs) : nil
+          values[target.name.not_nil!] = node.kind.assign? ? loan_fact(rhs) : nil
         end
       end
       node.kind.return? || node.kind.failure_return? ? LoanFlow::None : flow
