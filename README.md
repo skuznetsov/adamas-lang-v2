@@ -86,8 +86,10 @@ It checks the linked ELF against the proved Adamas code and exercises
 two tasks, a channel and typed errors through Hypervisor.framework.
 Four additional VMs trigger [synchronous exceptions](docs/FRONTIER_SDD.md#arm64-synchronous-exceptions)
 and check the Adamas fault classification against hardware registers.
-Each fault ends its VM. Use `--verify-only` to check the image without
-starting a VM.
+Each fault ends its VM. Five more VMs each issue two EL1
+[supervisor calls](docs/FRONTIER_SDD.md#arm64-supervisor-calls-and-return)
+and check both returns through `eret`, including the registers, flags and
+stacks. Use `--verify-only` to check the image without starting a VM.
 
 ### Explain a scheduled program
 

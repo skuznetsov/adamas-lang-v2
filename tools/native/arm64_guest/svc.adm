@@ -1,0 +1,11 @@
+# Only the two site-bound SVC immediates reach this export. Arithmetic
+# overflow leaves the checked ABI with status 8 and must not resume.
+fun svc_main(number : Int32, value : Int32) : Int32 no alloc
+  if number == 4660
+    return value + 1
+  end
+  if number == 37428
+    return value * 2
+  end
+  0
+end

@@ -23,11 +23,13 @@ bootstrap a way to split implementation files without global name lookup.
 ## ARM64 guest kernel
 
 On Apple Silicon the [runner](../tools/native/test_arm64_guest.sh) builds a
-standalone ARM64 ELF, checks the linked instructions and runs eleven fresh
+standalone ARM64 ELF, checks the linked instructions and runs sixteen fresh
 single-vCPU guests under [Hypervisor.framework](https://developer.apple.com/documentation/Hypervisor).
 Seven runs exercise the kernel. Four deliberately cause
 [synchronous exceptions](#arm64-synchronous-exceptions) and require a
-separate diagnostic exit. Only the complete set reports `booted`.
+separate diagnostic exit. Five more check two consecutive
+[supervisor calls](#arm64-supervisor-calls-and-return) each. Only the
+complete set reports `booted`.
 
 Use a Mac with `kern.hv_support=1`, the pinned LLVM tools, LLD 23.1.8
 and the macOS SDK from the hosted manifest. The runner finds Crystal
@@ -41,9 +43,57 @@ tools/native/test_arm64_guest.sh --check-elf kernel.elf
 ```
 
 Only `--output` keeps a file and it requires a new path. Verification
-alone reports `verified` with empty `exits` and `faults`. `--check-elf`
+alone reports `verified` with empty `exits`, `faults` and `services`. `--check-elf`
 compares the supplied bytes with a fresh proof before using them. Each
 run discards its private build tree, signed host and compiler caches.
+
+### ARM64 supervisor calls and return
+
+**Step 124 · 2027-01-01.** A single EL1h test thread issues two
+supervisor calls. The [service](../tools/native/arm64_guest/svc.adm)
+is a third freestanding Adamas export. It takes an immediate and an
+`Int32` argument and returns a checked `Int32`. The first call increments
+the argument. The second doubles the first result. For example, a seed
+of `20` produces `21` and then `42`. Only x0 changes on return, with
+the result sign-extended to 64 bits.
+
+| SVC address | ESR_EL1 | ELR_EL1 | SPSR_EL1 | First instruction after return |
+| --- | --- | --- | --- | --- |
+| `0x40190` | `0x56001234` | `0x40194` | `0x600003c5` | `hvc #0xadd` |
+| `0x4019c` | `0x56009234` | `0x401a0` | `0x900003c5` | `hvc #0xade` |
+
+Slot 4 selects the emergency stack before using memory. For EC `0x15`
+the [assembly bridge](../tools/native/arm64_guest/start.S) keeps a
+288-byte frame with 16 bytes for the result and padding, the 31
+interrupted general registers and the three exception registers above.
+The bridge owns the service allowlist. It rejects unknown numbers and
+requires the complete tuple to match one row before calling Adamas.
+A nonzero status, detail or cleanup, or drift in ELR or SPSR, takes the terminal
+`hvc #0xadf` path. The bridge restores x1–x30 and releases the frame.
+[ERET](https://developer.arm.com/-/media/Arm%20Developer%20Community/PDF/Learn%20the%20Architecture/Exception%20model.pdf#page=14)
+uses the original ELR and SPSR. Advancing ELR by four would skip the
+first instruction after the call.
+
+At each HVC the [host](../tools/native/arm64_guest/hypervisor.c)
+reads the saved frame before reuse. It checks all 31 saved and live
+general registers against the original inputs and the expected results.
+After the first checkpoint passes, the host resumes the same vCPU
+without changing its registers. Both calls share a five-second deadline.
+The second comparison flips all four NZCV bits. DAIF stays
+masked, the caller's stack stays at `0x7fff0` with two live canaries and
+the emergency stack returns to `0x60000`. Use the captured exception
+registers for the report, since post-return ELR and SPSR are not evidence
+of their pre-return values. Publish a result only after both checkpoints
+and teardown succeed.
+
+The five cases cover positive, negative, zero-result and both boundary
+inputs. The probe with seed `-1` returns zero twice, so checking arithmetic
+alone cannot detect a missing second call. The stale frame still holds
+the original x0 and fails the second check. Both calls stay at EL1.
+User mode, interrupt delivery, arbitrary call sites and a general
+system call interface remain outside this profile. Only the checked
+startup region can issue SVC. The compiler still rejects traps in
+freestanding exports.
 
 ### ARM64 synchronous exceptions
 
@@ -52,13 +102,15 @@ stack unusable. The [entry stub](../tools/native/arm64_guest/start.S)
 sets `SP_EL0` to `0x60000`, installs `VBAR_EL1=0x40800` and sets
 `SP_EL1` to `0x80000`. Both stacks have independent 64 KiB RW/NX
 mappings with unmapped gaps. Boot with the seed in `w0` and
-`w15=0`. Only the four probes set `w15` to 1–4. The vCPU starts at
+`w15=0`. Fault probes set `w15` to 1–4. The SVC test uses 5. The vCPU starts at
 EL1h with the MMU off, interrupts masked, alignment checks on and
 FP/SIMD trapped.
 
 Of the 16 [Arm exception vectors](https://developer.arm.com/-/media/Arm%20Developer%20Community/PDF/Learn%20the%20Architecture/Exception%20model.pdf#page=16),
-only slot 4 at `0x40a00` enters the handler. It saves the interrupted
-SP without accessing memory, selects `SP_EL0` via `SPSel` and captures
+only slot 4 at `0x40a00` enters the dispatcher. For exceptions other
+than SVC, it unwinds its scratch space on the emergency stack and
+restores the original stack selection. The terminal handler reads the
+interrupted SP without dereferencing it, switches back to `SP_EL0` and captures
 `ESR_EL1`, `ELR_EL1`, `FAR_EL1` and `SPSR_EL1`. A second synchronous
 exception after the switch enters slot 0 and stops. The other slots
 also stop with distinct `hvc #(0xb00 + slot)` syndromes. The host
@@ -94,26 +146,25 @@ The outer `esr` describes the HVC. A successful diagnostic uses
 Only explicit self-tests accept this outcome. An unexpected exception
 during a kernel run fails the run even if the decoder recognizes it.
 A stage-2 abort such as writing RX code exits directly to the host,
-which reports the guest physical address. There is no resumption,
-device interrupt delivery, lower-EL handling or general trap frame.
+which reports the guest physical address. None of these faults can resume.
 
 ### From source to the last instruction
 
 1. The [builder](../tools/native/arm64_guest/image.cr) explains and
-   exports each of `kernel_main` and `fault_main` from its own captured
+   exports `kernel_main`, `fault_main` and `svc_main`, each from its own captured
    source snapshot under the [freestanding profile](#freestanding-elf-exports).
    Require explicit `no alloc`, zero heap, no kernel helpers and the
    exact input, status and result ABI. Check source, LLVM IR and machine
    code. Retain each checked object's single relocation-free `.text`
    section with the named entry at offset zero.
-2. [Link](../tools/native/arm64_guest/kernel.ld) the startup and both
+2. [Link](../tools/native/arm64_guest/kernel.ld) the startup and all three
    objects using only the LLD pin from the Linux manifest. Check the
    sectionless AArch64 ELF64
    `ET_EXEC` header and sole RX `PT_LOAD` at file offset `0x4000`,
    entry and physical address `0x40000`. Check equal file and memory
    sizes, zero padding and every byte of the 4 KiB startup and vector
-   region against an independent encoding. Compute both branch targets
-   from the checked input lengths. Compare the two linked bodies to
+   region against an independent encoding. Compute all three call targets
+   from the checked input lengths. Compare all three linked bodies to
    their retained bytes. Strip only LLD's known zero-filled unmapped
    trailer. No guest loader, libc or fixups run.
 3. Pass exactly the checked segment over a private pipe to a temporary
@@ -122,11 +173,11 @@ device interrupt delivery, lower-EL handling or general trap frame.
    the expected HVC, diagnostic or kernel result, preserved registers
    and clean teardown. Wrong exits and a five-second timeout fail.
 
-The reference ELF has 28,800 bytes, including 12,416 RX bytes (4,096
-startup and vectors, 6,080 kernel and 2,240 decoder). Its SHA-256 is
-`3ac0b0d1ffd7b233913e93fcef7a58574588ffe9e81fad54e8cd78edbeb175a7`.
+The reference ELF has 30,424 bytes, including 14,040 RX bytes (4,096
+startup and vectors, 6,080 kernel, 2,240 decoder and 1,624 service). Its SHA-256 is
+`a26de58d8d0e3da4ad1368927937a9193ef2eabb2082befe134af83ba2419f93`.
 The digest identifies this build. Acceptance requires fresh verification.
-The two `ad_run` layouts measure 520 and 232 bytes respectively, each
+The three `ad_run` layouts measure 520, 232 and 224 bytes respectively, each
 with zero heap. The allocation proof covers guest entry through the
 terminal HVC under the pinned compiler, ABI and trusted host transport.
 It excludes the compiler and host. Mapped stack capacity gives no
@@ -166,12 +217,19 @@ ADAMAS_TEST_HYPERVISOR=1 python3 -B scripts/test.py -- \
 ```
 
 The [guest specs](../spec/native/arm64_guest_spec.cr) exercise both
-source and ABI contracts, 427 single-byte ELF mutations and wrong file
-lengths without a VM. The opt-in test adds the eleven boots and tests
+source and ABI contracts, 941 single-byte ELF mutations and wrong file
+lengths without a VM. The opt-in test adds the sixteen boots and tests
 the host independently with altered code and pipe lengths. A second
 `udf` at the decoder entry produced slot 0's `0x5a000b00` exit with
 PC `0x40804`. Direct branches to all 15 refusal slots test their stop
-instructions only. Removing a probe must hit its own `hvc #0xadc`.
+instructions only. Removing a fault probe must hit its own `hvc #0xadc`.
+SVC tests reject a mismatched immediate, site or saved flags, changed
+return state, nonzero result metadata, missing ERET and nested SVC.
+Separate mutations corrupt each live register, truncate a negative
+result or leave the emergency frame on the stack. Overflow must stop
+in the failing service with status 8. Both positive and negative overflow
+in the second call are tested after a valid first checkpoint.
+
 A fault before vector installation, guard violations, writes to code
 and execution on either stack must fail separately in the host.
 Withhold the image on a regression and retain the object-only path

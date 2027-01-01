@@ -46,8 +46,10 @@ begin
           elf_sha256: Digest::SHA256.hexdigest(bytes), elf_bytes: bytes.size, rx_bytes: code.size,
           run_bytes: image.proof.memory.run_bytes, heap_peak_bytes: image.proof.heap.not_nil!.peak_bytes,
           fault_run_bytes: image.fault_proof.memory.run_bytes, fault_heap_peak_bytes: image.fault_proof.heap.not_nil!.peak_bytes,
+          svc_run_bytes: image.svc_proof.memory.run_bytes, svc_heap_peak_bytes: image.svc_proof.heap.not_nil!.peak_bytes,
           no_alloc: "proved", no_alloc_scope: "guest_entry_through_hvc", exits: report.try(&.exits) || [] of JSON::Any,
-          faults: report.try(&.faults) || [] of JSON::Any}.to_json)
+          faults: report.try(&.faults) || [] of JSON::Any,
+          services: report.try(&.services) || [] of JSON::Any}.to_json)
   ensure
     FileUtils.rm_r(work)
   end

@@ -18,7 +18,14 @@ module AdamasV2
       {4, "DataAlignment", 37, 0xa4, 0x80000},
     }
 
-    record Report, exits : Array(JSON::Any), faults : Array(JSON::Any)
+    # Two consecutive returns in the same VM. Include both signed limits
+    # of the composite service and an input whose second result stays zero.
+    SERVICES = {
+      {20, 21, 42}, {-7, -6, -12}, {-1, 0, 0},
+      {-1_073_741_825, -1_073_741_824, Int32::MIN}, {1_073_741_822, 1_073_741_823, 2_147_483_646},
+    }
+
+    record Report, exits : Array(JSON::Any), faults : Array(JSON::Any), services : Array(JSON::Any)
 
     protected def self.build_host(work : String, rx_bytes : Int32) : String
       host = File.join(work, "hypervisor")
@@ -79,7 +86,20 @@ module AdamasV2
         data.as_h["far_valid"] = JSON::Any.new(ec == 37)
         faults << data
       end
-      Report.new(exits, faults)
+      services = [] of JSON::Any
+      SERVICES.each do |seed, first, result|
+        data = run_vm(host, code, [seed.to_s, "5"])
+        unless data["status"].as_i == 0 && data["first"].as_i == first && data["value"].as_i == result &&
+               data["sp"].as_i == 0x7fff0 && data["pc"].as_i == BASE + 0x1a4 && data["esr"].as_i == 0x5a000ade &&
+               data["svc_esrs"].as_a.map(&.as_i64) == [0x56001234, 0x56009234] &&
+               data["svc_elrs"].as_a.map(&.as_i64) == [BASE + 0x194, BASE + 0x1a0] &&
+               data["svc_spsrs"].as_a.map(&.as_i64) == [0x600003c5, 0x900003c5_i64]
+          raise "unexpected SVC return for #{seed}: #{data}"
+        end
+        data.as_h["seed"] = JSON::Any.new(seed.to_i64)
+        services << data
+      end
+      Report.new(exits, faults, services)
     end
   end
 end
