@@ -3828,3 +3828,341 @@ describe "G6s relation invalidation" do
     LoanHost.refuse_descriptor(loan_owner(body.sub("n >= limit", "n < limit")), "while a byte slice is borrowed")
   end
 end
+
+describe "G6t stored Boolean origins" do
+  it "uses a copied comparison on both edges after changing the original flag" do
+    body = <<-ADM
+      small = flag < size
+      saved = (small)
+      small = false
+      n = view[flag]
+      #{REFILL}
+      if saved
+        if size <= flag
+          n += view[0]
+        end
+      else
+        if flag < size
+          n += view[1]
+        end
+      end
+      n
+      ADM
+    loan_fixed_check(body, 155, 156)
+    {"flag = size", "size = flag", "flag += 2", "size -= 2", "saved = false"}.each do |write|
+      changed = body.sub("if saved", "#{write}\nif saved")
+      LoanHost.refuse_descriptor(loan_fixed(changed), "while a byte slice is borrowed")
+    end
+  end
+
+  it "uses current path facts to resolve a flag at the read site" do
+    body = <<-ADM
+      small = flag < size
+      n = view[flag]
+      #{REFILL}
+      if flag >= size
+        if small && view[0] == 65
+          n += 1
+        end
+      else
+        unless small || view[0] == 65
+          n += 1
+        end
+      end
+      n
+      ADM
+    loan_fixed_check(body, 155, 156)
+    LoanHost.refuse_descriptor(loan_fixed(body.sub("small && view[0] == 65", "view[0] == 65 && small")), "while a byte slice is borrowed")
+  end
+end
+
+describe "G6t Boolean origin implications" do
+  it "checks both implications for every comparison pair and polarity against concrete ranks" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("loan-flag-orders") do |dir|
+      %w(< <= > >= == !=).each_repeated_permutation(2) do |ops|
+        {"if", "unless"}.each do |branch|
+          live = {-1, 0, 1}.any? do |x|
+            (loan_compare(x, ops[0], 0) == (branch == "if")) && loan_compare(0, ops[1], x)
+          end
+          a = "flag #{ops[0]} limit"
+          b = "limit #{ops[1]} flag"
+          { {a, "saved", b}, {b, a, "saved"} }.each do |test, outer, inner|
+            check_loan_relation(dir, <<-ADM, live)
+              saved = #{test}
+              #{branch} #{outer}
+                if #{inner}
+                  n += view[0]
+                end
+              end
+              ADM
+          end
+        end
+      end
+    end
+  end
+
+  it "handles negated copies, literals, match and the necessary edges of compound tests" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("loan-flag-edges") do |dir|
+      {
+        {"ready = flag < limit\nsaved = !ready\nready = true", "unless saved"},
+        {"saved = flag < limit\nsaved = !saved", "if saved == false"},
+        {"saved = flag < limit", "if false != saved"},
+        {"saved = flag < limit", "match saved\nwhen true"},
+        {"saved = !(flag >= limit)", "match mid\nwhen 1 if saved"},
+        {"saved = flag < limit && mid > 1", "if saved"},
+        {"saved = flag >= limit || mid == 1", "unless saved"},
+        {"ready = flag < mid\nsaved = ready && mid <= limit", "if saved"},
+        {"saved = flag < limit\nif !saved\nreturn -1\nend", "if true"},
+      }.each do |definition, branch|
+        fallback = branch.starts_with?("match") ? "else yield_now()" : ""
+        body = <<-ADM
+          #{definition}
+          #{branch}
+            if flag >= limit
+              n += view[0]
+            end
+          #{fallback}
+          end
+          ADM
+        check_loan_relation(dir, body, false)
+        check_loan_relation(dir, body.sub("if flag >= limit", "if flag < limit"), true)
+      end
+      {"flag < limit || mid > 1", "!(flag >= limit && mid == 1)"}.each do |test|
+        check_loan_relation(dir, "saved = #{test}\nif saved && flag >= limit\nn += view[0]\nend", true)
+      end
+    end
+  end
+
+  it "keeps a sampled bit and forgets the relation on a source write" do
+    body = <<-ADM
+      n = view[flag]
+      x = flag
+      if x >= size
+        return -1
+      end
+      saved = x < size
+      x = size
+      #{REFILL}
+      unless saved
+        n += view[0]
+      end
+      n
+      ADM
+    loan_fixed_check(body, 155, 156)
+    LoanHost.refuse_descriptor(loan_fixed(body.sub("unless saved", "if saved && x >= size")), "while a byte slice is borrowed")
+  end
+
+  it "preserves checked cleanup under a saved comparison on an owned field" do
+    body = <<-ADM
+      loan = p.borrow
+      n = loan.left[0]
+      limit = loan.right[0]
+      small = n < limit
+      p.left.release
+      p.left = try "XY".encode
+      if small && n >= limit
+        n += loan.left[1]
+      end
+      n * 100 + p.left[0]
+      ADM
+    loan_check(body, 6588, 3)
+    LoanHost.refuse_descriptor(loan_owner(body.sub("n >= limit", "n < limit")), "while a byte slice is borrowed")
+  end
+end
+
+describe "G6t Boolean origin invalidation" do
+  it "intersects normal predecessors, including a scope that can skip restoration" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("loan-flag-join") do |dir|
+      {
+        {"if mid == 1\nyield_now()\nelse\nmid = 3\nend", false},
+        {"if mid == 1\nsaved = !saved\nreturn -1\nend", false},
+        {"if mid == 1\nyield_now()\nelse\nflag = limit\nend", true},
+        {"if mid == 1\nsaved = !saved\nend", true},
+        {"match mid\nwhen 1 then yield_now()\nelse limit = flag\nend", true},
+        {"scope do\nmid = flag\nend", false},
+        {"scope do\nlimit = flag\nend", true},
+        {"scope do\nflag = limit\nif mid == 1\nscope.cancel\nend\nsaved = flag < limit\nend", true},
+      }.each do |step, live|
+        check_loan_relation(dir, <<-ADM, live)
+          saved = flag < limit
+          #{step}
+          if saved && flag >= limit
+            n += view[0]
+          end
+          ADM
+      end
+    end
+  end
+
+  it "checks headers and backedges before trusting a loop-invariant flag" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("loan-flag-loop") do |dir|
+      {"flag = limit", "limit = flag", "saved = true"}.each do |write|
+        check_loan_relation(dir, <<-ADM, true)
+          saved = flag < limit
+          while mid < 2
+            if saved && flag >= limit
+              n += view[0]
+            end
+            #{write}
+            mid += 1
+            next
+          end
+          ADM
+      end
+      check_loan_relation(dir, <<-ADM, true)
+        saved = flag < limit
+        if saved
+          while flag < limit || saved && view[0] == 65
+            flag = limit
+            next
+          end
+        end
+        ADM
+      check_loan_relation(dir, <<-ADM, false)
+        saved = flag < limit
+        while saved
+          if flag >= limit
+            n += view[0]
+          end
+          break
+        end
+        ADM
+    end
+  end
+
+  it "masks the source on binding and kills predicates about the binder on exit" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("loan-flag-mask") do |dir|
+      {"key", "ok"}.each do |name|
+        check_loan_relation(dir, <<-ADM, true)
+          #{name} = flag
+          saved = #{name} < limit
+          match limit
+          when #{name} if saved
+            if #{name} >= limit
+              n += view[0]
+            end
+          else yield_now()
+          end
+          ADM
+        check_loan_relation(dir, <<-ADM, true)
+          #{name} = limit
+          saved = false
+          match flag
+          when #{name}
+            saved = #{name} < limit
+          end
+          if saved && #{name} >= limit
+            n += view[0]
+          end
+          ADM
+      end
+    end
+  end
+
+  it "keeps evaluated inputs live and cannot infer a union tag from a failed equality" do
+    body = <<-ADM
+      n = view[flag]
+      #{REFILL}
+      sampled = view[0] == 65
+      if sampled && flag != flag
+        n += 1
+      end
+      n
+      ADM
+    loan_fixed_check(body.sub(REFILL, "n += 1"), 66, 67)
+    LoanHost.refuse_descriptor(loan_fixed(body), "while a byte slice is borrowed")
+    union = <<-ADM
+      events = Channel(Int32 | Bool).new(1)
+      events.send(flag)
+      item = events.receive
+      saved = item != true
+      n = view[flag]
+      #{REFILL}
+      if saved && item != false
+        n += view[0]
+      end
+      n
+      ADM
+    loan_fixed_check(union.sub(REFILL, "n += 1"), 131, 132)
+    LoanHost.refuse_descriptor(loan_fixed(union), "while a byte slice is borrowed")
+  end
+end
+
+describe "G6t bounded predicate replay" do
+  it "cuts a repeated conjunction conservatively and rules out a recursive self-link" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("loan-flag-budget") do |dir|
+      lines = ["part0 = flag < limit"]
+      (1..5).each do |i|
+        lines << "part#{i} = part#{i - 1} && part#{i - 1}"
+      end
+      # Expanded costs are 3, 9, 21, 45, 93. Above the bound,
+      # a continuation that would require the lost link stays live.
+      {3, 4, 5}.each do |i|
+        check_loan_relation(dir, <<-ADM, i >= 4)
+          #{lines.join("\n")}
+          if part#{i} && flag >= limit
+            n += view[0]
+          end
+          ADM
+      end
+      check_loan_relation(dir, <<-ADM, true)
+        saved = flag < limit
+        saved = !saved && mid == 1
+        if saved && flag >= limit
+          n += view[0]
+        end
+        ADM
+    end
+  end
+
+  it "drops an indirect dependency without forgetting the already sampled intermediate" do
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("loan-flag-links") do |dir|
+      {"flag >= limit" => true, "!ready" => false}.each do |use, live|
+        check_loan_relation(dir, <<-ADM, live)
+          ready = flag < limit
+          saved = ready && mid == 1
+          flag = limit
+          if saved && #{use}
+            n += view[0]
+          end
+          ADM
+      end
+      check_loan_relation(dir, <<-ADM, true)
+        saved = mid == 1 && flag < limit
+        while n < 1000
+          if saved && flag >= limit
+            n += view[0]
+          end
+          flag = limit
+          n += 1
+        end
+        ADM
+    end
+  end
+end
+
+describe "G6t task-local origins" do
+  it "isolates a continuation parameter and a write to a captured flag" do
+    body = <<-ADM
+      saved = flag < size
+      n = view[flag]
+      scope do
+        first = spawn do
+          size
+        end
+        second = first.then do |flag|
+          saved = flag >= size
+          flag
+        end
+        n += second.join
+      end
+      #{REFILL}
+      if saved && flag >= size
+        n += view[0]
+      end
+      n
+      ADM
+    loan_fixed_check(body, 157, 158)
+    LoanHost.refuse_descriptor(loan_fixed(body.sub("if saved && flag >= size", "if saved && flag < size")), "while a byte slice is borrowed")
+  end
+end

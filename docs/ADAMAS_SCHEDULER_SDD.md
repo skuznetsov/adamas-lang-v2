@@ -1289,6 +1289,10 @@ pointer travels in a task word or survives a yield.
   follows comparisons between locals and their copies. A write
   invalidates both directions of each affected relation. A join
   admits every outcome from every continuing path.
+  [G6t](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6t-stored-boolean-origins)
+  tracks a saved Boolean condition per frame. Writes and binding
+  changes invalidate dependent proofs. A join needs agreement on
+  the defining occurrence. Only the analysis follows the link.
   Other tasks choose independently. Captures, copies, channel payloads,
   task results and C exports of the owner are outside this profile.
 - [`adamas explain`](FRONTIER_SDD.md#explaining-scheduled-programs)

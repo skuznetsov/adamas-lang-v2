@@ -241,3 +241,21 @@ describe "G6s comparisons inside assigned record reads" do
       scheduler_selectors: [] of Int32, replay: true, compare_native: true, interposer: File.join(CSV_FIXTURES, "heap_observe.c"))
   end
 end
+
+describe "G6t saved guards in streaming fields" do
+  it "keeps a feasible cancellation across both cursors after a source write" do
+    field = <<-ADM
+      width = field.size
+      wider = width > digest
+      if wider && digest >= width
+        scope.cancel
+      end
+      digest = append_csv_field(digest, field)
+      ADM
+    source = scoped_csv_source.sub("digest = append_csv_field(digest, field)", field)
+    changed = source.sub("if wider", "width = digest\nif wider")
+    CsvContract.refuse_descriptor(changed, "while a byte slice is borrowed")
+    CsvContract.check("release", "c", source, File.read(File.join(CSV_FIXTURES, "csv_stream.c")),
+      scheduler_selectors: [] of Int32, replay: true, compare_native: true, interposer: File.join(CSV_FIXTURES, "heap_observe.c"))
+  end
+end

@@ -47,8 +47,10 @@ values to the point where a condition, guard or match reads them.
 condition to check which later reads can still execute.
 [G6s](#g6s-relations-between-locals) follows comparisons and value
 copies between locals even when neither value is known.
+[G6t](#g6t-stored-boolean-origins) remembers what a local flag tested
+while its inputs remain unchanged.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6s-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6t-verification).
 
 ## Goal and starting point
 
@@ -863,6 +865,7 @@ analysis to known Boolean and integer locals.
 [G6r](#g6r-branch-facts-in-loan-analysis) narrows their possible
 values on each edge of a test.
 [G6s](#g6s-relations-between-locals) also tracks their relative order.
+[G6t](#g6t-stored-boolean-origins) follows a comparison through a saved flag.
 
 **Boundaries.** This is structured control-flow analysis. Ambiguous
 outcome tags and conditions that would require proving two predicates
@@ -1824,13 +1827,78 @@ runtime relation table. The [value walk](../src/adamas_v2/native/scheduler/loan_
 and [use walk](../src/adamas_v2/native/scheduler/loan_liveness.cr)
 share facts by syntax occurrence within a single task frame.
 
-A stored Boolean result does not retain its defining expression.
+G6s alone does not keep the comparison behind a saved Boolean.
 Arithmetic dependencies, general disjunctions and loop fixed points
 remain open. The ordinary compiler still checks every source arm.
 The scheduler, allocation proof and cleanup code are unchanged. Repeat
 the [G6s probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6s-verification)
 after changes to comparison or copy semantics, binding identity,
 control transfers, frame limits or last-use indexing.
+
+## G6t. Stored Boolean origins
+
+**The question.** Can a local flag replace a repeated comparison
+without extending a loan? Consider this fragment after the last
+unconditional use of a view.
+
+```adamas
+small = count < limit
+saved = small
+small = false
+more = await feed.read_into(buffer, 1)
+if saved && limit <= count
+  total += view[0]
+end
+```
+
+The right operand contradicts the comparison saved before the refill.
+The old view is never read. Inserting `count = limit` before the test
+makes that read possible. Keep the sampled Boolean in both programs.
+Only the first can use it to prove a relation about the current count.
+
+**Proof in both directions.** The [predicate walk](../src/adamas_v2/native/scheduler/loan_predicates.cr)
+records a pure comparison or Boolean expression, its input names
+and polarity. A copy or negated copy shares the defining occurrence.
+Thus `small = !small` can invert a prior comparison without depending
+on the new value of `small`. A selected edge refines the operands of
+the saved test. Conversely, a known order or bound can resolve a
+flag at a later read. Use the facts at that read, even when a
+definition outside the arm has unknown operands. Never rewrite the
+earlier read snapshots or evaluate the source expression again at
+runtime.
+
+Use G6r and G6s for comparisons, negation, true conjunctions and
+false disjunctions. Include Boolean literal arms of `match`, guards,
+and the entering edge of a loop. A disequality against a Boolean
+literal implies the opposite bit only for a known Boolean result.
+A union can have other inhabitants. A read on the evaluated left
+side of a short circuit always counts.
+
+**When to forget.** A write drops the target's origin and every
+origin that reads that target. An intermediate flag can still have
+its sampled value after its own inputs change. Following its link
+back to those inputs is then impossible. Mask binders at entry and
+exit. Project only origins whose carrier and inputs remain visible.
+Keep the same definition and polarity on every continuing path.
+Identical text written at different sites can lose precision.
+Record even an input first seen in the right operand of a short
+circuit so repeat and cancellation invalidation can find it. A
+child task has its own index.
+
+**Limits.** Admit locals, scalar literals, single expressions in
+parentheses, the six comparisons, `!`, `&&` and `||`. Calls, indexing,
+arithmetic and other unrecognized operations add no origin. Discard
+a remaining self-dependency. Count each nested use of an input's
+origin, including repeated uses, and decline a proof over 64 expanded
+nodes. This compiler work limit keeps a chain of duplicated terms
+from growing exponentially. It does not limit the source program.
+Unknown results can extend a loan. Lowering still checks all arms
+and emits the original tests. No scheduler, frame, drop or ABI
+change is required.
+
+Repeat the [G6t probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6t-verification)
+after changes to reads, writes, condition lowering, comparison
+semantics, joins, binding scopes or transfer targets.
 
 ### Decisions for the next gates
 

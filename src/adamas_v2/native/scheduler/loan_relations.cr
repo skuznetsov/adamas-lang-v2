@@ -43,15 +43,16 @@ module AdamasV2
     end
 
     private class LoanValues
-      protected getter orders
+      protected getter orders, predicates
 
-      def initialize(@facts = {} of String => LoanFact?, @orders = {} of Tuple(String, String) => LoanOrder)
+      def initialize(@facts = {} of String => LoanFact?, @orders = {} of Tuple(String, String) => LoanOrder,
+                     @predicates = {} of String => LoanPredicate)
       end
 
       delegate :[], :[]?, :[]=, :each_key, :has_key?, to: @facts
 
       def fork : self
-        LoanValues.new(@facts.dup, @orders.dup)
+        LoanValues.new(@facts.dup, @orders.dup, @predicates.dup)
       end
 
       def order(a : String, b : String) : LoanOrder
@@ -87,19 +88,31 @@ module AdamasV2
         end
       end
 
+      def predicate(name : String) : LoanPredicate?
+        @predicates[name]?
+      end
+
       def forget(name : String) : Nil
         @facts[name] = nil
         @orders.reject! { |pair, _| pair.includes?(name) }
+        # A write breaks the link, not the Boolean sampled before it.
+        @predicates.reject! { |key, test| key == name || test.inputs.includes?(name) }
       end
 
-      def assign(name : String, value : LoanFact?, source : String?) : Nil
+      def assign(name : String, value : LoanFact?, source : String?, test : LoanPredicate?) : Nil
         return if name == source
         forget(name)
         @facts[name] = value
         relate(name, source, LoanOrder::Equal) if source
+        if test && !test.inputs.includes?(name)
+          # A short-circuited operand may have appeared only in a fork.
+          test.inputs.each { |input| @facts[input] = nil unless @facts.has_key?(input) }
+          @predicates[name] = test
+        end
       end
 
-      def merge_orders(other : LoanValues) : Nil
+      def merge_relations(other : LoanValues) : Nil
+        @predicates.reject! { |key, test| other.predicate(key) != test }
         @orders.reject! do |pair, mask|
           merged = mask | other.order(*pair)
           next true if merged == LoanOrder::All
@@ -110,6 +123,9 @@ module AdamasV2
 
       def project(other : LoanValues) : Nil
         each_key { |name| @facts[name] = other[name]? }
+        @predicates = other.predicates.select do |key, test|
+          @facts.has_key?(key) && test.inputs.all? { |input| @facts.has_key?(input) }
+        end
         @orders = other.orders.select { |pair, _| pair.all? { |name| @facts.has_key?(name) } }
       end
     end

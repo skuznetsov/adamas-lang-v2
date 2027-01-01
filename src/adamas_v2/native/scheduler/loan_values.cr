@@ -1,5 +1,6 @@
 require "./loan_ranges"
 require "./loan_relations"
+require "./loan_predicates"
 
 module AdamasV2
   private class SchedulerProgram
@@ -30,7 +31,7 @@ module AdamasV2
         restored.each { |name| values[name] = @outer[name]? }
         if common = @common
           @outer.each_key { |name| common[name] = merge(common[name]?, values[name]?) }
-          common.merge_orders(values)
+          common.merge_relations(values)
         else
           @common = values
         end

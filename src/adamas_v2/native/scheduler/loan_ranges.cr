@@ -116,7 +116,10 @@ module AdamasV2
       op = NEGATE_LOAN_COMPARISON[op] unless truth
       old = values[name]?
       return if old.is_a?(LoanScalar)
-      if op == "=="
+      if value.is_a?(Bool) && op.in?("==", "!=") && values.predicate(name)
+        # Only a Boolean result makes disequality imply the opposite bit.
+        refine_loan_flag(name, values, op == "==" ? value : !value)
+      elsif op == "=="
         values[name] = value
       elsif op == "!=" && !old.is_a?(LoanRange)
         values[name] = LoanExcept.new(value)
@@ -130,7 +133,7 @@ module AdamasV2
     private def refine_loan_test(node : SyntaxNode, values : LoanValues, truth : Bool) : Nil
       case node.kind
       when .var?
-        values[node.name.not_nil!] = truth
+        refine_loan_flag(node.name.not_nil!, values, truth)
       when .expressions_paren?
         refine_loan_test(@tree.resolve(node.children.first), values, truth) if node.child_count == 1
       when .not?

@@ -78,6 +78,9 @@ something can change `x` first.
 [G6s](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6s-relations-between-locals)
 also rules out `limit <= x` inside `if x < limit`. Reassigning either
 local invalidates that conclusion. A copy keeps its own value.
+[G6t](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6t-stored-boolean-origins)
+preserves the same proof through a local flag such as `small = x < limit`.
+After a write to `x`, the flag still describes the earlier comparison.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.

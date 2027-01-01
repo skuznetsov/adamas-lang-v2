@@ -123,7 +123,7 @@ module AdamasV2
     private def loan_fact(node : SyntaxNode, entry : LoanValues? = nil) : LoanFact?
       case node.kind
       when .var?
-        entry ? entry[node.name]? : @frame.loan_reads[node.ref]?
+        entry ? loan_local_fact(node.name.not_nil!, entry) : @frame.loan_reads[node.ref]?
       when .number_literal?
         node.integer_literal.try(&.int32_value)
       when .expressions_paren?
@@ -173,7 +173,11 @@ module AdamasV2
         if values = inner.values
           if patterns.size == 1 && (name = loan_variable(subject))
             literal = loan_fact(patterns.first)
-            values[name] = literal if literal.is_a?(LoanScalar)
+            if literal.is_a?(Bool)
+              refine_loan_flag(name, values, literal)
+            elsif literal.is_a?(Int32)
+              values[name] = literal
+            end
           end
           masked = loan_arm_shadows(patterns, NO_LOANS, true)
           masked.each { |name| values.forget(name) }
@@ -284,7 +288,7 @@ module AdamasV2
         if values = scan.values
           # Parameters first seen in a test also participate in its join.
           values[name] = nil unless values.has_key?(name)
-          value = values[name]
+          value = loan_local_fact(name, values)
           @frame.loan_reads[node.ref] = value unless value.nil?
         end
       when .next?
@@ -312,7 +316,8 @@ module AdamasV2
           if target.kind.var?
             value = loan_fact(rhs) if node.kind.assign?
             source = loan_variable(rhs) if node.kind.assign?
-            values.assign(target.name.not_nil!, value, source)
+            test = loan_predicate(rhs, values) if node.kind.assign?
+            values.assign(target.name.not_nil!, value, source, test)
           end
         end
       end

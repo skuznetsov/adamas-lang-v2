@@ -20,6 +20,18 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Stored Boolean origins
+
+**Step 120 · 2027-01-01.** [G6t](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6t-stored-boolean-origins)
+lets a stored test constrain later uses of a named loan. The current
+path can also determine the stored flag. A source write removes the
+link while retaining the sampled value. The
+[probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6t-verification)
+cover both directions, shadowing, cancellation, repeat edges,
+bounded expansion, task-local writes, CSV replay, owner cleanup and
+Linux publication. Repeat after changes to scalar tests, binding
+identity, control flow or loan indexing.
+
 ## Relations between locals
 
 **Step 119 · 2027-01-01.** [G6s](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6s-relations-between-locals)
@@ -9474,8 +9486,9 @@ result annotation guard, G3 invariant HIR matching,
 [G6o last uses across task scope exits](#last-uses-across-task-scope-exits),
 [G6p reachable loan uses](#reachable-loan-uses),
 [G6q known local values in loan analysis](#known-local-values-in-loan-analysis),
-[G6r branch facts in loan analysis](#branch-facts-in-loan-analysis) and
-[G6s relations between locals](#relations-between-locals)
+[G6r branch facts in loan analysis](#branch-facts-in-loan-analysis),
+[G6s relations between locals](#relations-between-locals) and
+[G6t stored Boolean origins](#stored-boolean-origins)
 are implemented within their stated profiles.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).
