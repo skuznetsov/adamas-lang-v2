@@ -177,6 +177,8 @@ module AdamasV2
     NoAllocRestriction
     # Source-owned experimental callable unwind contract. Keep append-only.
     NoRaiseRestriction
+    # `out name` in a call argument slot. Keep append-only.
+    OutArgument
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

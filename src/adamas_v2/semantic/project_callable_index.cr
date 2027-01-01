@@ -239,7 +239,7 @@ module AdamasV2
       node.children.skip(1).all? do |argument_ref|
         argument = tree.resolve(argument_ref)
         !argument.kind.named_argument? && !argument.kind.block_argument? &&
-          !argument.kind.call_argument_splat?
+          !ExpressionGrammar.call_argument_wrapper_kind?(argument.kind)
       end
     rescue ArgumentError | IndexError
       false
@@ -272,7 +272,7 @@ module AdamasV2
       argument_facts.all? do |fact|
         argument = resolve(fact)
         argument && !argument.not_nil!.kind.named_argument? && !argument.not_nil!.kind.block_argument? &&
-          !argument.not_nil!.kind.call_argument_splat?
+          !ExpressionGrammar.call_argument_wrapper_kind?(argument.not_nil!.kind)
       end
     rescue ArgumentError | IndexError
       false

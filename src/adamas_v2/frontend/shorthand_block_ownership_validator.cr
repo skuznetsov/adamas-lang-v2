@@ -93,7 +93,8 @@ module AdamasV2
       index = start_index
       while index < final_block_index
         kind = @nodes[children[index].index.to_i32].kind
-        return false unless SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind) || kind.named_argument?
+        return false unless SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind) || kind.named_argument? ||
+                            ExpressionGrammar.call_argument_wrapper_kind?(kind)
         index += 1
       end
       true

@@ -54,6 +54,9 @@ module AdamasV2
       when .op_assign?
         target = first_child(node)
         walk_top_level(node_for(node.children.last)) if node.children.size == 2 && target.kind.var?
+      when .out_argument?
+        target = first_child(node)
+        seed_root_local(target) if target.kind.var?
       when .call?
         validate_command_regex_argument_binding!(node)
         node.children.each { |child| walk_top_level(node_for(child)) }
@@ -205,6 +208,12 @@ module AdamasV2
       case node.kind
       when .var?
         validate_local_read!(node) unless macro_names
+      when .out_argument?
+        # `out name` introduces the local at the argument; it is not a read.
+        target = first_child(node)
+        if target.kind.var? && (name = target.name)
+          @bindings[name] = NominalBodyBindingState::Bound
+        end
       when .call?
         validate_command_regex_argument_binding!(node, macro_names)
         case node.call_form

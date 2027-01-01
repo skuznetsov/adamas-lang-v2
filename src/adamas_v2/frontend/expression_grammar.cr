@@ -35,7 +35,12 @@ module AdamasV2
     end
 
     def self.call_argument_kind?(kind : SyntaxNodeKind) : Bool
-      ordinary_expression_kind?(kind) || kind.assign? || kind.control_transfer? || kind.named_argument? || kind.call_argument_splat?
+      ordinary_expression_kind?(kind) || kind.assign? || kind.control_transfer? || kind.named_argument? || call_argument_wrapper_kind?(kind)
+    end
+
+    # Wrappers that mark one call argument slot and are no values themselves.
+    def self.call_argument_wrapper_kind?(kind : SyntaxNodeKind) : Bool
+      kind.call_argument_splat? || kind.out_argument?
     end
   end
 

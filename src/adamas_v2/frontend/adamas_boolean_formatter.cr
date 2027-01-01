@@ -105,7 +105,7 @@ module AdamasV2
         when .and?, .or?
           exposed << ref
           pending.concat(node.children)
-        when .named_argument?, .call_argument_splat?, .block_argument?, .assign?, .multi_assign?
+        when .named_argument?, .call_argument_splat?, .out_argument?, .block_argument?, .assign?, .multi_assign?
           pending.concat(node.children)
         end
       end

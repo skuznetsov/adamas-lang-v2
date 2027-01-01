@@ -60,6 +60,9 @@ module AdamasV2
       if NamedCallArgumentParser.new(@session).named_argument_ahead?
         @session.unsupported(token.span, "named control-transfer payloads are outside the current transfer syntax slice")
       end
+      if OutArgumentParser.new(@session).marker_at_argument_start?
+        @session.unsupported(token.span, "an out argument or a call named out as a control-transfer payload is outside the current transfer syntax slice")
+      end
     end
 
     private def adjacent_parenthesized_payload(keyword : ParseToken) : ParseToken?

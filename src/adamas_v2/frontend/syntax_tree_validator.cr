@@ -167,7 +167,7 @@ module AdamasV2
         @shape_validator.not_nil!.validate!(SyntaxNodeShapeInput.new(@revision, node, children, members, assignments, parameters, source_member))
       end
       validate_block_argument_ownership!(parent_index)
-      validate_call_argument_splat_ownership!(parent_index)
+      validate_call_argument_wrapper_ownership!(parent_index)
       validate_forall_type_parameter_ownership!(parent_index)
       AdamasFailureSyntax.validate_ownership!(@revision, @root, @nodes, parent_index) if @language_profile.experimental_adamas?
       adamas_callback_refs = if @language_profile.experimental_adamas?
@@ -362,31 +362,48 @@ module AdamasV2
       false
     end
 
-    private def validate_call_argument_splat_ownership!(parent_index : Array(Int32)) : Nil
+    private def validate_call_argument_wrapper_ownership!(parent_index : Array(Int32)) : Nil
       @nodes.each_with_index do |node, index|
-        next unless node.kind.call_argument_splat?
+        next unless ExpressionGrammar.call_argument_wrapper_kind?(node.kind)
 
+        # The value slot of a named argument belongs to the same call.
         parent = parent_index[index]
+        next if node.kind.out_argument? && parent >= 0 && @nodes[parent].kind.named_argument?
+
         unless parent >= 0 && @nodes[parent].kind.call?
-          raise ArgumentError.new("CallArgumentSplat must occupy a source-owned Call argument slot")
+          raise ArgumentError.new("#{node.kind} must occupy a source-owned Call argument slot")
         end
       end
 
       @nodes.each do |parent|
+        if parent.kind.named_argument?
+          parent.children.each { |child_ref| validate_out_marker_owner!(@nodes[child_ref.index.to_i32]) }
+          next
+        end
         next unless parent.kind.call?
 
         form = parent.call_form
         children = parent.children
         children.each_with_index do |child_ref, child_index|
-          next unless @nodes[child_ref.index.to_i32].kind.call_argument_splat?
-          next if valid_call_argument_splat_child_slot?(children, form, child_index)
-
-          raise ArgumentError.new("CallArgumentSplat must occupy a source-owned Call argument slot")
+          child = @nodes[child_ref.index.to_i32]
+          if valid_call_argument_wrapper_child_slot?(children, form, child_index)
+            validate_out_marker_owner!(child)
+          elsif ExpressionGrammar.call_argument_wrapper_kind?(child.kind)
+            raise ArgumentError.new("#{child.kind} must occupy a source-owned Call argument slot")
+          end
         end
       end
     end
 
-    private def valid_call_argument_splat_child_slot?(
+    # `out` at the start of an argument is always the marker, never a call.
+    private def validate_out_marker_owner!(argument : SyntaxNode) : Nil
+      return if argument.kind.out_argument? || argument.kind.named_argument?
+      return unless @layout.keyword_matches_at?(argument.span.start_byte, "out")
+
+      raise ArgumentError.new("an argument that starts with out must be an OutArgument")
+    end
+
+    private def valid_call_argument_wrapper_child_slot?(
       children : Array(NodeRef),
       form : CallForm?,
       child_index : Int32,

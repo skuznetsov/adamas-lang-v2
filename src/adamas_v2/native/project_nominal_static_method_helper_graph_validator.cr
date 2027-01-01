@@ -167,8 +167,8 @@ module AdamasV2
             owner_ref = children.first? || raise ArgumentError.new("nominal helper call has no source owner")
             name = source_node.name || raise ArgumentError.new("nominal helper call has no source name")
             name_span = source_node.name_span || raise ArgumentError.new("nominal helper call has no source name span")
-            if children.skip(1).any? { |argument_ref| origin.tree.resolve(argument_ref).kind.call_argument_splat? }
-              raise ArgumentError.new("nominal helper calls with splatted arguments are outside the scalar profile")
+            if children.skip(1).any? { |argument_ref| ExpressionGrammar.call_argument_wrapper_kind?(origin.tree.resolve(argument_ref).kind) }
+              raise ArgumentError.new("nominal helper calls with splatted or out arguments are outside the scalar profile")
             end
             argument_count = children.size - 1
             charge_count!(budget, source_node.span, argument_count.to_i64)

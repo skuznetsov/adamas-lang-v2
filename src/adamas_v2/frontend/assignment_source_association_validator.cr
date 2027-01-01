@@ -46,6 +46,8 @@ module AdamasV2
       elsif parent.kind.multi_assign?
         layout = parent.multi_assignment_layout
         reject!("DiscardTarget may occupy only a declared MultiAssign target slot") unless layout && slot >= 0 && slot < layout.target_count
+      elsif parent.kind.out_argument?
+        reject!("DiscardTarget may occupy only the target slot of an out argument") unless slot == 0 && parent.children.size == 1
       else
         reject!("DiscardTarget cannot occur outside an assignment target slot")
       end

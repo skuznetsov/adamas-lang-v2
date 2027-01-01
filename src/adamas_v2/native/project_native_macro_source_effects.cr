@@ -204,7 +204,7 @@ module AdamasV2
       named = [] of String
       argument_refs.each do |argument_ref|
         argument = @tree.resolve(argument_ref)
-        if argument.kind.call_argument_splat?
+        if ExpressionGrammar.call_argument_wrapper_kind?(argument.kind)
           # Splatting changes macro arity in a way this profile does not model.
           return ProjectNativeMacroParsedCallShape.new(
             name.not_nil!, positional_count, nil, effective_has_block, receiver_form,

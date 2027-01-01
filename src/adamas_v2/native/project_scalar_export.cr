@@ -214,7 +214,7 @@ module AdamasV2
     end
 
     private def self.simple_argument?(node : SyntaxNode) : Bool
-      !node.kind.named_argument? && !node.kind.call_argument_splat? && !node.kind.block_argument?
+      !node.kind.named_argument? && !ExpressionGrammar.call_argument_wrapper_kind?(node.kind) && !node.kind.block_argument?
     end
 
     private def self.refuse_helper!(tree : SyntaxTree, node : SyntaxNode) : NoReturn

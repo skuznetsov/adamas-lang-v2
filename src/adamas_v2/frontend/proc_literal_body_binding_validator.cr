@@ -133,6 +133,8 @@ module AdamasV2
         # their operand under the current lexical bindings. The wrapper adds
         # no scope of its own; a nested ProcLiteral installs its own scope below.
         walk_proc_expression(node_for(operand_ref), "BlockArgument binding: ")
+      when .out_argument?
+        bind_out_argument(node)
       when .call_argument_splat?
         operand_ref = node.children.first?
         unless node.children.size == 1 && operand_ref
@@ -781,6 +783,8 @@ module AdamasV2
       case node.kind
       when .var?
         validate_local_read!(node, diagnostic_prefix) unless @macro_name_mode_depth > 0
+      when .out_argument?
+        bind_out_argument(node)
       when .call?
         validate_command_regex_argument_binding!(node, diagnostic_prefix)
         if node.call_form == CallForm::Implicit
@@ -831,6 +835,14 @@ module AdamasV2
       else
         node.children.each { |child| walk_proc_expression(node_for(child), diagnostic_prefix) }
       end
+    end
+
+    # `out name` introduces the local at the argument; it is not a read of it.
+    private def bind_out_argument(node : SyntaxNode) : Nil
+      target = first_child(node)
+      return unless target.kind.var? && (name = target.name)
+
+      @bindings[name] = ProcLiteralBindingState::Bound
     end
 
     private def walk_proc_if_control(

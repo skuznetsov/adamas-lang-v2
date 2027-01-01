@@ -38,7 +38,7 @@ module AdamasV2
     private def expression_value_kind?(kind : SyntaxNodeKind) : Bool
       SyntaxNodeExpressionValidator.ordinary_expression_kind?(kind) ||
         kind.in?(SyntaxNodeKind::Assign, SyntaxNodeKind::Require, SyntaxNodeKind::Return,
-          SyntaxNodeKind::Break, SyntaxNodeKind::Next)
+          SyntaxNodeKind::Break, SyntaxNodeKind::Next, SyntaxNodeKind::OutArgument)
     end
   end
 end

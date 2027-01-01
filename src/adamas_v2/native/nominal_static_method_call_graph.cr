@@ -200,8 +200,8 @@ module AdamasV2
           unless owner_ref && name && name_span && !children.empty?
             return invalid("helper source call lacks an exact receiver or method name", node.span)
           end
-          if children.skip(1).any? { |argument_ref| tree.resolve(argument_ref).kind.call_argument_splat? }
-            return unsupported("helper calls with splatted arguments are outside the native scalar slice", node.span)
+          if children.skip(1).any? { |argument_ref| ExpressionGrammar.call_argument_wrapper_kind?(tree.resolve(argument_ref).kind) }
+            return unsupported("helper calls with splatted or out arguments are outside the native scalar slice", node.span)
           end
           argument_count = (children.size - 1).to_i32
           resolution = reservation.resolve_source_call(

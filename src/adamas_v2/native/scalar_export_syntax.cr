@@ -9,7 +9,7 @@ module AdamasV2
         return unless form && form.receiver_parenthesized?
         return if node.children.any? do |child|
                     kind = tree.resolve(child).kind
-                    kind.named_argument? || kind.call_argument_splat? || kind.block_argument?
+                    kind.named_argument? || ExpressionGrammar.call_argument_wrapper_kind?(kind) || kind.block_argument?
                   end
         return ScalarNodeKind::BorrowedInt32Load if node.name == "load" && node.child_count == 1
         return ScalarNodeKind::BorrowedInt32Store if node.name == "store" && node.child_count == 2
@@ -43,7 +43,7 @@ module AdamasV2
       return unless kind
       return if node.children.any? do |child|
                   child_kind = tree.resolve(child).kind
-                  child_kind.named_argument? || child_kind.call_argument_splat? || child_kind.block_argument?
+                  child_kind.named_argument? || ExpressionGrammar.call_argument_wrapper_kind?(child_kind) || child_kind.block_argument?
                 end
       kind
     end

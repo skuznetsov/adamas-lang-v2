@@ -45,7 +45,7 @@ module AdamasV2
         expected_ref = ProjectNominalNodeRef.new(call_ref.unit_key, call_ref.source_revision, call_ref.arena_id, child_ref)
         return nil unless argument.source_ref == expected_ref
         kind = sources.resolve(argument).kind
-        return nil if kind.named_argument? || kind.block_argument? || kind.call_argument_splat?
+        return nil if kind.named_argument? || kind.block_argument? || ExpressionGrammar.call_argument_wrapper_kind?(kind)
       end
       arguments
     end

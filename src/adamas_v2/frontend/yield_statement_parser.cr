@@ -46,6 +46,8 @@ module AdamasV2
               @session.unsupported(token.span, "named Yield arguments are outside the positional Yield slice")
             end
 
+            refuse_out_argument!(token)
+
             argument_context = expression_context.fresh_expression_boundary
             if root = argument_start
               argument_context = argument_context.with_argument_root_byte(root.span.start_byte)
@@ -91,6 +93,12 @@ module AdamasV2
       )
     end
 
+    private def refuse_out_argument!(token : ParseToken?) : Nil
+      return unless token && OutArgumentParser.new(@session).marker_at_argument_start?
+
+      @session.unsupported(token.span, "out Yield arguments are outside the positional Yield slice")
+    end
+
     private def parse_command_arguments(
       keyword : ParseToken,
       context : StatementContext,
@@ -117,6 +125,8 @@ module AdamasV2
         if token && token.value.in?("*", "**", "&")
           @session.unsupported(token.span, "splat and block command Yield arguments are outside the positional Yield slice")
         end
+
+        refuse_out_argument!(token)
 
         argument_context = expression_context.fresh_expression_boundary
         argument_context = argument_context.with_argument_root_byte(item.span.start_byte)

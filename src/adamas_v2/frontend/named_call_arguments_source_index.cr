@@ -451,6 +451,7 @@ module AdamasV2
       @candidate_nodes = candidate_nodes.try(&.dup)
       @aggregate_field_name_spans = Set(Tuple(Int64, Int64, String)).new
       @aggregate_union_header_spans = Set(Tuple(Int64, Int64)).new
+      @out_argument_starts = candidate_nodes.try(&.select(&.kind.out_argument?).map(&.span.start_byte).to_set) || Set(Int64).new
       if nodes = candidate_nodes
         index_aggregate_field_name_spans(nodes)
         index_aggregate_union_header_spans(nodes)
@@ -1311,6 +1312,8 @@ module AdamasV2
       return nil if definition_name_token?(index) || token.text.in?("def", "fun", "macro")
       # Exact input-type markers can precede another parameter and its colon.
       return nil if adamas_type_marker?(token)
+      # `f(out x, b: 1)`: the marker starts an argument and calls nothing.
+      return nil if out_argument_marker?(token)
       # `[] of T` and `{} of K => V` name element types.
       return nil if token.text == "of" && index > 0 && !token.line_before && @tokens[index - 1].text.in?("]", "}")
 
@@ -1351,8 +1354,12 @@ module AdamasV2
       token.text.in?("type", "of") && @adamas_type_syntax_starts.try(&.includes?(token.start_byte)) == true
     end
 
+    private def out_argument_marker?(token : NamedCallArgumentsToken) : Bool
+      token.text == "out" && @out_argument_starts.includes?(token.start_byte)
+    end
+
     private def command_argument_start_after?(index : Int32, following : NamedCallArgumentsToken) : Bool
-      return true if following.text == "<literal>" || following.text == "("
+      return true if following.text == "<literal>" || following.text == "(" || out_argument_marker?(following)
       return command_symbol_argument_after?(index, following) if following.text == ":"
 
       if following.identifier && following.text == "pointerof"

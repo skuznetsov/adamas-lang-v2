@@ -22,6 +22,7 @@ module AdamasV2
     @casts : CastParser
     @index_accesses : IndexAccessParser
     @call_argument_splats : CallArgumentSplatParser
+    @out_arguments : OutArgumentParser
     @index_reads : IndexReadParser
     @index_writes : IndexWriteParser
     @plain_assignments : PlainAssignmentParser
@@ -91,6 +92,7 @@ module AdamasV2
       @casts = CastParser.new(@session, @types)
       @index_accesses = IndexAccessParser.new(@session)
       @call_argument_splats = CallArgumentSplatParser.new(@session)
+      @out_arguments = OutArgumentParser.new(@session)
       @index_reads = IndexReadParser.new(@session)
       @index_writes = IndexWriteParser.new(@session)
       @plain_assignments = PlainAssignmentParser.new(@session)
@@ -1787,6 +1789,8 @@ module AdamasV2
               with_argument_root(context, expression_parse_context.fresh_expression_boundary)
             )
           end
+        elsif @out_arguments.marker_at_argument_start?
+          parse_out_argument(expression_parse_context)
         else
           parse_value_required(
             context,
@@ -2122,10 +2126,6 @@ module AdamasV2
     ) : NodeRef
       @session.consume_item
       @session.skip_horizontal_and_comments
-      discarded = name.value == "out" ? @session.current_token : nil
-      if discarded && discarded.kind.underscore?
-        @session.unsupported(discarded.span, "discarded out arguments are outside the parser slice")
-      end
       slot = @shorthand_blocks.direct_command_argument_slot(name)
       arguments = parse_command_argument_list(context, expression_parse_context, slot)
       last_argument = arguments.last || raise ArgumentError.new("command call parsed without an argument")
@@ -2192,12 +2192,16 @@ module AdamasV2
             break
           elsif named_arguments.named_argument_ahead?
             arguments << named_arguments.parse do
-              reject_missing_command_argument_value!
-              parse_value_required(
-                context,
-                "named command-call argument value",
-                with_argument_root(context, expression_parse_context.for_command_named_argument_value)
-              )
+              if @out_arguments.marker_at_argument_start?
+                parse_out_argument(expression_parse_context)
+              else
+                reject_missing_command_argument_value!
+                parse_value_required(
+                  context,
+                  "named command-call argument value",
+                  with_argument_root(context, expression_parse_context.for_command_named_argument_value)
+                )
+              end
             end
           else
             if named_arguments.saw_named_arguments?
@@ -2205,11 +2209,15 @@ module AdamasV2
               @session.unsupported(token.span,
                 "positional argument cannot follow a named call argument")
             end
-            arguments << parse_value_required(
-              context,
-              "command-call argument",
-              with_argument_root(context, expression_parse_context.defer_to_enclosing_call)
-            )
+            arguments << if @out_arguments.marker_at_argument_start?
+              parse_out_argument(expression_parse_context)
+            else
+              parse_value_required(
+                context,
+                "command-call argument",
+                with_argument_root(context, expression_parse_context.defer_to_enclosing_call)
+              )
+            end
             named_arguments.record_positional_argument!
           end
         else
@@ -2396,21 +2404,29 @@ module AdamasV2
             @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected a call argument")
           elsif named_argument_parser.named_argument_ahead?
             arguments << named_argument_parser.parse do
-              value_context = with_argument_root(context, expression_parse_context.fresh_expression_boundary)
-              parse(
-                context,
-                expression_parse_context: value_context
-              )
+              if @out_arguments.marker_at_argument_start?
+                parse_out_argument(expression_parse_context, annotation_slot: !allow_call_argument_splat)
+              else
+                value_context = with_argument_root(context, expression_parse_context.fresh_expression_boundary)
+                parse(
+                  context,
+                  expression_parse_context: value_context
+                )
+              end
             end
           else
             if named_argument_parser.saw_named_arguments?
               @session.unsupported(token.span, "positional argument cannot follow a named call argument")
             end
-            positional_argument = parse_value_required(
-              context,
-              "call argument",
-              with_argument_root(context, expression_parse_context.fresh_expression_boundary)
-            )
+            positional_argument = if @out_arguments.marker_at_argument_start?
+                                    parse_out_argument(expression_parse_context, annotation_slot: !allow_call_argument_splat)
+                                  else
+                                    parse_value_required(
+                                      context,
+                                      "call argument",
+                                      with_argument_root(context, expression_parse_context.fresh_expression_boundary)
+                                    )
+                                  end
             named_argument_parser.record_positional_argument!
             arguments << positional_argument
           end
@@ -2654,6 +2670,13 @@ module AdamasV2
       end
     end
 
+    private def parse_out_argument(expression_parse_context : ExpressionParseContext, annotation_slot : Bool = false) : NodeRef
+      if annotation_slot && (marker = @session.current_token)
+        @session.unsupported(marker.span, "out arguments in annotations are outside the parser slice")
+      end
+      @out_arguments.parse(expression_parse_context.macro_names?) { skip_argument_layout }
+    end
+
     private def with_argument_root(
       context : StatementContext,
       expression_parse_context : ExpressionParseContext,
@@ -2799,6 +2822,7 @@ module AdamasV2
 
       if following
         return @call_argument_splats.command_argument_ahead?(horizontal_gap) if following.kind.star?
+        return true if @out_arguments.command_argument_ahead?(following)
         return pointer_of_parenthesized_ahead?(following) if following.kind.keyword? && following.value == "pointerof"
         return false if !allow_parenthesized_argument && following.kind.left_paren?
         if !allow_signed_numeric_argument && following.kind.in?(LexTokenKind::IntegerLiteral, LexTokenKind::FloatLiteral) &&
