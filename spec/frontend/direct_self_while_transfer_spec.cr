@@ -256,7 +256,7 @@ describe "direct-self nominal While Break and Next" do
     {
       {"signature-body-gap", ")?\n    while true", ")?     while true"},
       {"condition-body-gap", "while true\n      break", "while true       break"},
-      {"body-end-gap", "break\n    end\n    0", "break     end\n    0"},
+      {"body-end-gap", "break\n    end\n    0", "break #   end\n    0"},
       {"end-token", "break\n    end\n    0", "break\n    bad\n    0"},
     }.each do |label, original, replacement|
       expect_raises(ArgumentError) do
@@ -356,10 +356,10 @@ describe "direct-self nominal While Break and Next" do
     end
   end
 
-  it "rejects an If body-to-end gap changed from LF to spaces under a direct While" do
+  it "rejects an If whose end stands in a comment under a direct While" do
     result = direct_self_while_simple_branch_fixture("if", "if-body-end-gap")
     expect_raises(ArgumentError) do
-      direct_self_while_transfer_rebase(result, "if-body-end-gap", "break\n      end", "break       end")
+      direct_self_while_transfer_rebase(result, "if-body-end-gap", "break\n      end", "break #     end")
     end
   end
 
@@ -377,10 +377,10 @@ describe "direct-self nominal While Break and Next" do
     end
   end
 
-  it "rejects an Unless body-to-end gap changed from LF to spaces under a direct While" do
+  it "rejects an Unless whose end stands in a comment under a direct While" do
     result = direct_self_while_simple_branch_fixture("unless", "unless-body-end-gap")
     expect_raises(ArgumentError) do
-      direct_self_while_transfer_rebase(result, "unless-body-end-gap", "next\n      end", "next       end")
+      direct_self_while_transfer_rebase(result, "unless-body-end-gap", "next\n      end", "next #     end")
     end
   end
 

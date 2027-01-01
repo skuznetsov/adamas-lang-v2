@@ -117,9 +117,8 @@ module AdamasV2
         # zero-width Nop touches the marker and owns no second gap.
       else
         unless then_body_end && then_body.span.end_byte <= then_body_end && then_body_end <= marker_start &&
-               @layout.skip_complete_control_separators(then_body_end, marker_start) == marker_start &&
-               has_actual_control_separator?(then_body_end, marker_start)
-          raise ArgumentError.new("If chain body requires a source-owned separator before its marker")
+               @layout.skip_complete_control_separators(then_body_end, marker_start) == marker_start
+          raise ArgumentError.new("If chain body must end directly before its marker")
         end
       end
 
@@ -157,9 +156,8 @@ module AdamasV2
             raise ArgumentError.new("empty If chain else body must be an end-anchored Nop after a source separator")
           end
         else
-          unless else_body.span.start_byte < else_body.span.end_byte &&
-                 has_actual_control_separator?(else_body_end, control.end_start_byte)
-            raise ArgumentError.new("If chain else body requires a nonempty source-authenticated body and separator")
+          unless else_body.span.start_byte < else_body.span.end_byte
+            raise ArgumentError.new("If chain else body requires a nonempty source-authenticated body")
           end
         end
       else
@@ -167,14 +165,6 @@ module AdamasV2
                else_body.span.start_byte == control.end_start_byte &&
                else_body.span.end_byte == control.end_start_byte
           raise ArgumentError.new("If chain without a final else requires an end-anchored Nop")
-        end
-        if then_body.kind.nop?
-          # Empty terminal body has already required a separator from its
-          # condition and is anchored directly at the matching end.
-        else
-          unless then_body_end && has_actual_control_separator?(then_body_end, control.end_start_byte)
-            raise ArgumentError.new("If chain body requires a source-owned separator before end")
-          end
         end
       end
     end

@@ -963,7 +963,7 @@ describe "nominal block-if assignment conditions" do
       {"comment-owned-condition", source.sub("if  true", "if #true")},
       {"condition-to-then", source.sub("if  true\n      1", "if  true       1")},
       {"else-keyword-missing", source.sub("else\n      2", "#lse\n      2")},
-      {"else-body-to-end", source.sub("2\n    end", "2     end")},
+      {"else-body-to-end", source.sub("2\n    end", "2 #   end")},
     ]
     forged_sources.each do |label, forged_source|
       forged_source.should_not eq(source)
@@ -1038,7 +1038,7 @@ describe "nominal block-if assignment conditions" do
     forged_sources = [
       source.sub("unless true\n      1", "unless true       1"),
       source.sub("else\n      2", "#lse\n      2"),
-      source.sub("2\n    end", "2     end"),
+      source.sub("2\n    end", "2 #   end"),
     ]
     forged_sources.each do |forged_source|
       forged_source.should_not eq(source)

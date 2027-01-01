@@ -1433,7 +1433,7 @@ module AdamasV2
         end
 
         following = item.as?(ParseToken)
-        return following if following.try(&.kind.identifier?) == true
+        return following if following && following.kind.in?(LexTokenKind::Identifier, LexTokenKind::Keyword)
         return nil
       end
       nil
@@ -1921,7 +1921,7 @@ module AdamasV2
           parse_name(token, expression_parse_context)
         when .discard?
           token = target.token || raise ArgumentError.new("discard expression target is missing its token")
-          @session.reject(token.span, ParseIssueCode::InvalidAssignmentTarget, "discard target is not readable as an expression")
+          refuse_discard_read!(token)
         when .instance_variable?
           token = target.token || raise ArgumentError.new("instance-variable expression target is missing its token")
           @session.append(SyntaxNodeKind::InstanceVariable, token.span, name: token.value)
@@ -2095,7 +2095,7 @@ module AdamasV2
     end
 
     private def generic_receiver_method_name?(token : ParseToken, macro_names : Bool = false) : Bool
-      token.kind.identifier? || token.kind.constant? || token.kind == LexTokenKind::Tilde ||
+      (token.kind.identifier? && !token.value.in?("_?", "_!")) || token.kind.constant? || token.kind == LexTokenKind::Tilde ||
         (token.kind == LexTokenKind::EqualEqual && token.value == "==") ||
         (token.kind == LexTokenKind::TripleEqual && token.value == "===") ||
         (token.kind.keyword? && (macro_names && token.value == "nil?" || !token.value.in?("as", "as?", "is_a?", "responds_to?", "nil?"))) ||
@@ -2650,9 +2650,7 @@ module AdamasV2
       token : ParseToken,
       expression_parse_context : ExpressionParseContext = ExpressionParseContext.new,
     ) : NodeRef
-      if token.kind.underscore?
-        @session.reject(token.span, ParseIssueCode::InvalidAssignmentTarget, "discard target is not readable as an expression")
-      end
+      refuse_discard_read!(token) if token.kind.underscore?
       if expression_parse_context.macro_names?
         return @session.append(SyntaxNodeKind::Var, token.span, name: token.value)
       end
@@ -2672,6 +2670,15 @@ module AdamasV2
       end
     end
 
+    # Crystal parses `_` anywhere, since a macro may receive it, and refuses to
+    # read it only later.
+    private def refuse_discard_read!(token : ParseToken) : NoReturn
+      if @session.language_profile.experimental_adamas?
+        @session.reject(token.span, ParseIssueCode::InvalidAssignmentTarget, "discard target is not readable as an expression")
+      end
+      @session.unsupported(token.span, "'_' as a value is outside the parser slice")
+    end
+
     private def token_after_gap : ParseToken?
       offset = 0
       while (trivia = @session.raw_item_at(offset).as?(ParseTrivia)) && trivia.kind.horizontal_space?
@@ -2685,6 +2692,7 @@ module AdamasV2
       context : StatementContext,
       expression_parse_context : ExpressionParseContext,
     ) : NodeRef
+      refuse_discard_read!(token) if token.kind.underscore? || token.value.in?("_?", "_!")
       if parenthesized_call_ahead?
         parse_direct_call(token, context, expression_parse_context)
       elsif command_arguments_ahead?(token)

@@ -51,8 +51,7 @@ module AdamasV2
 
       keyword = control.kind.if? ? "if" : "unless"
       marker = @layout.skip_horizontal_only(marker_start, condition.span.start_byte)
-      return false unless marker && marker_start < marker &&
-                          @layout.keyword_matches_at?(marker, keyword)
+      return false unless marker && @layout.keyword_matches_at?(marker, keyword)
 
       marker_end = marker + keyword.bytesize.to_i64
       @layout.skip_complete_syntax_trivia(marker_end, condition.span.start_byte) == condition.span.start_byte

@@ -122,6 +122,7 @@ module AdamasV2
             if item && quoted_label?(argument, item)
               @session.unsupported(@session.span_for(argument), "named index arguments are outside the index access slice")
             end
+            @session.refuse_further_argument!(item)
             @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected ',' or ']' after index argument")
           end
         end

@@ -87,6 +87,7 @@ module AdamasV2
             @session.reject(@session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' to close typeof")
           end
         else
+          @session.refuse_further_argument!(separator)
           @session.reject(separator.span, ParseIssueCode::ExpectedRightParen, "expected ',' or ')' after typeof operand")
         end
       end

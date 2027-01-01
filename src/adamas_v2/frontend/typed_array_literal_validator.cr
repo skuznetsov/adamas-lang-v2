@@ -71,8 +71,7 @@ module AdamasV2
     end
 
     private def valid_type_source_span?(type_node : SyntaxNode) : Bool
-      spelling = String.new(@revision.bytes[type_node.span.start_byte.to_i...type_node.span.end_byte.to_i])
-      @layout.keyword_span_matches?(type_node.span, spelling)
+      @layout.whole_token_span?(type_node.span)
     end
 
     private def valid_typed_suffix_layout?(node : SyntaxNode, closing : Int64, type_node : SyntaxNode) : Bool

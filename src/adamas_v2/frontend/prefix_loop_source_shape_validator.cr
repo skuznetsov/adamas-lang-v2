@@ -62,7 +62,7 @@ module AdamasV2
 
       body.span.start_byte < body.span.end_byte &&
         @layout.complete_statement_separator_gap?(condition_consumed_end, body.span.start_byte) &&
-        @layout.complete_statement_separator_gap?(body_consumed_end, fact.end_start_byte)
+        @layout.skip_complete_control_separators(body_consumed_end, fact.end_start_byte) == fact.end_start_byte
     end
 
     private def plain_loop_node?(node : SyntaxNode) : Bool

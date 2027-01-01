@@ -415,6 +415,23 @@ module AdamasV2
       unsupported(name.span, "#{owner} with a '?' or '!' suffix are outside the parser slice")
     end
 
+    # `a ? f nil : 1` and `a[f nil]` pass an argument to `f`. A value that
+    # follows a name on its line is such an argument, whether or not commands
+    # with it are read already.
+    def refuse_further_argument!(item : ParseEvent?) : Nil
+      return unless token = item.as?(ParseToken)
+      cursor = start = token.span.start_byte
+      while cursor > 0 && revision.byte_at(cursor - 1).in?(0x20_u8, 0x09_u8)
+        cursor -= 1
+      end
+      return if cursor == start || cursor == 0 || revision.byte_at(cursor - 1) == 0x0a_u8
+      return if token.value.in?("if", "unless", "while", "until", "rescue", "ensure", "then", "do", "else", "elsif", "when", "in", "end")
+      return unless token.kind.in?(LexTokenKind::DoubleColon, LexTokenKind::ClassVariable, LexTokenKind::CharLiteral,
+                      LexTokenKind::ProcArrow, LexTokenKind::Bang, LexTokenKind::Tilde, LexTokenKind::LeftBracket,
+                      LexTokenKind::SpecialVariable, LexTokenKind::Keyword)
+      unsupported(token.span, "a command argument of this form is outside the parser slice")
+    end
+
     # `T.class` is a valid type that the parser does not carry yet.
     def refuse_metaclass_type!(dot : ParseToken?) : Nil
       return unless dot && dot.kind.dot? && peek_after_ignored(1).as?(ParseToken).try(&.value) == "class"

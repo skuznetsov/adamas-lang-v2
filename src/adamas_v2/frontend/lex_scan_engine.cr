@@ -346,6 +346,8 @@ module AdamasV2
 
       finish = result.finish_byte
       return false unless finish > start
+      # `1.5if` is a number with an unknown suffix, not a number and a word.
+      return false if finish < @bytes.size && identifier_part?(codepoint_at(finish)[0])
 
       spelling = source_text(start, finish)
       @position = finish

@@ -1306,6 +1306,19 @@ module AdamasV2
       span.end_byte - span.start_byte == spelling.bytesize && keyword_matches_at?(span.start_byte, spelling)
     end
 
+    # The span does not cut a name or a number in two at either end. A type may
+    # end with `*` or `?`, and then a word may touch it: `[] of A*if b`.
+    def whole_token_span?(span : SourceSpan) : Bool
+      start = span.start_byte
+      finish = span.end_byte
+      return false unless start < finish && finish <= @revision.byte_size
+      return false if start > 0 && identifier_boundary_byte?(@revision.byte_at(start)) &&
+                      identifier_boundary_byte?(@revision.byte_at(start - 1))
+
+      finish == @revision.byte_size || !identifier_boundary_byte?(@revision.byte_at(finish - 1)) ||
+        !identifier_part_or_suffix_byte?(@revision.byte_at(finish))
+    end
+
     def bare_decimal_span_matches?(span : SourceSpan, spelling : String) : Bool
       return false unless span_matches?(span, spelling)
 
@@ -1736,6 +1749,8 @@ module AdamasV2
       identifier_start_at?(offset + 1)
     end
 
+    # Whether the text before a sign can end an expression, so that the sign may
+    # be a binary operator and the digits after it a number of their own.
     private def expression_ending_before_sign?(sign_start : Int64) : Bool
       cursor = sign_start - 1
       while cursor >= 0 && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
@@ -1751,17 +1766,46 @@ module AdamasV2
           token_start -= 1
         end
         token = String.new(@revision.bytes[token_start.to_i32...token_end.to_i32])
-        if token.in?("break", "next", "return")
-          # Only an adjacent sign is a binary operator after a bare transfer;
-          # a spaced sign belongs to the transfer's signed payload.
-          return token_end == sign_start
+        return true if !Lexer::KEYWORDS.includes?(token) || name_position_before?(token_start)
+        if token.in?("break", "next", "return", "yield", "super")
+          # Only an adjacent sign is a binary operator after a bare transfer or
+          # call; a spaced sign belongs to the signed payload.
+          return true if token_end == sign_start
+          return token == "super" && macro_super_binary_operator_at?(token_start, token_end, sign_start)
         end
-        return true if token == "super" && macro_super_binary_operator_at?(token_start, token_end, sign_start)
-        return token.in?("true", "false", "nil", "self", "end") if Lexer::KEYWORDS.includes?(token)
-        return true
+        return token.in?("true", "false", "nil", "self", "end") || ContextualNameGrammar.ordinary_local_keyword_spelling?(token)
       end
 
-      byte.in?(0x29_u8, 0x5d_u8, 0x7d_u8, 0x22_u8, 0x27_u8)
+      # The suffix of a name, `$?`, `$~` and the end of `a[0]?`.
+      if byte.in?(0x3f_u8, 0x21_u8, 0x7e_u8) && cursor > 0
+        before = @revision.byte_at(cursor - 1)
+        return true if byte != 0x21_u8 && before == 0x24_u8
+        return byte != 0x7e_u8 && (identifier_boundary_byte?(before) || (byte == 0x3f_u8 && before == 0x5d_u8))
+      end
+
+      # A symbol of a setter name, `:a=`.
+      if byte == 0x3d_u8
+        start = cursor
+        while start > 0 && identifier_boundary_byte?(@revision.byte_at(start - 1))
+          start -= 1
+        end
+        return start < cursor && start > 0 && @revision.byte_at(start - 1) == 0x3a_u8
+      end
+
+      # Closing brackets, quotes, and the end of a regex such as `/a/` or `%r|a|`.
+      byte.in?(0x29_u8, 0x5d_u8, 0x7d_u8, 0x22_u8, 0x27_u8, 0x2f_u8, 0x60_u8, 0x7c_u8)
+    end
+
+    # A keyword is an ordinary name behind `.`, `@`, `$` or the colon of a symbol.
+    private def name_position_before?(token_start : Int64) : Bool
+      return false if token_start == 0
+      return true if @revision.byte_at(token_start - 1).in?(0x40_u8, 0x24_u8, 0x3a_u8)
+
+      cursor = token_start - 1
+      while cursor > 0 && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8, 0x0a_u8, 0x0d_u8)
+        cursor -= 1
+      end
+      @revision.byte_at(cursor) == 0x2e_u8 && (cursor == 0 || @revision.byte_at(cursor - 1) != 0x2e_u8)
     end
 
     private def macro_super_binary_operator_at?(token_start : Int64, token_end : Int64, sign_start : Int64) : Bool

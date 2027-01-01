@@ -136,6 +136,7 @@ module AdamasV2
             unless token && token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen)
               @session.refuse_metaclass_type!(token)
               item = @session.current_item
+              @session.refuse_further_argument!(item)
               @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after definition parameter")
             end
             if token.kind.comma? && !horizontal_gap_only?(parameter_end_byte(parameter), token.span.start_byte)

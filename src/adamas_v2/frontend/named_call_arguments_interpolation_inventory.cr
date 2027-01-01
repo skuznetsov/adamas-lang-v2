@@ -697,7 +697,10 @@ module AdamasV2
               return {tokens, atoms, nested_ranges, false}
             end
           end
-          if pair = pair_token(bytes, cursor, end_byte)
+          if symbol_setter_suffix?(tokens, bytes, cursor)
+            text = "="
+            cursor += 1
+          elsif pair = pair_token(bytes, cursor, end_byte)
             text = pair
             cursor += pair.bytesize
           else
@@ -800,13 +803,14 @@ module AdamasV2
       return true if contextual_name_can_precede_separator_colon?(tokens)
       return true if transfer_keyword_can_precede_non_symbol_colon?(tokens, colon_start_byte)
       return true if token_can_precede_separator_colon?(token)
+      # A pointer type ends a value: `a ? [] of B* : c`.
+      return true if token.text.in?("*", "**")
       return false unless token.text == "?" && token.end_byte == token.start_byte + 1_i64
       return false if tokens.size < 2
 
-      closing_bracket = tokens[tokens.size - 2]
-      closing_bracket.text == "]" &&
-        closing_bracket.end_byte == closing_bracket.start_byte + 1_i64 &&
-        closing_bracket.end_byte == token.start_byte
+      # `a[0]? : b`, and a type behind `of`: `a ? [] of B(C)? : d`.
+      previous = tokens[tokens.size - 2]
+      previous.text.in?("]", ")", "}", "*", "**") && previous.end_byte == token.start_byte
     end
 
     # A parameterless setter has no closing parenthesis before its result
@@ -1196,6 +1200,17 @@ module AdamasV2
 
     private def consume_newline(bytes : Bytes, start : Int64, limit : Int64) : Int64
       bytes[start.to_i32] == 0x0d_u8 && start + 1 < limit && bytes[(start + 1).to_i32] == 0x0a_u8 ? start + 2 : start + 1
+    end
+
+    # Crystal reads `:b=>1` as the symbol `:b=` and a comparison.
+    private def symbol_setter_suffix?(
+      tokens : Array(NamedCallArgumentsInterpolationToken),
+      bytes : Bytes,
+      start : Int64,
+    ) : Bool
+      return false unless bytes[start.to_i32] == 0x3d_u8 && bytes[(start + 1).to_i32]? != 0x3d_u8 && tokens.size > 1
+      colon, name = tokens[-2], tokens[-1]
+      colon.text == ":" && colon.end_byte == name.start_byte && name.identifier && name.end_byte == start
     end
 
     private def pair_token(bytes : Bytes, start : Int64, limit : Int64 = bytes.size.to_i64) : String?

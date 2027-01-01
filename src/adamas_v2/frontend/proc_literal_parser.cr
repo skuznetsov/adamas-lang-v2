@@ -84,8 +84,9 @@ module AdamasV2
       end
 
       loop do
-        unless token.kind.identifier?
-          if token.kind.in?(LexTokenKind::Underscore, LexTokenKind::Star, LexTokenKind::BitwiseAnd, LexTokenKind::InstanceVariable)
+        unless token.kind.identifier? || ContextualNameGrammar.ordinary_local_keyword?(token.kind, token.value)
+          if token.kind.in?(LexTokenKind::Underscore, LexTokenKind::Star, LexTokenKind::BitwiseAnd,
+               LexTokenKind::InstanceVariable, LexTokenKind::Keyword)
             @session.unsupported(token.span, "Proc parameter form is outside the typed Path parameter slice")
           end
           @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected a typed Proc parameter name")

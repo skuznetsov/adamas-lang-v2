@@ -177,6 +177,9 @@ module AdamasV2
           @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "compound assignment requires an existing local variable")
         end
       when .discard?
+        unless @session.language_profile.experimental_adamas?
+          @session.unsupported(operator.span, "compound assignment to '_' is outside the parser slice")
+        end
         @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "discard targets cannot be used with compound assignment")
       when .instance_variable?
         unless token && token.kind.instance_variable? && SyntaxSourceLayout.new(@session.revision).valid_instance_variable_spelling?(token.value)

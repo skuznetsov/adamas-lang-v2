@@ -408,7 +408,7 @@ module AdamasV2
     # Names the parser read as command calls. Whether `x -1` subtracts or calls
     # depends on the locals in scope, which the source alone does not show.
     @uninitialized_value_starts : Set(Int64)
-    @uninitialized_value_ends : Set(Int64)
+    @type_value_ends : Set(Int64)
     @command_name_starts : Set(Int64)
     # The colon of `f x : Int32` declares a local, while the one of
     # `a ? f x : 2` ends the arguments of `f`.
@@ -464,12 +464,12 @@ module AdamasV2
       @aggregate_union_header_spans = Set(Tuple(Int64, Int64)).new
       @out_argument_starts = candidate_nodes.try(&.select(&.kind.out_argument?).map(&.span.start_byte).to_set) || Set(Int64).new
       @uninitialized_value_starts = Set(Int64).new
-      @uninitialized_value_ends = Set(Int64).new
+      @type_value_ends = Set(Int64).new
       @command_name_starts = Set(Int64).new
       @typed_local_starts = candidate_nodes.try(&.select(&.kind.typed_local_declaration?).map(&.span.start_byte).to_set) || Set(Int64).new
       if nodes = candidate_nodes
         index_command_name_starts(nodes)
-        index_uninitialized_values(nodes)
+        index_values_ending_with_a_type(nodes)
         index_aggregate_field_name_spans(nodes)
         index_aggregate_union_header_spans(nodes)
       end
@@ -860,7 +860,10 @@ module AdamasV2
           return false if cursor > scope.end_byte
           text = "<literal>"
         else
-          if pair = pair_token(bytes, cursor, scope.end_byte)
+          if symbol_setter_suffix?(bytes, cursor)
+            text = "="
+            cursor += 1
+          elsif pair = pair_token(bytes, cursor, scope.end_byte)
             return false if cursor + pair.bytesize > scope.end_byte
             text = pair
             cursor += pair.bytesize
@@ -1114,8 +1117,9 @@ module AdamasV2
       return false if nilable_index_mark?(index - 1) && !@tokens[index].line_before
       # So are `a.class if b`, `f :def if b` and the local `type if b`.
       return false if keyword_spelled_value?(index - 1) && !@tokens[index].line_before
-      # And `x = uninitialized A* if b`, whose type ends with an operator sign.
-      return false if @uninitialized_value_ends.includes?(previous_token.end_byte) && !@tokens[index].line_before
+      # And `x = uninitialized A* if b` and `x.is_a? A* if b`, whose type ends
+      # with an operator sign.
+      return false if @type_value_ends.includes?(previous_token.end_byte) && !@tokens[index].line_before
       return true if @tokens[index].line_before || previous_token.logical_operator? ||
                      previous.in?(";", "then", "else", "elsif", "begin", "do", "(", "[", "{", ",", "=", "=>", "?") ||
                      propagation_prefix_token?(index - 1)
@@ -1348,11 +1352,12 @@ module AdamasV2
       end
     end
 
-    private def index_uninitialized_values(nodes : Array(SyntaxNode)) : Nil
+    private def index_values_ending_with_a_type(nodes : Array(SyntaxNode)) : Nil
       nodes.each do |node|
-        next unless node.kind.uninitialized_value?
-        @uninitialized_value_starts << node.span.start_byte
-        @uninitialized_value_ends << node.span.end_byte
+        next unless node.kind.uninitialized_value? || node.kind.is_a_predicate? ||
+                    node.kind.array_literal? || node.kind.hash_literal? || node.kind.typed_hash_literal?
+        @uninitialized_value_starts << node.span.start_byte if node.kind.uninitialized_value?
+        @type_value_ends << node.span.end_byte
       end
     end
 
@@ -1445,6 +1450,7 @@ module AdamasV2
       cursor = head.argument_start_index
       last = head.token_index
       open_conditionals = 0
+      open_hash_types = 0
       shorthand = false
       while cursor < @tokens.size
         token = @tokens[cursor]
@@ -1477,6 +1483,13 @@ module AdamasV2
           elsif conditional_colon?(head, cursor.to_i32)
             break if open_conditionals == 0
             open_conditionals -= 1
+          end
+          # So does the arrow in `{f a: 1 => 2}`, but not in `f a: {} of K => V`.
+          if token.text == "of"
+            open_hash_types += 1 if @tokens[cursor - 1].text == "}"
+          elsif token.text == "=>"
+            break if open_hash_types == 0
+            open_hash_types -= 1
           end
           if token.text == "{" && cursor > head.argument_start_index && command_value_ends_at?(cursor.to_i32 - 1) &&
              !command_argument_brace_block?(head, cursor.to_i32)
@@ -1555,7 +1568,8 @@ module AdamasV2
     # `type if b` and `x.end if b` end a value with a word that is a keyword
     # elsewhere.
     private def command_value_ends_at?(index : Int32) : Bool
-      command_token_can_end_expression?(@tokens[index]?) || keyword_spelled_value?(index)
+      command_token_can_end_expression?(@tokens[index]?) || keyword_spelled_value?(index) ||
+        @tokens[index]?.try { |token| @type_value_ends.includes?(token.end_byte) } == true
     end
 
     private def command_token_can_end_expression?(token : NamedCallArgumentsToken?) : Bool
@@ -2227,6 +2241,13 @@ module AdamasV2
 
     private def consume_newline(bytes : Bytes, start : Int64, limit : Int64) : Int64
       bytes[start.to_i32] == 0x0d_u8 && start + 1 < limit && bytes[(start + 1).to_i32] == 0x0a_u8 ? start + 2 : start + 1
+    end
+
+    # Crystal reads `:b=>1` as the symbol `:b=` and a comparison.
+    private def symbol_setter_suffix?(bytes : Bytes, start : Int64) : Bool
+      return false unless bytes[start.to_i32] == 0x3d_u8 && bytes[(start + 1).to_i32]? != 0x3d_u8 && @tokens.size > 1
+      name = @tokens.last
+      name.identifier && name.end_byte == start && symbol_name_token?(@tokens.size - 1)
     end
 
     private def pair_token(bytes : Bytes, start : Int64, limit : Int64) : String?

@@ -273,9 +273,10 @@ describe "recursive call-block parameter destructuring" do
   it "keeps discard leaves unreadable in the body" do
     source = "pairs.each do |(_, relative_path)|\n  _\nend\n"
     result = block_parameter_destructure_refused!(source, "body-discard-unreadable")
-    result.status.should eq(AdamasV2::ParseStatus::Rejected)
+    # Crystal parses such a read and refuses it only later.
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
     issue = result.issue.not_nil!
-    issue.code.should eq(AdamasV2::ParseIssueCode::InvalidAssignmentTarget)
-    issue.message.should eq("discard target is not readable as an expression")
+    issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+    issue.message.should eq("'_' as a value is outside the parser slice")
   end
 end

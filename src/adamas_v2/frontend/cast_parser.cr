@@ -44,6 +44,9 @@ module AdamasV2
             false
           )
         end
+        if bare_target_follows?(keyword_offset)
+          @session.unsupported(keyword.span, "casts without a parenthesized type are outside the parser slice")
+        end
         return nil
       end
 
@@ -108,11 +111,15 @@ module AdamasV2
       advance_syntax_trivia
       closing = @session.current_token
       unless closing && closing.kind.right_paren?
+        @session.refuse_metaclass_type!(closing)
         item = @session.current_item
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedRightParen, "expected ')' after #{target_description}")
       end
       @session.consume_item
 
+      if @session.node_for(target).kind.wildcard_type?
+        @session.unsupported(@session.span_for(target), "a cast to '_' is outside the parser slice")
+      end
       if require_path_through_nilable && !path_through_nilable_target?(target)
         @session.unsupported(@session.span_for(target), "nilable cast targets require a Path optionally wrapped in NilableType")
       end
@@ -122,6 +129,17 @@ module AdamasV2
         @session.source_span(receiver_span.start_byte, closing.span.end_byte),
         children: [receiver, target]
       )
+    end
+
+    private def bare_target_follows?(keyword_offset : Int32) : Bool
+      offset = keyword_offset + 1
+      while (trivia = @session.raw_item_at(offset).as?(ParseTrivia)) && !trivia.kind.newline?
+        offset += 1
+      end
+      return false if offset == keyword_offset + 1
+      return false unless token = @session.raw_item_at(offset).as?(ParseToken)
+      token.kind.in?(LexTokenKind::Constant, LexTokenKind::DoubleColon, LexTokenKind::LeftParen,
+        LexTokenKind::LeftBrace, LexTokenKind::Underscore) || token.value.in?("self", "typeof")
     end
 
     private def parenthesized_target_opening(keyword_offset : Int32, keyword : ParseToken) : Int32?

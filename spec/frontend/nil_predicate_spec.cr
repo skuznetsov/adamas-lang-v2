@@ -209,6 +209,7 @@ describe "receiver nil predicate syntax" do
       {"value.nil?(1)", AdamasV2::ParseStatus::Rejected},
       {"value.nil?(", AdamasV2::ParseStatus::Rejected},
       {"value.nil??", AdamasV2::ParseStatus::Unsupported},
+      {"if value; value.nil?end", AdamasV2::ParseStatus::Unsupported},
       {"1.nil?", AdamasV2::ParseStatus::Unsupported},
     }.each_with_index do |(body, status), index|
       result = parse_nil_predicate_probe(nil_predicate_method_source(body))

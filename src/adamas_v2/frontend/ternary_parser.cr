@@ -38,9 +38,7 @@ module AdamasV2
       return condition unless question && question.kind.question?
 
       # Crystal reads a '?' that touches a constant type as `Type | Nil`.
-      condition_node = @session.node_for(condition)
-      if condition_node.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericApplication) &&
-         condition_node.span.end_byte == question.span.start_byte
+      if ends_with_constant_type?(condition, question.span.start_byte)
         @session.unsupported(question.span, "a nilable type as an expression is outside the parser slice")
       end
 
@@ -52,6 +50,7 @@ module AdamasV2
       colon = @session.current_token
       unless colon && colon.kind.colon?
         item = @session.current_item
+        @session.refuse_further_argument!(item)
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::ExpectedExpression, "expected ':' after the true arm of a ternary expression")
       end
       if reject_unspaced_symbol_fallback && colon.span.end_byte < @session.revision.byte_size
@@ -73,6 +72,18 @@ module AdamasV2
         @session.source_span(condition_span.start_byte, false_span.end_byte),
         children: [condition, true_arm, false_arm]
       )
+    end
+
+    # True for `A` and also for `a | A`, whose last operand touches the '?'.
+    private def ends_with_constant_type?(ref : NodeRef, end_byte : Int64) : Bool
+      node = @session.node_for(ref)
+      while node.span.end_byte == end_byte
+        return true if node.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericApplication)
+        last = node.children.last?
+        return false unless last
+        node = @session.node_for(last)
+      end
+      false
     end
 
     private def skip_continuation_newlines! : Nil

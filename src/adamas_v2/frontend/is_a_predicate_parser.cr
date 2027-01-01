@@ -46,6 +46,7 @@ module AdamasV2
 
         unless parenthesized
           target = @types.parse_is_a_target(false)
+          refuse_member_of_bare_target!
           predicate_end = @session.span_for(target.not_nil!).end_byte
         end
 
@@ -68,6 +69,17 @@ module AdamasV2
       end
 
       predicate.not_nil!
+    end
+
+    # Without parentheses the type takes a '.' on its own line, and only
+    # `.class` may follow it there.
+    private def refuse_member_of_bare_target! : Nil
+      dot = @session.peek_after_ignored(0).as?(ParseToken)
+      return unless dot && dot.kind.dot?
+      if @session.peek_after_ignored(1).as?(ParseToken).try(&.value) == "class"
+        @session.unsupported(dot.span, "metaclass types are outside the parser slice")
+      end
+      @session.reject(dot.span, ParseIssueCode::UnexpectedToken, "only '.class' may follow an unparenthesized is_a? type")
     end
   end
 end

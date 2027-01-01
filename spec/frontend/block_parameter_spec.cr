@@ -220,12 +220,12 @@ describe "call-attached do-block parameters" do
       {"read-after-assignment", "class DiscardReadProbe\n def run\n  @values.each { |key, _| _ = 2; _ }\n end\nend\n"},
     ].each do |label, source|
       result = block_parameter_parse(source, "discard-#{label}")
-      result.status.should eq(AdamasV2::ParseStatus::Rejected), result.issue.try(&.message)
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
       result.tree.should be_nil
       result.root.should be_nil
       issue = result.issue.not_nil!
-      issue.code.should eq(AdamasV2::ParseIssueCode::InvalidAssignmentTarget)
-      issue.message.should eq("discard target is not readable as an expression")
+      issue.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
+      issue.message.should eq("'_' as a value is outside the parser slice")
       range = issue.range.as(AdamasV2::SourceSpan)
       read_start = source.rindex("_").not_nil!.to_i64
       {range.start_byte, range.end_byte}.should eq({read_start, read_start + 1})

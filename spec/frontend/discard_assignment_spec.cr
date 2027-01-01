@@ -19,18 +19,13 @@ private def discard_assignment_complete!(source : String, label : String) : Adam
   result
 end
 
-private def discard_assignment_tree_free_invalid!(
-  source : String,
-  label : String,
-  expected_issue : AdamasV2::ParseIssueCode? = AdamasV2::ParseIssueCode::InvalidAssignmentTarget,
-) : AdamasV2::ParseResult
+# Crystal parses these sources and refuses the value `_` only later.
+private def discard_assignment_unsupported!(source : String, label : String, message : String) : Nil
   result = discard_assignment_parse(source, label)
-  result.status.should eq(AdamasV2::ParseStatus::Rejected), label
-  result.issue.should_not be_nil
-  result.issue.not_nil!.code.should eq(expected_issue) if expected_issue
+  result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
+  result.issue.not_nil!.message.should eq(message), label
   result.root.should be_nil
   result.tree.should be_nil
-  result
 end
 
 private def discard_assignment_text(result : AdamasV2::ParseResult, span : AdamasV2::SourceSpan) : String
@@ -192,27 +187,27 @@ describe "discard assignment targets" do
   end
 
   it "does not make a discard readable as a bare expression" do
-    discard_assignment_tree_free_invalid!("_\n", "bare-read")
+    discard_assignment_unsupported!("_\n", "bare-read", "'_' as a value is outside the parser slice")
   end
 
   it "does not make a discard readable as an assignment value" do
-    discard_assignment_tree_free_invalid!("value = _\n", "rhs-read")
+    discard_assignment_unsupported!("value = _\n", "rhs-read", "'_' as a value is outside the parser slice")
   end
 
-  it "rejects a discard target in compound addition" do
-    discard_assignment_tree_free_invalid!("_ += 1\n", "compound-plus")
+  it "refuses a discard target in compound addition" do
+    discard_assignment_unsupported!("_ += 1\n", "compound-plus", "compound assignment to '_' is outside the parser slice")
   end
 
-  it "rejects a discard target in compound logical or" do
-    discard_assignment_tree_free_invalid!("_ ||= true\n", "compound-or")
+  it "refuses a discard target in compound logical or" do
+    discard_assignment_unsupported!("_ ||= true\n", "compound-or", "compound assignment to '_' is outside the parser slice")
   end
 
-  it "rejects a discard target in compound logical and" do
-    discard_assignment_tree_free_invalid!("_ &&= true\n", "compound-and")
+  it "refuses a discard target in compound logical and" do
+    discard_assignment_unsupported!("_ &&= true\n", "compound-and", "compound assignment to '_' is outside the parser slice")
   end
 
   it "does not admit a parenthesized discard as an assignment target" do
-    discard_assignment_tree_free_invalid!("(_) = 1\n", "parenthesized-lhs", nil)
+    discard_assignment_unsupported!("(_) = 1\n", "parenthesized-lhs", "'_' as a value is outside the parser slice")
   end
 
   it "rejects a forged discard with binding metadata" do

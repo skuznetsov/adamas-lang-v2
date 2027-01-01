@@ -45,6 +45,10 @@ module AdamasV2
              @layout.skip_complete_syntax_trivia(dot.span.end_byte, keyword.span.start_byte) == keyword.span.start_byte &&
              @layout.keyword_span_matches?(keyword.span, "nil?")
         if @layout.nil_predicate_identifier_extension?(keyword.span)
+          # `if a; a.nil?end` is valid, since a name ends at its '?'.
+          if @session.raw_item_at(keyword_offset + 1).as?(ParseToken).try(&.kind.keyword?)
+            @session.unsupported(keyword.span, "a keyword that touches the nil? predicate is outside the parser slice")
+          end
           @session.reject(keyword.span, ParseIssueCode::UnexpectedToken, "invalid identifier continuation after nil? predicate")
         end
         return nil

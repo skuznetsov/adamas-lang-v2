@@ -631,10 +631,9 @@ module AdamasV2
                               else_span.end_byte == ending.start_byte &&
                               @layout.skip_complete_control_separators(after_else, ending.start_byte) == ending.start_byte
         else
-          return false unless else_span.start_byte >= after_else && else_span.end_byte < ending.start_byte &&
+          return false unless else_span.start_byte >= after_else && else_span.end_byte <= ending.start_byte &&
                               @layout.skip_complete_control_separators(after_else, else_span.start_byte) == else_span.start_byte &&
-                              @layout.skip_complete_control_separators(else_end, ending.start_byte) == ending.start_byte &&
-                              has_actual_control_separator?(else_end, ending.start_byte)
+                              @layout.skip_complete_control_separators(else_end, ending.start_byte) == ending.start_byte
         end
       else
         return false unless else_body.kind.nop? && else_body.children.empty? &&
@@ -645,9 +644,10 @@ module AdamasV2
                               @layout.skip_complete_control_separators(condition_end, ending.start_byte) == ending.start_byte &&
                               has_actual_control_separator?(condition_end, ending.start_byte)
         else
+          # As before `else`, the exact `end` marker closes the body without
+          # a separator: `if a; 1 end`.
           return false unless then_end <= ending.start_byte &&
-                              @layout.skip_complete_control_separators(then_end, ending.start_byte) == ending.start_byte &&
-                              has_actual_control_separator?(then_end, ending.start_byte)
+                              @layout.skip_complete_control_separators(then_end, ending.start_byte) == ending.start_byte
         end
       end
 
@@ -694,7 +694,7 @@ module AdamasV2
       return false unless then_end
       return false unless @layout.line_terminator_free?(then_end, condition.span.start_byte)
       marker = @layout.skip_complete_syntax_trivia(then_end, condition.span.start_byte)
-      return false unless marker && marker > then_end && @layout.keyword_matches_at?(marker, keyword)
+      return false unless marker && @layout.keyword_matches_at?(marker, keyword)
       marker_end = marker + keyword.bytesize.to_i64
       @layout.skip_complete_syntax_trivia(marker_end, condition.span.start_byte) == condition.span.start_byte
     end

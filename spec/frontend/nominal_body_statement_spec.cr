@@ -506,11 +506,12 @@ describe "ordinary statements in nominal bodies" do
     end
   end
 
-  it "rejects a bare discard read without publishing a tree" do
+  it "refuses a bare discard read without publishing a tree" do
     result = nominal_body_statement_parse("module Guarded\n  _\nend\n")
 
-    result.status.should eq(AdamasV2::ParseStatus::Rejected)
-    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::InvalidAssignmentTarget)
+    # Crystal parses such a read and refuses it only later.
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    result.issue.not_nil!.message.should eq("'_' as a value is outside the parser slice")
     result.tree.should be_nil
     result.root.should be_nil
   end

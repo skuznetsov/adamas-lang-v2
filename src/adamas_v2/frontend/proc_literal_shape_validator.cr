@@ -280,7 +280,7 @@ module AdamasV2
     end
 
     private def parameter_name_valid?(name : String) : Bool
-      name != "_" && !Lexer::KEYWORDS.includes?(name) && !name.ends_with?('?') && !name.ends_with?('!') &&
+      name != "_" && ContextualNameGrammar.local_binding_name?(name) && !name.ends_with?('?') && !name.ends_with?('!') &&
         @layout.valid_identifier_spelling?(name, allow_suffix: false)
     end
 
