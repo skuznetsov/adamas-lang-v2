@@ -374,3 +374,77 @@ describe "G6i nested replacement heap accounting" do
     report.sites.size.should eq(3)
   end
 end
+
+describe "G6j root replacement budgets" do
+  it "retains the previous generation when staging a replacement in a loop" do
+    body = <<-ADM
+      while i < limit
+        old = p.move
+        p = Pair(ByteBuffer).new((try ByteBuffer.new(23)), (try ByteBuffer.new(29)))
+        i += 1
+      end
+      ADM
+    report = refill_report(body)
+    report.peak_bytes.should eq(104_i64)
+    report.owner_slots.should eq(6)
+    refill_report(body.sub("new(29)", "new(limit)")).peak_bytes.should be_nil
+  end
+
+  it "does not reserve the first binding just because a sibling declares the same name" do
+    report = refill_report(<<-ADM, "n")
+      n = 0
+      if limit > 0
+        same = p.move
+        old = same.move
+        n = old.left.capacity
+      else
+        same = p.move
+        n = same.right.capacity
+      end
+      ADM
+    report.owner_slots.should eq(2)
+    report.peak_bytes.should eq(28_i64)
+  end
+end
+
+describe "G6j release and move budgets" do
+  it "charges the old generation in a worker until join" do
+    body = <<-ADM
+      job = take(w.item.move)
+      replacement = Pair(ByteBuffer).new((try ByteBuffer.new(5)), (try ByteBuffer.new(7)))
+      w = Box(Pair(ByteBuffer)).new(replacement.move)
+      n = await job
+      ADM
+    # Keep the original field capacities larger, so the old generation
+    # dominates even when the write index widens each leaf.
+    report = subtree_report(body, "n + w.item.left.capacity")
+    report.peak_bytes.should eq(40_i64)
+    report.transfers.should eq(2)
+  end
+
+  it "clears both generations before an unrelated allocation" do
+    report = refill_report(<<-ADM, "tail.capacity")
+      p.release
+      p = Pair(ByteBuffer).new((try ByteBuffer.new(23)), (try ByteBuffer.new(29)))
+      p.release
+      tail = try ByteBuffer.new(59)
+      ADM
+    report.peak_bytes.should eq(59_i64)
+    report.owner_slots.should eq(4)
+  end
+
+  it "only charges the initial payloads during a repeated permutation" do
+    body = <<-ADM
+      while i < limit
+        old = p.left.move
+        p = Pair(ByteBuffer).new(p.right.move, old.move)
+        i += 1
+      end
+      ADM
+    report = refill_report(body)
+    report.peak_bytes.should eq(28_i64)
+    report.sites.size.should eq(2)
+    # A later allocation observes both widened capacities.
+    refill_report(body + "\ntail = try ByteBuffer.new(31)").peak_bytes.should eq(65_i64)
+  end
+end

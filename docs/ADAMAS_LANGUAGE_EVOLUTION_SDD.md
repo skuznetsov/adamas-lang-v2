@@ -45,6 +45,9 @@ allocation. A repeat must restore the entry state of each field.
 restores an entire nested owning field after a partial move. The new
 value must be complete before the remaining old fields drop in reverse
 registration order.
+[G6j](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6j-reinitializing-a-local-owning-structure)
+applies the same rule to a local or worker parameter after a whole
+or partial move or release. The binding keeps its original scope.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.

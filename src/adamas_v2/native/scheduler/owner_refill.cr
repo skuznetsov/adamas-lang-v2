@@ -4,6 +4,7 @@ module AdamasV2
       # Index statements once per task. Only leaves with a write need
       # to keep an empty slot across an extraction.
       getter field_writes = {} of String => Array(Array(String))
+      getter root_writes = {} of String => Array(Int64)
     end
 
     # One identity per eligible stored leaf, shared by the snapshots of
@@ -29,14 +30,16 @@ module AdamasV2
       {receiver, parts.reverse!} if receiver.kind.var?
     end
 
-    private def index_field_writes(nodes : Array(SyntaxNode)) : Nil
+    private def index_owner_writes(nodes : Array(SyntaxNode)) : Nil
       pending = nodes.dup
       while node = pending.pop?
         # A child indexes its own statements in its own frame.
         if node.kind.call_with_block? && @tree.resolve(node.children.first).name.in?("spawn", "then")
           next
         end
-        if node.kind.call? && node.call_form == CallForm::PropertyWrite && (path = field_path(node))
+        if node.kind.assign? && (target = @tree.resolve(node.children.first)).kind.var?
+          (@frame.root_writes[target.name.not_nil!] ||= [] of Int64) << target.span.start_byte
+        elsif node.kind.call? && node.call_form == CallForm::PropertyWrite && (path = field_path(node))
           (@frame.field_writes[path[0].name.not_nil!] ||= [] of Array(String)) << path[1]
         end
         node.children.each { |ref| pending << @tree.resolve(ref) }
@@ -56,13 +59,25 @@ module AdamasV2
       OwnerPlace.new(root, base + offset, offset, kind, path.size) if kind.owns_buffer?
     end
 
-    private def field_home(name : String, kind : Kind, region : OwnedRegion) : OwnerHome?
-      return unless paths = @frame.field_writes[name]?
-      depth = paths.compact_map do |path|
-        place = refill_place(name, 0, kind, path)
-        path.size if place && place.covers?(region)
-      end.min?
-      return unless depth
+    # Only a later assignment in the declaring block can restore this
+    # local. A sibling arm can independently declare the same name.
+    private def root_written?(target : SyntaxNode, block_end : Int64) : Bool
+      return false unless writes = @frame.root_writes[target.name]?
+      writes.any? { |offset| target.span.end_byte <= offset && offset < block_end }
+    end
+
+    private def field_home(name : String, kind : Kind, region : OwnedRegion, root : Bool) : OwnerHome?
+      return if kind == Kind::OwnedBytes
+      if root
+        depth = 0
+      else
+        return unless paths = @frame.field_writes[name]?
+        depth = paths.compact_map do |path|
+          place = refill_place(name, 0, kind, path)
+          path.size if place && place.covers?(region)
+        end.min?
+        return unless depth
+      end
       home = OwnerHome.new(depth)
       if heap = @frame.heap
         home.capacities << heap.owners[region.slot]
@@ -108,6 +123,10 @@ module AdamasV2
              (place = refill_place(name, binding.slot, binding.kind, fields, node))
         reject(node, "expected a stored ByteBuffer field or owning subtree of a local owner")
       end
+      refill_place_value(node, place, rhs)
+    end
+
+    private def refill_place_value(node : SyntaxNode, place : OwnerPlace, rhs : SyntaxNode) : Nil
       while rhs.kind.expressions_paren? && rhs.child_count == 1
         rhs = children(rhs).first
       end

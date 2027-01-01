@@ -6,7 +6,8 @@ module AdamasV2
       fields = @frame.owners.select { |r| place.covers?(r) }
       reject_conditional_owner(node) if fields.any?(&.conditional)
       unless fields.size == place.kind.owner_offsets.size && fields.all?(&.home) && fields.any?(&.vacant)
-        reject(node, "subtree initialization requires a definitely moved or released field")
+        subject = place.depth == 0 ? "root" : "subtree"
+        reject(node, "#{subject} initialization requires a definitely moved or released field")
       end
       fields.each do |field|
         check_vacancy(node, place, field)

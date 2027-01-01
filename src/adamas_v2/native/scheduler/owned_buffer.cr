@@ -30,13 +30,15 @@ module AdamasV2
       slot
     end
 
-    private def bind_owned(name : String, kind : Kind, slots : Array(Int32)) : Nil
+    private def bind_owned(target : SyntaxNode, kind : Kind, slots : Array(Int32), block_end : Int64) : Nil
+      name = target.name.not_nil!
+      root = root_written?(target, block_end)
       kind.owner_offsets.each_with_index do |offset, i|
         index = @frame.owners.index { |r| r.slot == slots[i] }.not_nil!
         region = @frame.owners[index]
         bound = region.copy_with(name: name, offset: offset, depth: @frame.depth,
           loop_head: @frame.loop_head, scopes: @frame.scopes.size)
-        @frame.owners[index] = bound.copy_with(home: field_home(name, kind, bound))
+        @frame.owners[index] = bound.copy_with(home: field_home(name, kind, bound, root))
       end
     end
 

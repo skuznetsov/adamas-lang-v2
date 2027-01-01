@@ -1,6 +1,6 @@
 require "../support/hosted_cleanup"
 
-private SUBTREE_DROP_SOURCE = <<-ADM
+private TRIO_TYPE = <<-ADM
   struct Trio(T)
     getter left : T
     getter middle : T
@@ -9,6 +9,9 @@ private SUBTREE_DROP_SOURCE = <<-ADM
     end
   end
 
+  ADM
+
+private SUBTREE_DROP_SOURCE = TRIO_TYPE + <<-ADM
   struct Wrapper(T, B)
     getter inner : T
     getter spare : B
@@ -52,7 +55,7 @@ private SUBTREE_DROP_SOURCE = <<-ADM
   end
   ADM
 
-private SUBTREE_DROP_CLIENT = <<-C
+private TRIO_CHECK = <<-C
   #include "scalar_export.h"
   #include <stdint.h>
   #include <stddef.h>
@@ -89,6 +92,9 @@ private SUBTREE_DROP_CLIENT = <<-C
     return 0;
   }
 
+  C
+
+private SUBTREE_DROP_CLIENT = TRIO_CHECK + <<-C
   int main(void) {
     alarm(10);
     static const int replaced[] = {1, 2, 3, 4, 5, 6, 7, -3, -2, -7, -6, -5, -1, -4, 0};
@@ -116,9 +122,70 @@ describe "G6i nested owning subtree replacement" do
   end
 end
 
+private SUBTREE_ROOT_REPLACE_SOURCE = TRIO_TYPE + <<-ADM
+  async def replace(kind : Int32) : Int32 fails AllocationError
+    root = Trio(ByteBuffer).new((try ByteBuffer.new(11)), (try ByteBuffer.new(17)), (try ByteBuffer.new(23)))
+    if kind == 0
+      moved = root.left.move
+      root = Trio(ByteBuffer).new((try ByteBuffer.new(31)), (try ByteBuffer.new(37)), (try ByteBuffer.new(41)))
+      moved.capacity * 1000000 + root.left.capacity * 10000 + root.middle.capacity * 100 + root.right.capacity
+    elsif kind == 1
+      moved = root.right.move
+      root = Trio(ByteBuffer).new((try ByteBuffer.new(31)), (try ByteBuffer.new(37)), (try ByteBuffer.new(41)))
+      moved.capacity * 1000000 + root.left.capacity * 10000 + root.middle.capacity * 100 + root.right.capacity
+    elsif kind == 2
+      moved = root.move
+      root = moved.move
+      root.left.capacity * 10000 + root.middle.capacity * 100 + root.right.capacity
+    else
+      root.release
+      fresh = Trio(ByteBuffer).new((try ByteBuffer.new(31)), (try ByteBuffer.new(37)), (try ByteBuffer.new(41)))
+      root = fresh.move
+      root.left.capacity * 10000 + root.middle.capacity * 100 + root.right.capacity
+    end
+  end
+
+  fun exercise(kind : Int32) : Int32
+    scope do
+      match await replace(kind)
+      when ok(n) then n
+      when AllocationError::OutOfMemory(size) then 0 - size
+      else -1
+      end
+    end
+  end
+  ADM
+
+private SUBTREE_ROOT_REPLACE_CLIENT = TRIO_CHECK + <<-C
+  int main(void) {
+    alarm(10);
+    static const int partial_left[] = {1, 2, 3, 5, 6, 7, -3, -2, -7, -6, -5, -1, 0};
+    static const int partial_right[] = {1, 2, 3, 5, 6, 7, -2, -1, -7, -6, -5, -3, 0};
+    static const int rollback[] = {1, 2, 3, 5, 6, -5, -1, -3, -2, 0};
+    static const int whole_move[] = {1, 2, 3, -3, -2, -1, 0};
+    static const int after_release[] = {1, 2, 3, -3, -2, -1, 5, 6, 7, -7, -6, -5, 0};
+    int status;
+    if ((status = check(0, 11313741, partial_left))) return 10 + status;
+    if ((status = check(1, 23313741, partial_right))) return 20 + status;
+    if ((status = check(0, -37, rollback))) return 30 + status;
+    if ((status = check(2, 111723, whole_move))) return 40 + status;
+    if ((status = check(3, 313741, after_release))) return 50 + status;
+    return 0;
+  }
+  C
+
+describe "G6j local owning root replacement" do
+  {"debug", "release"}.each do |mode|
+    it "reinitializes partial, whole-moved and released roots with exact heap traces (#{mode})" do
+      AdamasV2::SpecSupport::HostedCleanup.check(mode, "c", SUBTREE_ROOT_REPLACE_SOURCE, SUBTREE_ROOT_REPLACE_CLIENT,
+        interposer: File.join(__DIR__, "fixtures/hosted_scheduler/multi_owner_heap.c"))
+    end
+  end
+end
+
 describe "G6i cancellation at a whole subtree move" do
   it "cannot observe only a prefix of the moved fields in registration order" do
-    source = SUBTREE_DROP_SOURCE.split("struct Wrapper").first + <<-ADM
+    source = TRIO_TYPE + <<-ADM
       struct Box(T)
         getter inner : T
         def initialize(@inner : T)
@@ -150,7 +217,7 @@ describe "G6i cancellation at a whole subtree move" do
         end
       end
       ADM
-    client = SUBTREE_DROP_CLIENT.split("int main(void)").first + <<-C
+    client = TRIO_CHECK + <<-C
       int main(void) {
         alarm(10);
         static const int cancelled[] = {1, 2, 3, -3, -2, -1, 0};

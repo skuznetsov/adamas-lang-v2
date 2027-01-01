@@ -1078,3 +1078,167 @@ describe "G6i subtree boundaries" do
       ADM
   end
 end
+
+private ROOT_PAIR = "Pair(ByteBuffer).new((try \"XY\".encode), (try \"ST\".encode))"
+
+describe "G6j restoring a local owning structure" do
+  it "keeps both generations' values and moves through independent frame words" do
+    loan_check(<<-ADM, 3076583, 4, SUBTREE_TYPES)
+      initial = Inner(ByteBuffer).new(p.left.move, 3, p.right.move)
+      item = initial.move
+      old = item.move
+      view = old.left.slice
+      item = #{SUBTREE_FRESH}
+      old.tag * 1000000 + item.tag * 10000 + view[0] * 100 + item.right[0]
+      ADM
+  end
+
+  it "replaces a partially moved root in another scope and keeps the extracted owner" do
+    loan_check(<<-ADM, 658883, 4)
+      old = p.left.move
+      scope do
+        fresh = #{ROOT_PAIR}
+        p = fresh.move
+        scope.cancel
+      end
+      old[0] * 10000 + p.left[0] * 100 + p.right[0]
+      ADM
+  end
+
+  it "recovers a common vacancy after either a complete move or release" do
+    loan_check(<<-ADM, 8883, 4)
+      if p.left[0] == 65
+        old = p.move
+      else
+        p.release
+      end
+      p = (#{ROOT_PAIR})
+      p.left[0] * 100 + p.right[0]
+      ADM
+  end
+
+  it "rotates a survivor on explicit and implicit repeats without fresh payloads" do
+    loan_check(<<-ADM, 65676567)
+      n = 0
+      i = 0
+      while i < 2
+        old = p.left.move
+        n = n * 100 + old[0]
+        p = Pair(ByteBuffer).new(p.right.move, old.move)
+        i += 1
+        if i == 1
+          next
+        end
+      end
+      n * 10000 + p.left[0] * 100 + p.right[0]
+      ADM
+  end
+
+  it "swaps whole locals using stable slots and no new payloads" do
+    loan_check(<<-ADM, 8865, 4)
+      q = #{ROOT_PAIR}
+      tmp = p.move
+      p = q.move
+      q = tmp.move
+      p.left[0] * 100 + q.left[0]
+      ADM
+  end
+end
+
+describe "G6j ownership across task and lexical boundaries" do
+  it "restores an incoming worker parameter on its first assignment" do
+    relay = <<-ADM
+      async def rebuild(pair : Pair(ByteBuffer)) : Int32
+        old = pair.left.move
+        pair = Pair(ByteBuffer).new(pair.right.move, old.move)
+        pair.left[0] * 100 + pair.right[0]
+      end
+
+      ADM
+    loan_check("await rebuild(p.move)", 6765, 2, relay)
+  end
+
+  it "keeps the worker's previous generation separate from a new one in the caller" do
+    relay = <<-ADM
+      async def take(pair : Pair(ByteBuffer)) : Int32
+        yield_now()
+        pair.left[0]
+      end
+
+      ADM
+    loan_check(<<-ADM, 6583, 4, relay)
+      job = take(p.move)
+      p = #{ROOT_PAIR}
+      n = await job
+      n * 100 + p.right[0]
+      ADM
+  end
+
+  it "rebuilds a root after a nested extraction and a last read of the survivor" do
+    loan_check(SUBTREE_INIT + <<-ADM, 650769, 5, SUBTREE_TYPES)
+      old = wrap.item.left.move
+      fresh = #{SUBTREE_FRESH}
+      wrap = Wrapper(Inner(ByteBuffer), ByteBuffer).new(fresh.move, wrap.spare.move)
+      old[0] * 10000 + wrap.item.tag * 100 + wrap.spare[0]
+      ADM
+  end
+
+  it "ends a survivor loan at its last read and restores both match arms" do
+    loan_check(<<-ADM, 6788, 4)
+      p.left.release
+      view = p.right.slice
+      n = view[0]
+      match n == 67
+      when true
+        fresh = #{ROOT_PAIR}
+        p = (fresh.move)
+      when false
+        p = #{ROOT_PAIR}
+      end
+      n * 100 + p.left[0]
+      ADM
+  end
+end
+
+describe "G6j local initialization guards" do
+  {
+    {"p = #{ROOT_PAIR}", "root initialization requires a definitely moved"},
+    {"if true\np.release\nend\np = #{ROOT_PAIR}", "may have been moved or released"},
+    {"if true\nold = p.left.move\nelse\nold = p.right.move\nend\np = #{ROOT_PAIR}", "may have been moved or released"},
+    {"p.left.release\nif true\np.right.release\nend\np = #{ROOT_PAIR}", "may have been moved or released"},
+    {"old = p.move\nn = p.left[0]\np = old.move", "moved or released"},
+    {"p.release\np.left = try \"XY\".encode\np = #{ROOT_PAIR}", "whole moved subtree"},
+    {"if true\nold = p.move\nelse\np.left.release\np.right.release\nend\np.left = try \"XY\".encode\np = #{ROOT_PAIR}", "whole moved subtree"},
+    {"view = p.borrow\nview = #{ROOT_PAIR}", "through a loan"},
+    {"p.left.release\nv = p.right.slice\np = #{ROOT_PAIR}\nv[0]", "while a byte slice is borrowed"},
+    {"v = p.borrow\np.release\np = #{ROOT_PAIR}\nv.left[0]", "struct loan is live"},
+    {"p.release\nfresh = #{ROOT_PAIR}\np = fresh", "explicit move"},
+    {"p.release\nfresh = #{ROOT_PAIR}\nfresh.left.release\np = fresh.move", "partially moved"},
+    {"p.release\nfresh = #{ROOT_PAIR}\np = fresh.move\nfresh.left[0]", "moved or released"},
+    {"p.release\np = #{SUBTREE_FRESH}", "exact owning specialization"},
+    {"p.release\np = 42", "constructor or an explicit move"},
+    {"job = spawn do\np = p.move\n0\nend\njob.join", "cannot be captured"},
+    {"while true\nold = p.move\nif true\nnext\nend\np = old.move\nend", "loop may repeat"},
+    {"buf = p.left.move\nbuf.release\nbuf = try \"zz\".encode", "requires a fresh local"},
+  }.each do |body, reason|
+    it "rejects #{body.lines.first} through #{body.lines.last} (#{reason})" do
+      LoanHost.refuse_descriptor(loan_owner(body + "\n0", SUBTREE_TYPES), reason)
+    end
+  end
+
+  it "counts reserved root slots while staging the last operand" do
+    other = Array.new(61) { |i| "buf#{i} = try ByteBuffer.new(1)" }.join("\n")
+    body = "p.release\n#{other}\np = #{ROOT_PAIR}\n0"
+    LoanHost.refuse_descriptor(loan_owner(body), "at most 64 buffers")
+  end
+
+  it "requires a result after the assignment" do
+    LoanHost.refuse_descriptor(loan_owner("p.release\np = #{ROOT_PAIR}"), "requires a following result")
+  end
+
+  it "keeps the allocating worker outside a no alloc entry point" do
+    source = loan_owner("p.release\np = #{ROOT_PAIR}\np.left[0]")
+    source = source.sub(/async def consume.*?\nend\n/m, "").sub("fun exercise() : Int32", "fun exercise() : Int32 no alloc")
+    LoanHost.refuse_descriptor(source, "allocates a ByteBuffer", "NoAllocUnproven")
+  end
+end

@@ -100,7 +100,6 @@ module AdamasV2
     @has_read = false
     @has_read_buffer = false
     @has_owned_buffer = false
-    @has_field_writes = false
     @owner_slots = 1
     @has_exact_read = false
     @has_record_read = false
@@ -240,7 +239,6 @@ module AdamasV2
       # Module programs always use the whole-run IR and object proof,
       # including when the only authored promise lives in a dependency.
       @no_alloc = !!modules || @tree.nodes.any?(&.kind.no_alloc_restriction?)
-      @has_field_writes = !@no_alloc && @tree.nodes.any? { |node| node.call_form == CallForm::PropertyWrite }
       @heap_analysis = HeapAnalysis.new(@tree) if @facts && !@no_alloc
       statements = sequence(root)
       if modules
@@ -550,11 +548,12 @@ module AdamasV2
 
     private def statements(nodes : Array(SyntaxNode), tail : Bool, owner : SyntaxNode) : Bool
       previous_depth, reachable = @frame.owner_statement_depth, @frame.owner_reachable?
-      if previous_depth < 0 && @has_field_writes
-        index_field_writes(nodes)
+      if previous_depth < 0 && !no_alloc?
+        index_owner_writes(nodes)
+        # Worker parameters already exist before the first statement.
         @frame.owners.map! do |region|
           name = region.name.not_nil!
-          region.copy_with(home: field_home(name, @frame.locals[name].kind, region))
+          region.copy_with(home: field_home(name, @frame.locals[name].kind, region, @frame.root_writes.has_key?(name)))
         end
       end
       @frame.owner_statement_depth = @frame.depth
@@ -579,7 +578,7 @@ module AdamasV2
         # Still lower and validate unreachable source, but a later
         # statement cannot restore a path that has already exited.
         @frame.owner_reachable = reachable && continues
-        continues = false unless statement(node, tail && i == nodes.size - 1, window)
+        continues = false unless statement(node, tail && i == nodes.size - 1, window, owner.span.end_byte)
         window = name ? heap_window(window, node, name, first, from) : nil
         # Nested statements claim their own steps first. A loop owns its
         # test and back edge, while its body keeps the inner locations.
@@ -700,7 +699,7 @@ module AdamasV2
     end
 
     # Returns whether control can reach the next statement in this list.
-    private def statement(node : SyntaxNode, tail : Bool, window : HeapWindow?) : Bool
+    private def statement(node : SyntaxNode, tail : Bool, window : HeapWindow?, block_end : Int64) : Bool
       parts = children(node)
       # Scratch values survive suspension through their consuming step.
       # Only bindings that remain in scope need slots in the next statement.
@@ -829,6 +828,14 @@ module AdamasV2
         reject_pattern_write(target)
         name = target.name.not_nil!
         previous = @frame.locals[name]?
+        if node.kind.assign? && previous && previous.kind.owns_buffer? && previous.kind != Kind::OwnedBytes
+          reject(target, "an owned buffer cannot be captured by another task") unless previous.owner.same?(@frame)
+          reject(target, "cannot initialize an owning struct through a loan") if previous.loan
+          reject(node, "an owning struct initialization requires a following result") if tail
+          refill_place_value(node, OwnerPlace.new(name, previous.slot, 0, previous.kind), rhs)
+          @frame.slots = base
+          return true
+        end
         if node.kind.assign? && owned_operation?(rhs, "move")
           reject(target, "a buffer move requires a fresh local") if previous
           reject(node, "a buffer cannot escape as a result") if tail
@@ -843,7 +850,7 @@ module AdamasV2
             emit(assign_value(slot, frame_value(place.base, place.kind)))
           end
           @frame.locals[name] = Local.new(slot, place.kind, @frame)
-          bind_owned(name, place.kind, regions.map(&.slot))
+          bind_owned(target, place.kind, regions.map(&.slot), block_end)
           return true
         end
         if node.kind.assign? && owned_operation?(rhs, "borrow")
@@ -890,7 +897,7 @@ module AdamasV2
             reject(node, "a buffer cannot escape as a result") if tail
             @frame.slots = base
             @frame.locals[name] = Local.new(base, Kind::OwnedBytes, @frame)
-            bind_owned(name, value.kind, value.owner_slots.not_nil!)
+            bind_owned(target, value.kind, value.owner_slots.not_nil!, block_end)
             return true
           end
           if value.kind.owns_buffer?
@@ -899,7 +906,7 @@ module AdamasV2
             @frame.slots = base
             slot = allocate(target, value.kind)
             @frame.locals[name] = Local.new(slot, value.kind, @frame)
-            bind_owned(name, value.kind, value.owner_slots.not_nil!)
+            bind_owned(target, value.kind, value.owner_slots.not_nil!, block_end)
             emit(assign_value(slot, value))
             return true
           end

@@ -56,14 +56,14 @@ end
 
 describe "G6c ownership and loan boundaries" do
   {
-    {"p = Packet(Packet(ByteBuffer)).new(p.move, 1)\n0", "owning struct requires a fresh local"},
+    {"p = Packet(Packet(ByteBuffer)).new(p.move, 1)\n0", "root initialization requires a definitely moved"},
     {"p == p", "cannot be copied or escape"},
     {"pair = {p, 1}\n0", "cannot be copied or escape"},
     {"copy = p\ncopy.bias", "cannot be copied or escape"},
     {"x = p.payload\nx.size", "owned field cannot be copied"},
     {"x = p.payload.move\np.payload.size", "moved or released"},
     {"p.payload.release\np.release\n0", "moved or released"},
-    {"p = p.move\n0", "move requires a fresh local"},
+    {"p = p.move\n0", "root initialization requires a definitely moved"},
     {"q = p.move\np.bias", "moved or released"},
     {"q = p.move\np.payload.size", "moved or released"},
     {"p.release\np.release\n0", "moved or released"},

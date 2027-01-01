@@ -241,3 +241,18 @@ describe "G6i interrupted subtree initialization" do
     end
   end
 end
+
+describe "G6j interrupted local initialization" do
+  {"debug", "release"}.each do |mode|
+    it "cleans up both generations when exact read fails or the task is cancelled (#{mode})" do
+      interrupted_refill(mode, <<-ADM, 0xfea6, 2)
+        packet = Packet(ByteBuffer).new((try ByteBuffer.new(11)), 5)
+        previous = packet.payload.move
+        packet = Packet(ByteBuffer).new((try await feed.read_exactly(3)), 9)
+        if previous.capacity != 11
+          return -13
+        end
+        ADM
+    end
+  end
+end

@@ -20,6 +20,17 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Reinitializing a local owning structure
+
+**Step 110 · 2026-12-31.** [G6j](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6j-reinitializing-a-local-owning-structure)
+lets a task restore an owning local or worker parameter after a partial
+or whole move or release. The original binding keeps its scope.
+A previous generation can remain live in another local or worker.
+[Probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6j-verification)
+check independent scalar data, descriptor identity, survivor drop order,
+interrupted reads, loop repeats and heap bounds. Recheck when changing
+binding lookup, loans, cleanup, worker handoff or memory accounting.
+
 ## Reinitializing an owning subtree
 
 **Step 109 · 2026-12-31.** [G6i](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6i-reinitializing-an-owning-subtree)
@@ -9352,8 +9363,9 @@ result annotation guard, G3 invariant HIR matching,
 [G6e inferred loan ends](#inferred-loan-ends),
 [G6f conditional moves](#conditional-moves-at-branch-joins),
 [G6g ownership across loops and scopes](#ownership-across-loops-and-scopes),
-[G6h field reinitialization](#reinitializing-a-moved-field) and
-[G6i subtree reinitialization](#reinitializing-an-owning-subtree) are implemented
+[G6h field reinitialization](#reinitializing-a-moved-field),
+[G6i subtree reinitialization](#reinitializing-an-owning-subtree) and
+[G6j local reinitialization](#reinitializing-a-local-owning-structure) are implemented
 within their stated profiles.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).

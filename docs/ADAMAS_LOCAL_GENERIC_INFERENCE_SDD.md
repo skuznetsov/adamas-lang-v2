@@ -27,8 +27,10 @@ loop exits and scope cancellation.
 a loop repeats and accounts for each generation in cleanup and heap bounds.
 [G6i](#g6i-reinitializing-an-owning-subtree) restores a whole nested
 field after a partial move and preserves runtime drop order.
+[G6j](#g6j-reinitializing-a-local-owning-structure) restores the original
+local or worker parameter after a whole or partial transfer.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6i-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6j-verification).
 
 ## Goal and starting point
 
@@ -615,6 +617,8 @@ and nested task scopes. [G6h](#g6h-reinitializing-a-moved-field)
 permits initialization of a vacant leaf.
 [G6i](#g6i-reinitializing-an-owning-subtree) extends initialization to
 a nested owning structure.
+[G6j](#g6j-reinitializing-a-local-owning-structure) extends it to the
+owning local itself.
 
 A specialization can own one built-in `ByteBuffer` in an allocating,
 single-file hosted program. The following fragment runs in the successful
@@ -963,9 +967,9 @@ such loans. A terminal failure or cancellation uses the existing task
 cleanup, including for a move whose next allocation failed.
 
 **Before admitting user destructors or owners with borrowed fields,**
-check cleanup across lexical depths. A G6h refill or G6i replacement
-can register an outer field after an inner local. A jump leaving both
-blocks then frees the new outer field first. Normal fallthrough leaves
+check cleanup across lexical depths. A field, subtree or local
+replacement can register an outer field after an inner local. A jump
+leaving both blocks then frees the new outer field first. Normal fallthrough leaves
 the inner block first. The current independent buffers permit either
 sequence. If an inner destructor can still use outer storage, unwind
 inner blocks first, then use reverse registration order within each
@@ -1013,8 +1017,9 @@ field, writing through a loan and reviving a consumed aggregate are
 errors. The previous owner's last use still governs extraction. A view
 of a sibling or of the extracted local can remain live. A whole move or
 loan requires all leaves again. [G6i](#g6i-reinitializing-an-owning-subtree) adds
-whole subtree initialization. Whole binding reassignment, mutation of
-a live projected buffer and user destructors remain outside this profile.
+whole subtree initialization. [G6j](#g6j-reinitializing-a-local-owning-structure)
+permits a complete replacement of a moved local. Mutation of a live
+projected buffer and user destructors remain outside this profile.
 
 The [join](../src/adamas_v2/native/scheduler/owner_branches.cr) keeps
 a vacancy only when all edges carry it. A missing obligation after
@@ -1084,7 +1089,7 @@ be vacant. Reject a fully live destination, an uncertain join, an
 outstanding loan of any survivor, a write through a loan, an incomplete
 source or a different nominal specialization with the same layout.
 A disjoint sibling can stay borrowed. The check precedes evaluation
-of the replacement. Whole binding reassignment remains outside G6i.
+of the replacement. G6j applies these checks to a local at depth zero.
 
 The [field index](../src/adamas_v2/native/scheduler/owner_refill.cr)
 reserves all buffer slots below each written field. Each vacancy
@@ -1093,9 +1098,9 @@ prevents a deeper write from reviving its stale metadata, even when
 both projections start at the same offset. A release of a partially
 moved field closes its earlier holes at the enclosing depth. At a
 [join](../src/adamas_v2/native/scheduler/owner_branches.cr) keep the
-shallowest depth among definitely vacant paths. A consumed root has
-no remaining slots to initialize. A repeat must restore the entry state
-of every outer slot, including vacancy depth.
+shallowest depth among definitely vacant paths. A consumed root without
+a whole local write has no remaining slots to initialize. A repeat must
+restore the entry state of every outer slot, including vacancy depth.
 
 **Order and interruption.** [Lowering](../src/adamas_v2/native/scheduler/owner_subtree.cr)
 has three obligations.
@@ -1129,6 +1134,64 @@ admission, cancellation, frame reuse or heap analysis. Stale metadata,
 a partial move visible during cancellation, a missing or repeated free,
 a change to a disjoint owner or a peak below the live capacities refutes
 the contract.
+
+## G6j. Reinitializing a local owning structure
+
+In a single-file hosted task, a local or an owning worker parameter
+can receive a new, complete value of its original specialization.
+For two independent `Pair(ByteBuffer)` locals, this exchanges the
+structures without allocating new buffers or copying their payloads.
+
+```crystal
+tmp = p.move
+p = q.move
+q = tmp.move
+```
+
+A constructor can fill a partially moved local and consume a survivor.
+For example, after `old = p.left.move`, the statement
+`p = Pair(ByteBuffer).new(p.right.move, old.move)` exchanges its fields.
+A constructor can also use fallible arguments, including a suspended
+read. A bare `ByteBuffer` still requires a fresh local.
+
+**Binding and lifetime.** The [write index](../src/adamas_v2/native/scheduler/owner_refill.cr)
+looks for a later assignment within the declaring block of the same
+task. A declaration in a sibling arm cannot reserve slots for this
+local. A worker parameter exists on entry, so its first assignment
+already counts. A syntactic write on a dead path can still reserve
+storage. Reserve every leaf of a targeted local at depth zero.
+A whole move or release vacates that depth. A write to a descendant
+alone cannot revive the old metadata. Moving the whole value to another
+local preserves its scalar words independently of later assignments.
+
+The [assignment](../src/adamas_v2/native/scheduler/program.cr) keeps
+the original frame location, block, loop and task scope, including
+when the replacement runs inside a nested scope. Require at least one
+vacancy and a definite state for every leaf on every continuing path.
+If one arm moves only `left` and the other moves only `right`, both
+fields are conditional at the join. Restore the whole value inside
+each arm instead. Reject live overwrites (including `p = p.move`), incomplete sources,
+captured destinations, writes through a loan and outstanding views of
+surviving storage. An extracted value has its own lifetime. Its views
+can remain live during replacement. Check the original outer ownership
+state at each repeat, including `next`.
+
+**Publication and cost.** Use the [G6i installation step](#g6i-reinitializing-an-owning-subtree).
+A failure or cancellation before installation drops the registrations
+actually held. A worker that already took the previous generation keeps
+it. On success, drop old survivors in reverse registration order, then
+publish all replacement descriptors and words in one scheduler step.
+The 64 descriptor slots include vacancies, extracted owners and staged
+operands. Frame limits include independent scalar snapshots. Heap
+bounds include simultaneous generations and can widen across repeats.
+No public ABI or `no alloc` rule changes. Owning buffers still require
+an allocating invocation.
+
+Run the [G6j probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6j-verification)
+when changing local lookup, frame reuse, loan ends, control flow,
+worker transfers, cleanup or heap accounting. A stale scalar, shared
+payload, lost registration, premature drop at an inner scope exit or
+underestimated peak invalidates the result.
 
 ### Decisions for the next gates
 

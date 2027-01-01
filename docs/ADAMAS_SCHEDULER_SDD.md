@@ -1243,6 +1243,11 @@ pointer travels in a task word or survives a yield.
   fields. After the last argument succeeds, one dispatch drops just the
   old survivors, rehomes all new descriptors and writes the metadata.
   Cancellation before that step cleans up the actual registrations.
+  [G6j](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6j-reinitializing-a-local-owning-structure)
+  uses the same dispatch for a complete local replacement. A task
+  can transfer an owner to a worker, then restore its own local while
+  the worker still holds the old payloads. The original binding keeps
+  its frame words and lexical scope. The worker has separate storage.
   Other tasks choose independently. Captures, copies, channel payloads,
   task results and C exports of the owner are outside this profile.
 - [`adamas explain`](FRONTIER_SDD.md#explaining-scheduled-programs)
