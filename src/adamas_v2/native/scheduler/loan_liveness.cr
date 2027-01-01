@@ -37,21 +37,18 @@ module AdamasV2
 
     private NO_LOANS = [] of String
 
-    # A nested statement occupies one index. Its own reads and the uses
-    # after it already cover its local head and exit. Only jumps leaving
-    # that statement can add an enclosing target here. Lowering installs
-    # the actual targets again when indexing the body as a separate list.
-    private def nested_loan_edges(node : SyntaxNode, header : SyntaxNode, edges : LoanEdges) : LoanEdges
-      if node.kind.while? || node.kind.until? || listen_call?(header) ||
-         self.class.each_call?(header) || awaited_record_call(header)
-        # Every admitted receiver.each block is a byte or CSV loop.
-        edges.copy_with(on_break: NO_LOANS, on_next: NO_LOANS)
-      elsif task_scope_call?(header)
-        edges.copy_with(on_cancel: NO_LOANS)
-      else
-        edges
-      end
+    # The only transfers a containing statement can turn back into
+    # fallthrough are a loop break and a task scope cancellation.
+    # Return, failure and next have no such local continuation.
+    @[Flags]
+    private enum LoanFlow
+      Fallthrough
+      LoopBreak
+      Cancel
     end
+
+    private record LoanScan, index : Int32, last : Hash(String, Int32),
+      edges : LoanEdges, shadowed : Array(String)
 
     include MatchPatternBindings
 
@@ -89,87 +86,161 @@ module AdamasV2
       names
     end
 
-    private def loan_match_mentions(node : SyntaxNode, index : Int32, last : Hash(String, Int32),
-                                    edges : LoanEdges, shadowed : Array(String)) : Nil
+    # Unknown tests retain both paths. Even a known result can have
+    # evaluated operands. The use walk below records them separately.
+    private def loan_truth(node : SyntaxNode) : Bool?
+      case node.kind
+      when .bool_literal?
+        node.value == "true"
+      when .expressions_paren?
+        loan_truth(@tree.resolve(node.children.first)) if node.child_count == 1
+      when .not?
+        value = loan_truth(@tree.resolve(node.children.first))
+        !value unless value.nil?
+      when .and?, .or?
+        shortcut = node.kind.or?
+        left = loan_truth(@tree.resolve(node.children.first))
+        return shortcut if left == shortcut
+        right = loan_truth(@tree.resolve(node.children.last))
+        return shortcut if right == shortcut
+        right unless left.nil?
+      end
+    end
+
+    private def loan_scalar(node : SyntaxNode) : Int32 | Bool | Nil
+      case node.kind
+      when .number_literal?
+        node.integer_literal.try(&.int32_value)
+      when .expressions_paren?
+        loan_scalar(@tree.resolve(node.children.first)) if node.child_count == 1
+      else
+        loan_truth(node)
+      end
+    end
+
+    # Only compare known scalar values. An unfamiliar pattern keeps
+    # both the arm and its fallback reachable.
+    private def loan_pattern_match(value : Int32 | Bool | Nil, patterns : Array(SyntaxNode)) : Bool?
+      return if value.nil?
+      unknown = false
+      patterns.each do |pattern|
+        return true if pattern.kind.wildcard_pattern? || pattern.kind.var?
+        key = loan_scalar(pattern)
+        return true if key == value
+        unknown = true if key.nil?
+      end
+      false unless unknown
+    end
+
+    private def loan_match_mentions(node : SyntaxNode, scan : LoanScan) : LoanFlow
       subject = @tree.resolve(node.children.first)
-      loan_mentions(subject, index, last, edges, shadowed)
-      plain = plain_loan_subject?(subject, shadowed)
+      loan_mentions(subject, scan)
+      value = loan_scalar(subject)
+      plain = plain_loan_subject?(subject, scan.shadowed)
+      flow = LoanFlow::None
       node.children.skip(1).each do |ref|
         arm = @tree.resolve(ref)
         unless arm.kind.when_arm?
-          loan_mentions(arm, index, last, edges, shadowed)
+          flow |= loan_mentions(arm, scan)
           next
         end
         header, body = children(arm)
         patterns = children(header)
-        guard = patterns.pop? if header.value == "guard"
-        names = loan_arm_shadows(patterns, shadowed, plain)
-        loan_mentions(guard, index, last, edges, names) if guard
-        loan_mentions(body, index, last, edges, names)
+        guard = header.value == "guard" ? patterns.pop? : nil
+        matched = loan_pattern_match(value, patterns)
+        next if matched == false
+        names = loan_arm_shadows(patterns, scan.shadowed, plain)
+        inner = scan.copy_with(shadowed: names)
+        loan_mentions(guard, inner) if guard
+        passes = guard ? loan_truth(guard) : true
+        next if passes == false
+        flow |= loan_mentions(body, inner)
+        break if matched && passes
       end
+      # Lowering checks exhaustiveness, including guard failure.
+      flow
     end
 
-    private def loan_mentions(node : SyntaxNode, index : Int32, last : Hash(String, Int32),
-                              edges : LoanEdges, shadowed : Array(String)) : Nil
-      if node.kind.while? || node.kind.until? || node.kind.call_with_block?
-        header, body = children(node)
-        # The contextual selector in "on message do" can be a Var in
-        # the tree. Other headers still evaluate their operands outside
-        # the parameter scope, including a loop test named on(message).
-        unless node.kind.call_with_block? && listener_call?(header, "on") &&
-               header.child_count == 1 && message_selector?(@tree.resolve(header.children.first))
-          loan_mentions(header, index, last, edges, shadowed)
-        end
-        loan_mentions(body, index, last, nested_loan_edges(node, header, edges), shadowed)
-        return
-      elsif node.kind.case? && node.value == "match"
-        return loan_match_mentions(node, index, last, edges, shadowed)
-      elsif node.kind.block? && !node.block_parameters.empty?
-        shadowed = shadowed + node.block_parameters.reject(&.discard?).map(&.name)
-      elsif node.kind.var?
-        name = node.name.not_nil!
-        last[name] = index unless shadowed.includes?(name)
-      elsif node.kind.next?
-        # All jump targets refer to bindings at their destination, even
-        # when those names are hidden at the jump site.
-        edges.on_next.each { |name| last[name] = index }
-      elsif node.kind.break?
-        edges.on_break.each { |name| last[name] = index }
-      elsif scope_cancel?(node)
-        edges.on_cancel.each { |name| last[name] = index }
+    private def loan_block_mentions(node : SyntaxNode, scan : LoanScan) : LoanFlow
+      header, body = children(node)
+      # The contextual selector in "on message do" can be a Var. A
+      # loop test named on(message) still evaluates its argument.
+      unless node.kind.call_with_block? && listener_call?(header, "on") &&
+             header.child_count == 1 && message_selector?(@tree.resolve(header.children.first))
+        loan_mentions(header, scan)
       end
-      node.children.each { |ref| loan_mentions(@tree.resolve(ref), index, last, edges, shadowed) }
-    end
-
-    # A cancellation can bypass the final statement from any earlier
-    # branch, including a loop or handler. Only another task scope
-    # catches it before it reaches this scope's normal successor.
-    private def cancels_loan_scope?(node : SyntaxNode) : Bool
-      return true if scope_cancel?(node)
-      return false if node.kind.call_with_block? && task_scope_call?(@tree.resolve(node.children.first))
-      node.children.any? { |ref| cancels_loan_scope?(@tree.resolve(ref)) }
-    end
-
-    # A loop body has no implicit backedge when every arm transfers
-    # control. Keep indexing the explicit jumps and all their operands.
-    # Accepted matches are exhaustive, including the guard-failure path.
-    private def loan_list_exit?(node : SyntaxNode) : Bool
-      case node.kind
-      when .return?, .failure_return?, .break?, .next?
-        true
-      when .expressions?, .when_arm?, .when_body?, .else_arm?, .block?
-        node.child_count > 0 && loan_list_exit?(@tree.resolve(node.children.last))
-      when .call_with_block?
-        header, body = children(node)
-        task_scope_call?(header) && loan_list_exit?(body) && !cancels_loan_scope?(body)
-      when .if?, .unless?
-        _, yes, no = children(node)
-        loan_list_exit?(yes) && loan_list_exit?(no)
-      when .case?
-        node.value == "match" && node.children[1..].all? { |arm| loan_list_exit?(@tree.resolve(arm)) }
+      loop_test = node.kind.while? || node.kind.until?
+      if loop_test || listen_call?(header) || self.class.each_call?(header) || awaited_record_call(header)
+        # Lowering installs local targets when it indexes the body.
+        # A listener or iterator can drain without delivering an item.
+        enters = loan_truth(header) if loop_test
+        enters = !enters if node.kind.until? && !enters.nil?
+        return LoanFlow::Fallthrough if enters == false
+        edges = scan.edges.copy_with(on_break: NO_LOANS, on_next: NO_LOANS)
+        body_flow = loan_mentions(body, scan.copy_with(edges: edges))
+        flow = body_flow & LoanFlow::Cancel
+        flow |= LoanFlow::Fallthrough if enters.nil? || body_flow.includes?(LoanFlow::LoopBreak)
+        flow
+      elsif task_scope_call?(header)
+        edges = scan.edges.copy_with(on_cancel: NO_LOANS)
+        flow = loan_mentions(body, scan.copy_with(edges: edges))
+        flow |= LoanFlow::Fallthrough if flow.includes?(LoanFlow::Cancel)
+        flow & ~LoanFlow::Cancel
       else
-        scope_cancel?(node)
+        # A child return cannot terminate its parent. Sibling on arms
+        # are alternate deliveries, even if the first always exits.
+        LoanFlow::Fallthrough | loan_mentions(body, scan)
       end
+    end
+
+    private def loan_mentions(node : SyntaxNode, scan : LoanScan) : LoanFlow
+      case node.kind
+      when .while?, .until?, .call_with_block?
+        return loan_block_mentions(node, scan)
+      when .case?
+        return loan_match_mentions(node, scan) if node.value == "match"
+      when .if?, .unless?
+        test, yes, no = children(node)
+        loan_mentions(test, scan)
+        truth = loan_truth(test)
+        return loan_mentions(truth == node.kind.if? ? yes : no, scan) unless truth.nil?
+        return loan_mentions(yes, scan) | loan_mentions(no, scan)
+      when .and?, .or?
+        left, right = children(node)
+        loan_mentions(left, scan)
+        loan_mentions(right, scan) unless loan_truth(left) == node.kind.or?
+        return LoanFlow::Fallthrough
+      when .expressions?, .block?, .when_body?, .else_arm?
+        if node.kind.block? && !node.block_parameters.empty?
+          names = scan.shadowed + node.block_parameters.reject(&.discard?).map(&.name)
+          scan = scan.copy_with(shadowed: names)
+        end
+        flow = LoanFlow::Fallthrough
+        node.children.each do |ref|
+          break unless flow.includes?(LoanFlow::Fallthrough)
+          flow = (flow & ~LoanFlow::Fallthrough) | loan_mentions(@tree.resolve(ref), scan)
+        end
+        return flow
+      when .var?
+        name = node.name.not_nil!
+        scan.last[name] = scan.index unless scan.shadowed.includes?(name)
+      when .next?
+        # Jumps use the destination bindings even when hidden here.
+        scan.edges.on_next.each { |name| scan.last[name] = scan.index }
+        return LoanFlow::None
+      when .break?
+        scan.edges.on_break.each { |name| scan.last[name] = scan.index }
+        return LoanFlow::LoopBreak
+      end
+      if scope_cancel?(node)
+        scan.edges.on_cancel.each { |name| scan.last[name] = scan.index }
+        return LoanFlow::Cancel
+      end
+      # Operands are consumed before the transfer. Wrappers such as
+      # position = try await ... must carry outward cancellations.
+      flow = LoanFlow::Fallthrough
+      node.children.each { |ref| flow |= loan_mentions(@tree.resolve(ref), scan) }
+      node.kind.return? || node.kind.failure_return? ? LoanFlow::None : flow
     end
 
     # A sparse last-statement index avoids copying a live set for every
@@ -179,10 +250,11 @@ module AdamasV2
       # Re-indexing an arm starts inside its already resolved bindings.
       # Loans require fresh locals, so none can rebind a pattern name.
       shadowed = @pattern_bindings.flat_map(&.to_a)
-      nodes.each_with_index { |node, i| loan_mentions(node, i, last, edges, shadowed) }
-      unless loan_list_exit?(nodes.last)
-        edges.after.each { |name| last[name] = nodes.size }
+      nodes.each_with_index do |node, i|
+        flow = loan_mentions(node, LoanScan.new(i, last, edges, shadowed))
+        return last unless flow.includes?(LoanFlow::Fallthrough)
       end
+      edges.after.each { |name| last[name] = nodes.size }
       last
     end
 

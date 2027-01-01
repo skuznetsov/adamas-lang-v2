@@ -39,8 +39,10 @@ jumps and scope cancellation when computing the last read of a loan.
 binding from a later read of the outer loan with the same name.
 [G6o](#g6o-last-uses-across-task-scope-exits) follows returns and loop
 jumps through task scopes while preserving cancellation paths.
+[G6p](#g6p-reachable-loan-uses) counts only reads and exits on
+paths that the structured last-use analysis considers possible.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6o-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6p-verification).
 
 ## Goal and starting point
 
@@ -848,6 +850,8 @@ jumps and branches whose arms all transfer control.
 and parameterized blocks.
 [G6o](#g6o-last-uses-across-task-scope-exits) checks whether the last
 task scope in a list can reach the list's normal successor.
+[G6p](#g6p-reachable-loan-uses) also checks which statements, arms
+and jumps can execute before that successor.
 
 **Boundaries.** This is structured control-flow analysis. Ambiguous
 outcome tags and conditions that would require proving two predicates
@@ -1540,14 +1544,83 @@ itself last, check its exits recursively. Cancelling it before an
 outer `return` still reaches the return. Cancelling it instead of its
 own final `return` can reach the next iteration.
 
-**Limits.** A syntactically present cancellation can keep a loan live
-even in an unreachable branch. The pass makes no assumptions about
-loop trip counts, child task returns or the reachability of a dead
-tail. Independent aliases and cursor pins still prevent reuse. The
-rule adds no runtime storage or instructions and leaves cleanup order
+**Limits.** G6o counted even a cancellation after a return. A dead
+tail could also reintroduce an implicit backedge. [G6p](#g6p-reachable-loan-uses)
+refines both cases. Independent aliases and cursor pins still prevent
+reuse. The rule adds no runtime storage or instructions and leaves cleanup order
 and the ABI unchanged. Repeat the [G6o probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6o-verification)
 when changing block dispatch, cancellation targets, typed failure
 propagation, loop jumps or owner reuse.
+
+## G6p. Reachable loan uses
+
+A named byte view or struct loan can end once no reachable path
+reads it again. In this [example](../spec/native/adamas_scheduler_loan_ends_spec.cr),
+`dst` initially holds `"AB"`. The task reads one byte and overwrites
+the buffer with `"Z"`. It returns 155 for `flag == 0` and 156 for
+`flag == 1`.
+
+```text
+view = dst.slice
+n = 0
+while true
+  n = view[flag]
+  match "Z".encode_into(dst)
+  when ok(k) then n += dst[0]
+  else n = -10
+  end
+  scope do
+    if false
+      scope.cancel
+    end
+    return n
+    n = view[0]
+  end
+end
+n
+```
+
+The last read is `view[flag]`. The cancellation cannot execute and
+nothing follows the return on that path. Replace `false` with
+`flag == 0` and the cancellation can exit the scope, repeat the loop
+and read the old view. The compiler rejects the overwrite. Returning
+`view[1]` also requires the original storage.
+
+**Reachable exits.** The [last-use pass](../src/adamas_v2/native/scheduler/loan_liveness.cr)
+indexes a statement list until no path reaches its next statement.
+At a branch it combines the exits of every possible arm. A later
+return cannot erase an earlier alternative `break` or `scope.cancel`.
+A loop consumes its own breaks. A task scope catches only cancellations
+targeting that scope. Each explicit jump still requires the loans at
+its destination. Returns and typed failures consume their payloads.
+A child task's return cannot end its parent's execution.
+
+**Conditions.** Track true, false or unknown through Boolean literals,
+parentheses, `!`, `&&` and `||`. For `false && view[0] == 65` the
+right operand is unreachable. For `view[0] == 65 && false` the read
+still runs. Apply the same rule to `if`, `unless`, `while`, `until`
+and guards. For a known `Int32` or `Bool` match subject, skip a
+disjoint scalar pattern before testing its guard. Keep the fallback
+until a pattern and its guard both succeed unconditionally. The
+subject is always evaluated. Match exhaustiveness and guard purity
+remain mandatory.
+
+**Iteration.** A loop with a permanently true entry test can reach
+its normal successor only via its own reachable `break`. A dynamic
+test, listener or iterator may exit with zero iterations. Keep
+sibling event handlers reachable after a returning handler. Carry
+cancellation across both CSV cursors, even when the outer call is
+wrapped in `position = try await ...`.
+
+**Boundary.** Unknown predicates retain both paths. The pass does
+not correlate distinct tests, propagate variable values or infer
+enum payloads. It changes only the last-use index for named loans.
+[Lowering](../src/adamas_v2/native/scheduler/program.cr) still checks
+dead source. Helper and cursor pins, moves, drops, FIFO dispatch,
+the ABI and the allocation proof are unchanged. Repeat the
+[G6p probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6p-verification)
+after changing expression evaluation, patterns, block dispatch,
+jump destinations or loan indexing.
 
 ### Decisions for the next gates
 

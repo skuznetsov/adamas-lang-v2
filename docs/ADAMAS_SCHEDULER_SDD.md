@@ -1271,6 +1271,10 @@ pointer travels in a task word or survives a yield.
   cancellation can bypass a return and resume after the scope. A
   nested scope catches its own cancellations. Explicit loop targets
   and the original cleanup sequence stay in force.
+  [G6p](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6p-reachable-loan-uses)
+  tracks the exits of reachable statements. A return can end a list
+  with a dead suffix. It cannot erase an earlier cancellation, a
+  sibling event handler or the zero-delivery path of an iterator.
   Other tasks choose independently. Captures, copies, channel payloads,
   task results and C exports of the owner are outside this profile.
 - [`adamas explain`](FRONTIER_SDD.md#explaining-scheduled-programs)

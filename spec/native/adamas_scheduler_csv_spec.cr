@@ -138,31 +138,52 @@ describe "G6n CSV row and field scopes" do
   end
 end
 
+private def scoped_csv_source
+  body = <<-ADM
+    match "X".encode_into(buffer)
+    when ok(size) then yield_now()
+    else return -1
+    end
+    prefix = buffer.slice
+    digest = 0
+    while true
+      digest = prefix[0] - 88
+      scope do
+        position = try await feed.each_csv_row(buffer) do |row|
+          row.each do |field|
+            digest = append_csv_field(digest, field)
+          end
+          digest = digest * 10 + 9
+        end
+        break
+      end
+    end
+    digest
+    ADM
+  File.read(File.join(CSV_FIXTURES, "csv_stream.adm")).sub(/  digest = 0.*?\n  digest\n/m, body + "\n")
+end
+
 describe "G6o cancellation across a record loop" do
   it "distinguishes a scoped break from a cancellation inside an assigned CSV read" do
-    body = <<-ADM
-      match "X".encode_into(buffer)
-      when ok(size) then yield_now()
-      else return -1
-      end
-      prefix = buffer.slice
-      digest = 0
-      while true
-        digest = prefix[0] - 88
-        scope do
-          position = try await feed.each_csv_row(buffer) do |row|
-            row.each do |field|
-              digest = append_csv_field(digest, field)
-            end
-            digest = digest * 10 + 9
-          end
-          break
-        end
-      end
-      digest
-      ADM
-    source = File.read(File.join(CSV_FIXTURES, "csv_stream.adm")).sub(/  digest = 0.*?\n  digest\n/m, body + "\n")
+    source = scoped_csv_source
     CsvContract.refuse_descriptor(source.sub("digest = digest * 10 + 9", "scope.cancel"), "while a byte slice is borrowed")
+    CsvContract.check("release", "c", source, File.read(File.join(CSV_FIXTURES, "csv_stream.c")),
+      scheduler_selectors: [] of Int32, replay: true, compare_native: true, interposer: File.join(CSV_FIXTURES, "heap_observe.c"))
+  end
+end
+
+describe "G6p reachability inside assigned record reads" do
+  it "keeps a live cancellation through both cursors and ignores it after next" do
+    field = <<-ADM
+      if false
+        scope.cancel
+      end
+      digest = append_csv_field(digest, field)
+      next
+      scope.cancel
+      ADM
+    source = scoped_csv_source.sub("digest = append_csv_field(digest, field)", field)
+    CsvContract.refuse_descriptor(source.sub("if false", "if field.size > 0"), "while a byte slice is borrowed")
     CsvContract.check("release", "c", source, File.read(File.join(CSV_FIXTURES, "csv_stream.c")),
       scheduler_selectors: [] of Int32, replay: true, compare_native: true, interposer: File.join(CSV_FIXTURES, "heap_observe.c"))
   end

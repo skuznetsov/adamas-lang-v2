@@ -20,6 +20,17 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Reachable loan uses
+
+**Step 116 · 2027-01-01.** [G6p](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6p-reachable-loan-uses)
+allows a buffer refill or owner replacement when the remaining reads
+are unreachable. A possible earlier jump still protects its destination.
+[Probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6p-verification)
+pair 300 programs with write-free controls and cover short-circuit
+evaluation, scalar matches, listener delivery, CSV replay, typed
+failure, owner cleanup and Linux object publication. Repeat when
+changing expression order, control flow or loan indexing.
+
 ## Last uses across task scope exits
 
 **Step 115 · 2027-01-01.** [G6o](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6o-last-uses-across-task-scope-exits)
@@ -9423,8 +9434,9 @@ result annotation guard, G3 invariant HIR matching,
 [G6k restoration after conditional moves](#restoring-a-structure-after-conditional-moves),
 [G6l nested restoration](#restoring-a-nested-field-after-conditional-moves),
 [G6m last uses in nested loops](#last-uses-in-nested-loops),
-[G6n loans under shadowing](#loans-under-shadowing) and
-[G6o last uses across task scope exits](#last-uses-across-task-scope-exits)
+[G6n loans under shadowing](#loans-under-shadowing),
+[G6o last uses across task scope exits](#last-uses-across-task-scope-exits) and
+[G6p reachable loan uses](#reachable-loan-uses)
 are implemented within their stated profiles.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).
