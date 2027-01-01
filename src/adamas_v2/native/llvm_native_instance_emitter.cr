@@ -429,8 +429,8 @@ module AdamasV2
               pointers = unless virtual_allocation?(ir, forwarded.receiver_id)
                 allocated_pointers[forwarded.receiver_id]? || raise NativeInstanceEmissionError.new("MissingReceiver", "forwarded call receiver is not allocated")
               end
-              argument = scalar_argument(ir, values, call.argument_at(0), "%argument_#{result_id}", method_index) if call.argument_count > 0
-              values[result_id] = emit_forwarded_leaf(forwarded, sites[forwarded.receiver_id], pointers, values, argument, method_index, operation, forwarded_writes, forwarded_merges)
+              arguments = scalar_arguments(ir, values, call, result_id, method_index)
+              values[result_id] = emit_forwarded_leaf(forwarded, sites[forwarded.receiver_id], pointers, values, arguments, method_index, operation, forwarded_writes, forwarded_merges)
             else
               if virtual_allocation?(ir, operation.receiver_id.not_nil!)
                 raise NativeInstanceEmissionError.new("MissingForward", "virtual allocation has a non-forwarded local call")
@@ -451,10 +451,7 @@ module AdamasV2
                 end
               end
               arguments = "ptr #{receiver}"
-              call.argument_count.times do |index|
-                name = index == 0 ? "%argument_#{result_id}" : "%argument_#{result_id}_#{index}"
-                arguments += ", i32 #{scalar_argument(ir, values, call.argument_at(index), name, method_index)}"
-              end
+              scalar_arguments(ir, values, call, result_id, method_index).each { |argument| arguments += ", i32 #{argument}" }
               if call.target.allocation
                 # The catalog body fixes the calling convention for both this
                 # call and main. All nested scalar calls share the last range.
@@ -658,21 +655,28 @@ module AdamasV2
       end
     end
 
+    private def scalar_arguments(ir, values, call, result_id, method_index) : Array(String)
+      Array.new(call.argument_count) do |index|
+        name = index == 0 ? "%argument_#{result_id}" : "%argument_#{result_id}_#{index}"
+        scalar_argument(ir, values, call.argument_at(index), name, method_index)
+      end
+    end
+
     private def emit_forwarded_leaf(
       forwarded : NativeInstanceForwardedField,
       planned : ProjectNativeInstancePlannedClass,
       field_pointers : Hash(ProjectNativeInstanceField, String)?,
       caller_values : Hash(Int32, String),
-      argument : String?,
+      arguments : Array(String),
       method_index : Int32,
       call_operation : ProjectNativeInstanceIROperation,
       writes : Hash(Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation), String),
       merges : Hash(NativeInstanceFieldMerge, String),
     ) : String
-      # The constructor input and the scalar leaf's argument belong to
-      # different SSA scopes, even though both formals have ID 1.
+      # The constructor input and the scalar leaf's arguments belong to
+      # different SSA scopes, even though the formals of both start at ID 1.
       values = {} of Int32 => String
-      values[1] = argument if argument
+      arguments.each_with_index(1) { |argument, id| values[id] = argument }
       branches = [] of NativeFieldBranch
       call_id = call_operation.result_id.not_nil!
       forward_prefix = call_id == 3 ? "forward" : "forward_call_#{call_id}"

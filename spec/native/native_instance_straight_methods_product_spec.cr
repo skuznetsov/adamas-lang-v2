@@ -42,6 +42,40 @@ describe "ProductCompiler Int32 methods without a loop" do
     StraightMatrix.check(straight_text, STRAIGHT_OUTPUT, counted: true, root: "main.adm")
   end
 
+  # The optimizer repeats such a method in the caller, where each value of the
+  # call must reach its own parameter.
+  it "passes every value of a call to a method with one field read" do
+    methods = <<-CRYSTAL
+        def mix(x : ::Int32, y : ::Int32) : ::Int32
+          @a * x - y
+        end
+
+        def last(x : ::Int32, y : ::Int32, z : ::Int32) : ::Int32
+          z &- @b
+        end
+
+        def over(x : ::Int32, y : ::Int32) : ::Int32
+          (@a + x) // y
+        end
+
+        def run(x : ::Int32, y : ::Int32) : ::Int32
+          own = ::Pair.new(x, 5)
+          own.mix(y, x)
+          own.mix(y &+ 1, x &- 7)
+          own.last(y, 8, x &+ 40)
+          own.over(y, 3)
+          own.CALL
+        end
+      CRYSTAL
+    statements = "pair = Pair.new(1, 2)\nputs(pair.mix(6, 2))\nputs(pair.last(1, 2, 3))\nputs(pair.run(9, 4))\n"
+    {"mix(y, x)" => 27, "mix(y &+ 1, x &- 7)" => 43, "last(y, 8, x &+ 40)" => 44, "over(y, 3)" => 4}.each do |call, value|
+      StraightMatrix.check(pair_class(methods.sub("CALL", call), statements), "4\n1\n#{value}\n")
+    end
+    {"over(y, 0)" => "Division by 0", "mix(2147483647, 1)" => "Arithmetic overflow"}.each do |call, error|
+      StraightMatrix.check(pair_class(methods.sub("CALL", call), statements), nil, error: error)
+    end
+  end
+
   it "keeps the fields of the older method shapes out of memory" do
     StraightBridge.with_scratch("straight-facts") do |scratch|
       source = pair_class(<<-CRYSTAL, "pair = Pair.new(1, 2)\nputs(pair.old(3))\nputs(pair.new_shape(3))\n")
