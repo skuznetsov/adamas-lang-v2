@@ -523,13 +523,14 @@ describe AdamasV2::Parser do
   it "requires receiver methods to sit directly in a uniquely owned nominal body" do
     standalone = "def self.issue : Int32\nend"
     reject_forged_receiver_method_owner(standalone, nil).should contain("direct NominalBody member")
-    reject_forged_receiver_method_owner(standalone, AdamasV2::SyntaxNodeKind::NominalBody).should contain("final NominalBody")
+    reject_forged_receiver_method_owner(standalone, AdamasV2::SyntaxNodeKind::NominalBody).should contain("final member body")
+    reject_forged_receiver_method_owner(standalone, AdamasV2::SyntaxNodeKind::EnumBody).should contain("member body")
     reject_forged_receiver_method_owner(standalone, AdamasV2::SyntaxNodeKind::MethodBody).should contain("direct NominalBody member")
     reject_forged_receiver_method_owner(standalone, AdamasV2::SyntaxNodeKind::FunctionBody).should contain("direct NominalBody member")
     reject_forged_receiver_method_owner("private #{standalone}", AdamasV2::SyntaxNodeKind::VisibilityModifier).should contain("direct NominalBody member")
   end
 
-  it "rejects a receiver method forged into an EnumBody" do
+  it "accepts a receiver method in the body of an enum" do
     source = "enum A\n  def self.issue : Int32\n  end\nend"
     revision = AdamasV2::SourceRevision.capture(
       AdamasV2::SourceUnitKey.new("forged-enum-receiver", "mem://parser-slice/forged-enum-receiver", "root"),
@@ -562,10 +563,8 @@ describe AdamasV2::Parser do
       end_span: AdamasV2::SourceSpan.new(revision, enum_end_start, revision.byte_size)
     )
 
-    error = expect_raises(ArgumentError) do
-      AdamasV2::SyntaxTree.new(revision, arena, enum_ref, nodes)
-    end
-    error.message.should eq("EnumBody requires ordered enum-member, annotation, receiver-free method, or shared macro children")
+    tree = AdamasV2::SyntaxTree.new(revision, arena, enum_ref, nodes)
+    tree.resolve(body_ref).children.should eq([method_ref])
   end
 
   it "admits typed first-order definitions and explicit direct calls" do

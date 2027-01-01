@@ -62,6 +62,28 @@ describe "Method parameter forms" do
     parameter_forms(parameter_form_member("def f(@a, *, b)", "enum")).should eq(["IVP a", "MKS", "MP b"])
   end
 
+  it "reads untyped block parameters in every concrete method" do
+    {
+      "def f(&)"                             => ["MBP"],
+      "def f(&block)"                        => ["MBP block"],
+      "def f(a, b = 1, &block) : Nil"        => ["MP a", "MP b ParameterDefault", "MBP block"],
+      "def f(@a, *, c, &block)"              => ["IVP a", "MKS", "MP c", "MBP block"],
+      "def f(\n    a,\n    &block\n  )"      => ["MP a", "MBP block"],
+      "def f(\n    a,\n    &\n  )"           => ["MP a", "MBP"],
+      "def self.f(&)"                        => ["MBP"],
+      "def self.f(a : Int32, &block)"        => ["MP a Path", "MBP block"],
+      "def self.f(a : Int32, *, b = 1, &)"   => ["MP a Path", "MKS", "MP b ParameterDefault", "MBP"],
+      "private def self.f(a, &block : -> _)" => ["MP a", "MBP block ProcType"],
+      "def self.[](a, &block)"               => ["MP a", "MBP block"],
+      "def +(a, &block)"                     => ["MP a", "MBP block"],
+    }.each do |header, forms|
+      {header, parameter_forms(parameter_form_member(header))}.should eq({header, forms})
+    end
+    ["def self.f(a : Int32, *, b : Int32) : Nil", "def self.f(a, &block)", "def f(a, &block)"].each do |header|
+      parameter_forms(parameter_form_member(header, "enum")).size.should eq(header.includes?('*') ? 3 : 2)
+    end
+  end
+
   it "rejects a setter that takes more than its value" do
     parameter_form_status([
       "def a=(a, b)", "def a=(a, *, b)", "def self.a=(a, b : Int32)", "def a=(a, &)", "def a=(a, & : -> Nil)",
@@ -93,6 +115,8 @@ describe "Method parameter forms" do
     [
       "def f(@a, a)", "def f(@a, @a)", "def f(@a : Int32, a)", "def f(@a = 1, b)", "def f(*, a, *, b)", "def f(*, a, *b)",
       "def f(*a, *, b)", "def f(*, a, &b, c)", "def f(*, a : Int32, &a : -> Nil)", "def f(a, *)",
+      "def f(&block, a)", "def f(&block, &other)", "def f(&, a)", "def f(a, &a)", "def self.f(&block, a)", "def self.f(a, &a)", "def f(&block,)",
+      "def f(& : Int32 ->,)", "def f(&block : Int32 -> Int32,)", "def self.f(a, &block : ->,\n  )",
     ].each do |header|
       result = parameter_form_parse(parameter_form_member(header))
       {header, result.status.complete?, result.tree}.should eq({header, false, nil})
@@ -103,7 +127,9 @@ describe "Method parameter forms" do
     parameter_form_status([
       parameter_form_member("def f(a, b @c)"), parameter_form_member("def self.f(@a)"), parameter_form_member("def f(@@a)"),
       parameter_form_member("def f(@a # first\n    )"), parameter_form_member("def f(*, a, **b)"), "def f(@a)\nend\n",
-      "def f(a, *, b)\nend\n", parameter_form_member("def self.f(a : Int32, *, b : Int32) : Nil", "enum"),
+      "def f(a, *, b)\nend\n", parameter_form_member("def self.f(@a, &)", "enum"),
+      parameter_form_member("def f(&block = nil)"), parameter_form_member("def f(& block)"), parameter_form_member("def f(&@block)"),
+      parameter_form_member("def f(&\\\n  )"), parameter_form_member("def self.f(a, &block \\\n  )"),
       "class Cell\n  abstract def f(a : Int32, *, b : Int32)\nend\n",
     ], AdamasV2::ParseStatus::Unsupported)
   end

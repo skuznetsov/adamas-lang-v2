@@ -158,7 +158,7 @@ module AdamasV2
         end
       when .enum_body?
         unless no_payload && no_call_metadata && valid_enum_body_members?(children) && valid_body_span?(node.span, children, nil)
-          raise ArgumentError.new("EnumBody requires ordered enum-member, annotation, receiver-free method, or shared macro children")
+          raise ArgumentError.new("EnumBody requires ordered enum-member, annotation, method, or shared macro children")
         end
       when .module_def?
         end_span = node.end_span
@@ -422,7 +422,7 @@ module AdamasV2
 
     private def valid_enum_body_members?(children : Array(SyntaxNode)) : Bool
       children.all? do |child|
-        child.kind.enum_member? || child.kind.annotation? || (child.kind.method_def? && child.children.size == 2) ||
+        child.kind.enum_member? || child.kind.annotation? || child.kind.method_def? ||
           child.kind.in?(SyntaxNodeKind::MacroExpression, SyntaxNodeKind::MacroOutputExpression,
             SyntaxNodeKind::MacroTemplateIf, SyntaxNodeKind::MacroTemplateUnless,
             SyntaxNodeKind::MacroTemplateFor, SyntaxNodeKind::MacroTemplateBegin)

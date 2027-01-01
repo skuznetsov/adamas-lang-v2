@@ -1,6 +1,6 @@
 module AdamasV2
-  # Parses typed block formals in nominal method signatures while delegating
-  # their nested input and output types to the shared type parser.
+  # Parses block formals in nominal method signatures while delegating the
+  # nested input and output types of typed ones to the shared type parser.
   private class MethodBlockParameterParser
     @session : ParseSession
     @expressions : ExpressionParser
@@ -17,6 +17,7 @@ module AdamasV2
         @session.reject(ampersand.span, ParseIssueCode::UnexpectedToken, "expected '&' before a method block parameter")
       end
       @session.consume_item
+      return {append_untyped(ampersand, nil), nil, nil} if list_ends_on_later_line?
 
       # Select TypeColon only while demanding the first token so `& :` is
       # distinguished from malformed missing-name forms in ambient mode.
@@ -32,12 +33,7 @@ module AdamasV2
         candidate
       end
       if first.kind.right_paren?
-        formal = @session.append(
-          SyntaxNodeKind::MethodBlockParameter,
-          ampersand.span,
-          header_span: ampersand.span
-        )
-        return {formal, nil, nil}
+        return {append_untyped(ampersand, nil), nil, nil}
       end
       if first.kind.comma?
         @session.reject(first.span, ParseIssueCode::UnexpectedToken, "a bare anonymous method block parameter must be final")
@@ -70,10 +66,13 @@ module AdamasV2
       end
       unless colon
         if name
-          if candidate = @session.current_token
-            if candidate.kind.in?(LexTokenKind::RightParen, LexTokenKind::Comma, LexTokenKind::Assign)
-              @session.unsupported(name.span, "untyped and defaulted method block parameters are outside the typed named slice")
-            end
+          candidate = @session.current_token
+          if list_ends_on_later_line? || candidate.try(&.kind.right_paren?)
+            return {append_untyped(ampersand, name), name.value, nil}
+          elsif candidate && candidate.kind.comma?
+            @session.reject(candidate.span, ParseIssueCode::UnexpectedToken, "method block parameter must be final")
+          elsif candidate && candidate.kind.assign?
+            @session.unsupported(name.span, "defaulted method block parameters are outside the parser slice")
           end
         else
           item = @session.current_item
@@ -153,6 +152,34 @@ module AdamasV2
         header_span: ampersand.span
       )
       {formal, name.try(&.value), proc_type}
+    end
+
+    private def append_untyped(ampersand : ParseToken, name : ParseToken?) : NodeRef
+      formal_end = name.try(&.span.end_byte) || ampersand.span.end_byte
+      @session.append(
+        SyntaxNodeKind::MethodBlockParameter,
+        @session.source_span(ampersand.span.start_byte, formal_end),
+        name: name.try(&.value),
+        name_span: name.try(&.span),
+        header_span: ampersand.span
+      )
+    end
+
+    # Peeks only, so that a colon after the formal is still scanned in type
+    # mode. The caller checks the layout between the formal and ')'.
+    private def list_ends_on_later_line? : Bool
+      offset = 0
+      later_line = false
+      while trivia = @session.raw_item_at(offset).as?(ParseTrivia)
+        if trivia.kind.line_continuation?
+          @session.unsupported(trivia.span, "line continuations after a method block parameter are outside the parser slice")
+        end
+        later_line ||= trivia.kind.newline?
+        offset += 1
+      end
+      return false unless later_line
+
+      @session.raw_item_at(offset).as?(ParseToken).try(&.kind.right_paren?) || false
     end
 
     private def proc_input_delimiter(input : NodeRef, count : Int32) : ParseToken

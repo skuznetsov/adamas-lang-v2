@@ -149,7 +149,10 @@ describe "native Bool parameters of instance methods" do
       {"outer.preset(true)", "def preset(on : ::Bool = true) : ::Int32\n    1\n  end", "instance parameters require one exact type and no default/label", true},
       {"outer.free(1)", "def free(x) : ::Int32\n    1\n  end", "instance parameters require one exact type and no default/label", true},
       {"outer.keep(1)", "def keep(@b) : ::Int32\n    1\n  end", "instance parameters require one exact type and no default/label", true},
-      {"outer.late(y: 1)", "def late(*, y : ::Int32) : ::Int32\n    1\n  end", "method result annotation must follow all parameters", true},
+      {"outer.late(y: 1)", "def late(*, y : ::Int32) : ::Int32\n    1\n  end", "instance methods do not admit block parameters or keyword-only parameters", true},
+      {"outer.each(1) { }", "def each(x : ::Int32, &) : ::Int32\n    x\n  end", "instance methods do not admit block parameters or keyword-only parameters", true},
+      {"outer.each(1) { }", "def each(x : ::Int32, &block) : ::Int32\n    x\n  end", "instance methods do not admit block parameters or keyword-only parameters", true},
+      {"outer.each(1)", "def each(x : ::Int32, &block : ::Int32 -> ::Int32) : ::Int32\n    x\n  end", "instance methods do not admit block parameters or keyword-only parameters", false},
     }.each do |main, extra, message, accepted|
       refuse_bool_parameter(bool_parameter_source("f || g ? x : 1", main, extra), message, accepted, main)
     end

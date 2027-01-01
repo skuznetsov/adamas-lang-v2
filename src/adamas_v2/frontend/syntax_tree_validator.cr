@@ -1254,7 +1254,7 @@ module AdamasV2
           end
 
           member = @nodes[member_index]
-          if member.kind.nominal_body?
+          if member.kind.in?(SyntaxNodeKind::NominalBody, SyntaxNodeKind::EnumBody)
             validate_receiver_nominal_body_owner!(member_index, parent_index)
           elsif member.kind.visibility_modifier?
             owner_facts[index] = visibility_owner_validator.validate!(index, member_index, parent_index)
@@ -1292,9 +1292,8 @@ module AdamasV2
     ) : Nil
       body = @nodes[body_index]
       owner_index = parent_index[body_index]
-      unless owner_index >= 0 && @nodes[owner_index].kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) &&
-             @nodes[owner_index].children.last? == body.ref
-        raise ArgumentError.new("receiver-bearing MethodDef requires the final NominalBody of a ModuleDef/ClassDef owner")
+      unless owner_index >= 0 && DirectSelfNominalMethodOwnerFact.member_body_of?(body, @nodes[owner_index])
+        raise ArgumentError.new("receiver-bearing MethodDef requires the final member body of a module, class or enum")
       end
     end
 
@@ -1319,13 +1318,12 @@ module AdamasV2
       parameter_refs.each_with_index do |parameter_ref, parameter_index|
         parameter = @nodes[parameter_ref.index.to_i32]
         if parameter.kind.method_block_parameter?
-          typed_final_block_parameter = false
-          if parameter_index == parameter_refs.size - 1 && parameter.children.size == 1
-            restriction = @nodes[parameter.children.first.index.to_i32]
-            typed_final_block_parameter = restriction.kind.proc_type? || restriction.kind.common_type_root?
+          valid_restriction = parameter.children.size <= 1 && parameter.children.all? do |restriction_ref|
+            restriction = @nodes[restriction_ref.index.to_i32]
+            restriction.kind.proc_type? || restriction.kind.common_type_root?
           end
-          unless typed_final_block_parameter
-            raise ArgumentError.new("receiver-bearing MethodDef permits only one typed final MethodBlockParameter")
+          unless valid_restriction && parameter_index == parameter_refs.size - 1
+            raise ArgumentError.new("receiver-bearing MethodDef permits only one final MethodBlockParameter")
           end
           next
         end

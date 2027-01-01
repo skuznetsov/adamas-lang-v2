@@ -128,6 +128,7 @@ module AdamasV2
             end
             if token && token.kind.right_paren?
               @session.reject(token.span, ParseIssueCode::UnexpectedToken, "keyword-only separator must be followed by a named parameter") if parameter.requires_following_parameter
+              @session.reject(token.span, ParseIssueCode::UnexpectedToken, "method block parameter must be final") if parameter.final_parameter
               return {@session.consume_item.as(ParseToken), parameters}
             end
           else
@@ -155,6 +156,7 @@ module AdamasV2
             end
             if token && token.kind.right_paren?
               @session.reject(token.span, ParseIssueCode::UnexpectedToken, "keyword-only separator must be followed by a named parameter") if parameter.requires_following_parameter
+              @session.reject(token.span, ParseIssueCode::UnexpectedToken, "method block parameter must be final") if parameter.final_parameter
               return {@session.consume_item.as(ParseToken), parameters}
             end
           end

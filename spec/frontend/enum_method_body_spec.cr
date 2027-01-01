@@ -437,13 +437,24 @@ describe "enum method-body grammar" do
     tree.nodes.each { |node| node.span.validate_for!(result.revision) }
   end
 
-  it "keeps an explicit receiver method tree-free at the enum owner boundary" do
+  it "reads a self receiver method as an enum member" do
     source = "enum ReceiverMethod\n  def self.build(value : Int32) : ReceiverMethod\n    value\n  end\nend\n"
     result = enum_method_parse(source)
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    method = tree.resolve(enum_method_body(tree).children.first)
+    method.kind.should eq(AdamasV2::SyntaxNodeKind::MethodDef)
+    method.children.map { |ref| tree.resolve(ref).kind }.should eq([
+      AdamasV2::SyntaxNodeKind::MethodSelfReceiver,
+      AdamasV2::SyntaxNodeKind::MethodSignature,
+      AdamasV2::SyntaxNodeKind::MethodBody,
+    ])
+  end
+
+  it "keeps a method with another receiver tree-free" do
+    result = enum_method_parse("enum ReceiverMethod\n  A\n\n  def ReceiverMethod.build\n  end\nend\n")
     result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
     result.tree.should be_nil
-    result.root.should be_nil
   end
 
   it "admits valued EnumMembers while preserving bare-member shape" do

@@ -340,10 +340,11 @@ describe "typed block parameters on receiver methods" do
     typed.issue.not_nil!.message.should eq("receiver-qualified methods do not admit this special parameter form")
   end
 
-  it "keeps bare, untyped, duplicate, malformed, and non-final receiver formals closed" do
+  it "keeps defaulted, duplicate, malformed, and non-final receiver formals closed" do
     sources = [
-      {"bare", "class C\n def self.valid?(&) : Bool\n  true\n end\nend\n", AdamasV2::ParseStatus::Unsupported},
-      {"untyped", "class C\n def self.valid?(&node_for) : Bool\n  true\n end\nend\n", AdamasV2::ParseStatus::Unsupported},
+      {"defaulted", "class C\n def self.valid?(&node_for = nil) : Bool\n  true\n end\nend\n", AdamasV2::ParseStatus::Unsupported},
+      {"untyped-non-final", "class C\n def self.valid?(&node_for, value : Int32) : Bool\n  true\n end\nend\n", AdamasV2::ParseStatus::Rejected},
+      {"untyped-duplicate", "class C\n def self.valid?(&callback, &another) : Bool\n  true\n end\nend\n", AdamasV2::ParseStatus::Rejected},
       {"duplicate", "class C\n def self.valid?(&callback : -> NodeRef, &another : -> NodeRef) : Bool\n  true\n end\nend\n", AdamasV2::ParseStatus::Rejected},
       {"non-final", "class C\n def self.valid?(&callback : -> NodeRef, value : Int32) : Bool\n  true\n end\nend\n", AdamasV2::ParseStatus::Rejected},
       {"malformed-proc-type", "class C\n def self.valid?(&node_for : NodeRef SyntaxNode?) : Bool\n  true\n end\nend\n", AdamasV2::ParseStatus::Rejected},
@@ -355,6 +356,51 @@ describe "typed block parameters on receiver methods" do
       result.tree.should be_nil
       result.root.should be_nil
       result.issue.should_not be_nil
+    end
+  end
+
+  it "reads untyped formals and binds only a named one" do
+    {
+      "class C\n def self.each(&)\n  yield 1\n end\nend\n"                                          => {nil, "&", 0},
+      "class C\n def self.each(x : Int32, &block) : Nil\n  block.call(x)\n end\nend\n"              => {"block", "&block", 1},
+      "module C\n private def self.each(\n  x : Int32,\n  &block\n )\n  block.call(x)\n end\nend\n" => {"block", "&block", 1},
+      "enum C\n A\n\n def self.each(x, &block)\n  @@last ||= x\n  block.call(x)\n end\nend\n"       => {"block", "&block", 1},
+      "enum C\n A\n\n def self.each(&)\n  yield A\n end\nend\n"                                     => {nil, "&", 0},
+    }.each do |source, (name, text, uses)|
+      tree = receiver_method_block_parameter_tree(source, "untyped")
+      formal = tree.nodes.find(&.kind.method_block_parameter?).not_nil!
+      {formal.name, formal.children.size, receiver_method_block_parameter_text(tree, formal.span)}.should eq({name, 0, text})
+      tree.nodes.count { |node| node.kind.var? && node.name == "block" }.should eq(uses)
+    end
+  end
+
+  it "rejects an untyped formal whose name or span differs from the source" do
+    source = "class C\n def self.each(x : Int32, &block) : Nil\n  block.call(x)\n end\nend\n"
+    tree = receiver_method_block_parameter_tree(source, "untyped-forgery-donor")
+    formal = tree.nodes.find(&.kind.method_block_parameter?).not_nil!
+    SyntaxTreeMutationHelpers.rebase_reachable(tree, "untyped-formal-control") { |node| node }
+    {"other", nil}.each do |name|
+      expect_raises(ArgumentError) do
+        SyntaxTreeMutationHelpers.rebase_reachable(tree, "untyped-formal-name") do |node|
+          node.ref == formal.ref ? receiver_method_block_parameter_copy(node, name: name) : node
+        end
+      end
+    end
+  end
+
+  it "requires an enum for the owner of an enum receiver method" do
+    source = "enum C\n A\n\n def self.each(x : Int32, &block)\n  block.call(x)\n end\nend\n"
+    tree = receiver_method_block_parameter_tree(source, "enum-owner-map")
+    method = tree.nodes.find(&.kind.method_def?).not_nil!
+    body = tree.nodes.find(&.kind.enum_body?).not_nil!
+    parent_index = receiver_method_block_parameter_parent_index(tree)
+    AdamasV2.receiver_method_block_parameter_validate_owner_for_spec!(tree.revision, tree.nodes, parent_index)
+    {method, body}.each do |node|
+      forged = parent_index.dup
+      forged[node.ref.index.to_i32] = -1
+      expect_raises(ArgumentError, "MethodBlockParameter requires an authenticated nominal MethodDef owner") do
+        AdamasV2.receiver_method_block_parameter_validate_owner_for_spec!(tree.revision, tree.nodes, forged)
+      end
     end
   end
 

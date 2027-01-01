@@ -689,7 +689,7 @@ describe "typed method block parameters" do
 
   it "keeps parser forms outside the measured named Proc subset unsupported" do
     sources = [
-      {"untyped", "class CallbackHost\n def run(&callback) : Int32\n  1\n end\nend\n"},
+      {"untyped-default", "class CallbackHost\n def run(&callback = nil) : Int32\n  1\n end\nend\n"},
       {"spaced-marker", "class CallbackHost\n def run(& callback : -> NodeRef) : Int32\n  1\n end\nend\n"},
       {"default", "class CallbackHost\n def run(&callback : -> NodeRef = nil) : Int32\n  1\n end\nend\n"},
       {"top-level-function-route", "def run(&callback : -> NodeRef) : Int32\n 1\nend\n"},

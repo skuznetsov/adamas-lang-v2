@@ -182,7 +182,7 @@ module AdamasV2
       member_index = @parent_index[method_index]
       return false unless member_index >= 0
       member = @nodes[member_index]
-      nominal_body_index = if member.kind.nominal_body?
+      nominal_body_index = if member.kind.in?(SyntaxNodeKind::NominalBody, SyntaxNodeKind::EnumBody)
                              member_index
                            elsif member.kind.visibility_modifier?
                              fact = @visibility_receiver_method_owner_facts[method_index]?
@@ -202,8 +202,7 @@ module AdamasV2
 
       nominal_owner_index = @parent_index[nominal_body_index]
       nominal_body = @nodes[nominal_body_index]
-      nominal_owner_index >= 0 && @nodes[nominal_owner_index].kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) &&
-        @nodes[nominal_owner_index].children.last? == nominal_body.ref
+      nominal_owner_index >= 0 && DirectSelfNominalMethodOwnerFact.member_body_of?(nominal_body, @nodes[nominal_owner_index])
     end
 
     private def reject_owner! : NoReturn

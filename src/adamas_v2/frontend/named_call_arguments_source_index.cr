@@ -1146,6 +1146,9 @@ module AdamasV2
         next unless close_index
         name_index = index - 1
         next unless name_index >= 0 && call_name_token?(name_index.to_i32)
+        # A group on the next line, as in `a` followed by `(x: Int32)`, is a
+        # statement of its own.
+        next unless horizontal_source_gap?(@tokens[name_index].end_byte, token.start_byte)
 
         receiver_dot_index = name_index - 1
         receiver = nil.as(SourceSpan?)

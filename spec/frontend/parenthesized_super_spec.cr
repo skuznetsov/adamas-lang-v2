@@ -686,11 +686,14 @@ describe "parenthesized super direct statements" do
     parenthesized_super_text(result.revision, control.span).should eq("if true\n      super()\n    end")
   end
 
-  it "keeps untyped block formals tree-free" do
+  it "passes an untyped block formal on to super" do
     source = "class C\n  def f(&block)\n    super(&block)\n  end\nend\n"
     result = parenthesized_super_parse(source)
-    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
-    result.tree.should be_nil
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    formal = tree.nodes.find(&.kind.method_block_parameter?).not_nil!
+    {formal.name, formal.children.size}.should eq({"block", 0})
+    tree.nodes.count { |node| node.kind.var? && node.name == "block" }.should eq(1)
   end
 
   it "preserves a source-owned splat argument in a parenthesized super call" do

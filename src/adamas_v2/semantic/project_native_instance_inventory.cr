@@ -781,6 +781,8 @@ module AdamasV2
             value_type,
             node.kind.instance_variable_parameter?,
           )
+        elsif node.kind.method_block_parameter? || node.kind.method_keyword_separator?
+          raise refusal("UnsupportedParameterShape", "instance methods do not admit block parameters or keyword-only parameters", @bridge.hir_snapshot.handle(origin.unit_key, origin.tree, node.ref))
         else
           raise refusal("DuplicateMethodResult", "method signature has more than one result annotation") if result_ref
           saw_result = true

@@ -93,10 +93,9 @@ module AdamasV2
     private def valid_body_owner_edge?(body_index : Int32, owner_index : Int32) : Bool
       body = @nodes[body_index]?
       owner = @nodes[owner_index]?
-      return false unless body && owner && owner.children.last? == body.ref
+      return false unless body && owner
 
-      (body.kind.nominal_body? && owner.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef)) ||
-        (body.kind.enum_body? && owner.kind.enum_def?)
+      DirectSelfNominalMethodOwnerFact.member_body_of?(body, owner)
     end
 
     private def receiver_free_method(method_index : Int32) : SyntaxNode?

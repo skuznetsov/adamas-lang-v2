@@ -66,7 +66,7 @@ module AdamasV2
         keyword,
         context,
         visibility_wrapped,
-        allow_typed_receiver_block_parameter: true,
+        allow_receiver_block_parameter: true,
         concrete_class_instance: concrete_class_instance
       )
       @session.with_empty_typed_hash_preflight do
@@ -89,7 +89,7 @@ module AdamasV2
       context : StatementContext,
       visibility_wrapped : Bool,
       allow_abstract_receiver : Bool = false,
-      allow_typed_receiver_block_parameter : Bool = false,
+      allow_receiver_block_parameter : Bool = false,
       concrete_class_instance : Bool = false,
     ) : Tuple(DefinitionHeaderParts, DefinitionNameParts, NodeRef?, NodeRef)
       header = @definitions.parse_header(keyword, "method name", concrete_class_instance: concrete_class_instance)
@@ -115,7 +115,7 @@ module AdamasV2
       end
       parameter_nodes = header.parameters.map do |parameter|
         if special = parameter.special_node
-          if receiver_ref && !receiver_method_special?(parameter, allow_typed_receiver_block_parameter)
+          if receiver_ref && !receiver_method_special?(parameter, allow_receiver_block_parameter)
             @session.unsupported(@session.span_for(special), "receiver-qualified methods do not admit this special parameter form")
           end
           special
@@ -137,7 +137,7 @@ module AdamasV2
       if receiver_ref
         refused = header.parameters.find do |parameter|
           !receiver_method_parameter?(parameter) &&
-            !receiver_method_special?(parameter, allow_typed_receiver_block_parameter)
+            !receiver_method_special?(parameter, allow_receiver_block_parameter)
         end
         if refused
           evidence = refused.name_token.try(&.span) || name.span
@@ -230,21 +230,11 @@ module AdamasV2
       end
     end
 
-    # A concrete method may own a keyword-only separator and a typed block.
+    # A concrete method may own a keyword-only separator and a block.
     private def receiver_method_special?(parameter : DefinitionParameterParts, concrete : Bool) : Bool
       return false unless concrete && (special = parameter.special_node)
 
-      @session.node_for(special).kind.method_keyword_separator? || typed_method_block_parameter?(parameter)
-    end
-
-    private def typed_method_block_parameter?(parameter : DefinitionParameterParts) : Bool
-      formal_ref = parameter.special_node
-      return false unless formal_ref
-      formal = @session.node_for(formal_ref)
-      return false unless formal.kind.method_block_parameter? && formal.children.size == 1
-
-      restriction = @session.node_for(formal.children.first)
-      restriction.kind.proc_type? || restriction.kind.common_type_root?
+      @session.node_for(special).kind.in?(SyntaxNodeKind::MethodKeywordSeparator, SyntaxNodeKind::MethodBlockParameter)
     end
 
     private def parse_method_definition(

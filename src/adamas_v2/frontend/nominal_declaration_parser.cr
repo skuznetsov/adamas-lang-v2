@@ -555,14 +555,7 @@ module AdamasV2
             end
             members << macro_member
           elsif token.kind.keyword? && token.value == "def"
-            method = @members.parse_method_definition(token, statements)
-            method_node = @session.node_for(method)
-            if receiver_ref = method_node.children.first?
-              if @session.node_for(receiver_ref).kind.method_self_receiver?
-                @session.unsupported(@session.span_for(receiver_ref), "receiver-qualified methods are outside the enum method slice")
-              end
-            end
-            members << method
+            members << @members.parse_method_definition(token, statements)
           elsif token.kind.constant?
             @session.consume_item
             @session.skip_horizontal_space

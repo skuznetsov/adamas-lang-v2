@@ -44,8 +44,18 @@ module AdamasV2
         exact_marker = marker.end_byte == marker.start_byte + 1 && @layout.span_matches?(marker, "&") &&
                        marker.start_byte == node.span.start_byte
       end
-      bare_formal_valid = exact_marker && children.empty? && name.nil? && name_span.nil? && marker &&
-                          marker.start_byte == node.span.start_byte && marker.end_byte == node.span.end_byte
+      untyped_formal_valid = false
+      if exact_marker && marker && children.empty?
+        formal_end = marker.end_byte
+        if name && name_span
+          formal_end = name_span.end_byte
+          untyped_formal_valid = @layout.valid_identifier_spelling?(name, allow_suffix: false) &&
+                                 @layout.span_matches?(name_span, name) && name_span.start_byte == marker.end_byte
+        elsif name.nil? && name_span.nil?
+          untyped_formal_valid = true
+        end
+        untyped_formal_valid &&= node.span.end_byte == formal_end && closes_parameter_list?(formal_end)
+      end
       typed_formal_valid = false
       if exact_marker && marker && restriction && children.size == 1 &&
          (restriction.kind.proc_type? || restriction.kind.common_type_root?)
@@ -63,9 +73,9 @@ module AdamasV2
                              node.span.end_byte == restriction.span.end_byte
       end
       unless clean_metadata?(node, keep_name: true, keep_name_span: true, keep_header: true) &&
-             (bare_formal_valid || typed_formal_valid)
+             (untyped_formal_valid || typed_formal_valid)
         message = if children.empty?
-                    "Bare MethodBlockParameter requires an exact '&' source shape"
+                    "Untyped MethodBlockParameter requires an exact '&' or '&name' source shape before ')'"
                   else
                     "MethodBlockParameter requires an exact named or anonymous typed Proc source shape"
                   end
@@ -144,6 +154,16 @@ module AdamasV2
       true
     end
 
+    # Nothing but spaces and line breaks may separate an untyped formal from
+    # the end of its list: a colon there would be a dropped restriction.
+    private def closes_parameter_list?(formal_end : Int64) : Bool
+      cursor = formal_end
+      while cursor < @revision.byte_size && @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8, 0x0a_u8)
+        cursor += 1
+      end
+      cursor < @revision.byte_size && @revision.byte_at(cursor) == ')'.ord.to_u8
+    end
+
     private def valid_colon_gap?(start_byte : Int64, end_byte : Int64, require_gap : Bool = false) : Bool
       colon = skip_horizontal(start_byte, end_byte)
       return false unless colon
@@ -178,7 +198,7 @@ module AdamasV2
   end
 
   # Local formal shape alone cannot grant a binding: receiver-free methods use
-  # their existing owner route, while typed receiver formals require a
+  # their existing owner route, while receiver formals require a
   # source-authenticated direct-self nominal method owner.
   private class MethodBlockParameterOwnershipValidator
     def initialize(
@@ -204,7 +224,7 @@ module AdamasV2
           method_index = parent_index[parent_index_for_node]?
           unless method_index && method_index >= 0 &&
                  (owner.valid?(method_index, parent_index, allow_visibility_wrapper: true) ||
-                 valid_typed_receiver_method_owner?(node, parent_index_for_node, method_index, parent_index))
+                 valid_receiver_method_owner?(node, parent_index_for_node, method_index, parent_index))
             raise ArgumentError.new("MethodBlockParameter requires an authenticated nominal MethodDef owner")
           end
         when .proc_type?
@@ -306,15 +326,17 @@ module AdamasV2
       end
     end
 
-    private def valid_typed_receiver_method_owner?(
+    private def valid_receiver_method_owner?(
       formal : SyntaxNode,
       signature_index : Int32,
       method_index : Int32,
       parent_index : Array(Int32),
     ) : Bool
-      return false unless formal.children.size == 1
-      restriction = node_for(formal.children.first)
-      return false unless restriction && (restriction.kind.proc_type? || restriction.kind.common_type_root?)
+      return false if formal.children.size > 1
+      if restriction_ref = formal.children.first?
+        restriction = node_for(restriction_ref)
+        return false unless restriction && (restriction.kind.proc_type? || restriction.kind.common_type_root?)
+      end
 
       method = @nodes[method_index]?
       signature = @nodes[signature_index]?
@@ -338,7 +360,7 @@ module AdamasV2
       member = @nodes[member_index]?
       return false unless member
 
-      if member.kind.nominal_body?
+      if member.kind.in?(SyntaxNodeKind::NominalBody, SyntaxNodeKind::EnumBody)
         !DirectSelfNominalMethodOwnerFact.authenticate(@nodes, @layout, method_index, parent_index).nil?
       elsif member.kind.visibility_modifier?
         ownership = VisibilityReceiverMethodOwnershipValidator.new(@nodes, @layout)

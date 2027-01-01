@@ -742,8 +742,8 @@ describe "class-variable compound assignment in receiver-call blocks" do
   it "admits the full operator-assignment source with its exact local generic initializer shape" do
     source_path = "src/adamas_v2/frontend/class_variable_op_assignment_ownership_validator.cr"
     source_bytes = File.read(source_path).to_slice.dup
-    source_bytes.size.should eq(9300)
-    Digest::SHA256.hexdigest(source_bytes).should eq("315202d0c9afdd273813978ae0e015a3000af8874386dfcbb4edd6814b13e743")
+    source_bytes.size.should eq(9273)
+    Digest::SHA256.hexdigest(source_bytes).should eq("196e0b5b87ebc8aa61dfb943d04bed9eb29cd92f85d264b6dd5ae2c6c05c14a4")
 
     old_do_start = 4019
     old_do_end = 4021
@@ -802,8 +802,8 @@ describe "class-variable compound assignment in receiver-call blocks" do
   it "admits the source-authenticated receiver-free loop method after the earlier transfer guard" do
     source_path = "src/adamas_v2/frontend/class_variable_op_assignment_ownership_validator.cr"
     source_bytes = File.read(source_path).to_slice.dup
-    source_bytes.size.should eq(9300)
-    Digest::SHA256.hexdigest(source_bytes).should eq("315202d0c9afdd273813978ae0e015a3000af8874386dfcbb4edd6814b13e743")
+    source_bytes.size.should eq(9273)
+    Digest::SHA256.hexdigest(source_bytes).should eq("196e0b5b87ebc8aa61dfb943d04bed9eb29cd92f85d264b6dd5ae2c6c05c14a4")
 
     method_start_marker = "    private def admitted_method_body_for_op_assignment(index : Int32) : Int32?\n"
     method_end_marker = "    private def method_body_for_statement(statement_index : Int32) : Int32?\n"

@@ -128,6 +128,36 @@ describe "parenthesized named call arguments" do
     tree.resolve(configure.children[2]).children.first.should eq(nested.ref)
   end
 
+  it "reads a compact declaration in a group after a line that ends in a name" do
+    {"a\n(x: Int32)\n", "a.b = c\n(x: Int32 = 1)\n", "def f\n  (x: Int32)\nend\n", "a # name\n(x: Int32)\n"}.each do |source|
+      result = named_call_arguments_parse(source, "group-after-name")
+      {source, result.status, result.issue.try(&.message)}.should eq({source, AdamasV2::ParseStatus::Complete, nil})
+      nodes = result.tree.not_nil!.nodes
+      {nodes.count(&.kind.typed_local_declaration?), nodes.count(&.kind.named_argument?)}.should eq({1, 0})
+    end
+  end
+
+  it "refuses labels in index brackets and control transfers and a discarded out argument" do
+    {
+      "a[x: Int32]"                   => {"named index arguments are outside the index access slice", "x"},
+      "a[1, by: b]"                   => {"named index arguments are outside the index access slice", "by"},
+      "a[1, by: 2] = 3"               => {"named index arguments are outside the index access slice", "by"},
+      "a[1, \"by\" : 2]?"             => {"named index arguments are outside the index access slice", "\"by\""},
+      "def f\n  return x: Int32\nend" => {"named control-transfer payloads are outside the current transfer syntax slice", "x"},
+      "def f\n  return(x: 1)\nend"    => {"named control-transfer payloads are outside the current transfer syntax slice", "x"},
+      "a(1, out _)"                   => {"discarded out arguments are outside the parser slice", "_"},
+      "a(by: out _)"                  => {"discarded out arguments are outside the parser slice", "_"},
+    }.each do |source, (message, text)|
+      result = named_call_arguments_parse(source, "unread-label")
+      {source, result.status, result.tree}.should eq({source, AdamasV2::ParseStatus::Unsupported, nil})
+      issue = result.issue.not_nil!
+      {source, issue.message, issue.range.start_byte}.should eq({source, message, source.index(text).not_nil!})
+    end
+    {"a[x : Int32]", "a[b ? c: d]", "a[:by]", "a(out _by)", "def f(c)\n  return c ? a: b\nend"}.each do |source|
+      {source, named_call_arguments_parse(source, "label-control").status}.should eq({source, AdamasV2::ParseStatus::Complete})
+    end
+  end
+
   it "refuses duplicate keys and positional arguments after the named section at their source token" do
     duplicate = <<-CRYSTAL
       class NamedDuplicateKeyProbe

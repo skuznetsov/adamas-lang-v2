@@ -52,15 +52,22 @@ module AdamasV2
       nominal_body_index = parents[method_index]?
       return nil unless nominal_body_index && nominal_body_index >= 0 && nominal_body_index < nodes.size
       nominal_body = nodes[nominal_body_index]
-      return nil unless nominal_body.kind.nominal_body? && nominal_body.children.includes?(method.ref)
+      return nil unless nominal_body.children.includes?(method.ref)
 
       nominal_owner_index = parents[nominal_body_index]?
       return nil unless nominal_owner_index && nominal_owner_index >= 0 && nominal_owner_index < nodes.size
       nominal_owner = nodes[nominal_owner_index]
-      return nil unless nominal_owner.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef) &&
-                        nominal_owner.children.last? == nominal_body.ref
+      return nil unless member_body_of?(nominal_body, nominal_owner)
 
       new(method_index, receiver_index, signature_index, body_index, nominal_body_index, nominal_owner_index)
+    end
+
+    # Modules, classes and enums are the owners whose body takes methods.
+    def self.member_body_of?(body : SyntaxNode, owner : SyntaxNode) : Bool
+      return false unless owner.children.last? == body.ref
+
+      (body.kind.nominal_body? && owner.kind.in?(SyntaxNodeKind::ModuleDef, SyntaxNodeKind::ClassDef)) ||
+        (body.kind.enum_body? && owner.kind.enum_def?)
     end
 
     private def self.valid_ref?(ref : NodeRef, node_count : Int32) : Bool

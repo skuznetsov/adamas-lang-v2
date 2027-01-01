@@ -1778,6 +1778,7 @@ module AdamasV2
       shorthand_dot_span : SourceSpan? = nil,
     ) : ParsedIndexAccess?
       @index_accesses.parse_after(receiver, true, shorthand_dot_span) do
+        refuse_named_index_argument!
         if @call_argument_splats.marker_at_argument_start?
           @call_argument_splats.parse do
             parse_value_required(
@@ -1794,6 +1795,15 @@ module AdamasV2
           )
         end
       end
+    end
+
+    # `a[1, by: 2]` passes a named argument; without this check the label would
+    # be read as the target of a typed local declaration.
+    private def refuse_named_index_argument! : Nil
+      return unless NamedCallArgumentParser.new(@session).named_argument_ahead?
+
+      token = @session.current_token
+      @session.unsupported(token ? token.span : @session.eof_span, "named index arguments are outside the index access slice")
     end
 
     private def index_access_value(receiver : NodeRef, access : ParsedIndexAccess) : ExpressionValue
@@ -2112,6 +2122,10 @@ module AdamasV2
     ) : NodeRef
       @session.consume_item
       @session.skip_horizontal_and_comments
+      discarded = name.value == "out" ? @session.current_token : nil
+      if discarded && discarded.kind.underscore?
+        @session.unsupported(discarded.span, "discarded out arguments are outside the parser slice")
+      end
       slot = @shorthand_blocks.direct_command_argument_slot(name)
       arguments = parse_command_argument_list(context, expression_parse_context, slot)
       last_argument = arguments.last || raise ArgumentError.new("command call parsed without an argument")

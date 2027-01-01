@@ -32,9 +32,7 @@ module AdamasV2
                 @session.skip_horizontal_and_comments
                 if has_horizontal_gap && (payload = payload_follows?(keyword, context, stop_before_ternary_separator))
                   if token = payload.as?(ParseToken)
-                    if token.kind.star?
-                      @session.unsupported(token.span, "splat control-transfer payloads are outside the current transfer syntax slice")
-                    end
+                    refuse_unread_payload_form!(token)
                   end
                   parse_payload.call(context)
                 else
@@ -53,6 +51,15 @@ module AdamasV2
         @session.source_span(keyword.span.start_byte, finish),
         children: value ? [value.not_nil!] : [] of NodeRef
       )
+    end
+
+    private def refuse_unread_payload_form!(token : ParseToken) : Nil
+      if token.kind.star?
+        @session.unsupported(token.span, "splat control-transfer payloads are outside the current transfer syntax slice")
+      end
+      if NamedCallArgumentParser.new(@session).named_argument_ahead?
+        @session.unsupported(token.span, "named control-transfer payloads are outside the current transfer syntax slice")
+      end
     end
 
     private def adjacent_parenthesized_payload(keyword : ParseToken) : ParseToken?
@@ -82,9 +89,7 @@ module AdamasV2
                   if token.kind.right_paren?
                     nil
                   else
-                    if token.kind.star?
-                      @session.unsupported(token.span, "splat control-transfer payloads are outside the current transfer syntax slice")
-                    end
+                    refuse_unread_payload_form!(token)
                     parse_payload.call(context)
                   end
                 else

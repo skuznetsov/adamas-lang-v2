@@ -119,6 +119,9 @@ module AdamasV2
             break if delimiter && delimiter.kind.right_bracket?
 
             item = @session.current_item
+            if item && quoted_label?(argument, item)
+              @session.unsupported(@session.span_for(argument), "named index arguments are outside the index access slice")
+            end
             @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected ',' or ']' after index argument")
           end
         end
@@ -157,6 +160,13 @@ module AdamasV2
           access_span
         )
       end
+    end
+
+    # A string followed by ':' is a label, as in `a["by": 2]`.
+    private def quoted_label?(argument : NodeRef, following : ParseEvent) : Bool
+      node = @session.node_for(argument)
+      (node.kind.string_literal? || node.kind.interpolated_string?) &&
+        @session.revision.byte_at(following.span.start_byte) == ':'.ord.to_u8
     end
 
     private def advance_syntax_trivia : Nil
