@@ -1,0 +1,25 @@
+# Boot self-test. A worker parks before the first message can be sent.
+enum BootFault
+  BadSeed(seed : Int32)
+end
+
+def respond(inbox : Channel(Int32)) : Int32 fails BootFault no alloc
+  seed = inbox.receive
+  if seed < 0
+    fail => BootFault::BadSeed(seed)
+  end
+  seed * 2
+end
+
+fun kernel_main(seed : Int32) : Int32 no alloc
+  scope do
+    inbox = Channel(Int32).new
+    worker = spawn respond(inbox)
+    yield_now()
+    inbox.send(seed)
+    match await worker
+    when ok(reply) then reply + 2
+    when BootFault::BadSeed(value) then value + 1
+    end
+  end
+end

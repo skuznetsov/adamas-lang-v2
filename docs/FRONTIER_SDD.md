@@ -20,6 +20,110 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## ARM64 guest kernel
+
+**Step 122 · 2027-01-01.** [kernel_main](../tools/native/arm64_guest/main.adm)
+runs on one Apple Silicon vCPU at EL1h without an OS. The parent yields
+to a worker, sends a seed on an unbuffered channel and observes its
+typed result with `match await`. For nonnegative inputs it returns
+`2 * seed + 2`. For negative inputs it consumes the `BootFault::BadSeed`
+payload and adds one. Thus returning the input unchanged fails the test.
+The last two cases exercise overflow in the parent and worker separately.
+
+### Running the guest
+
+Use a Mac with Apple Silicon, `kern.hv_support=1`, the pinned LLVM
+tools, LLD 23.1.8 and the macOS SDK from the hosted manifest.
+The [runner](../tools/native/test_arm64_guest.sh) finds Crystal 1.21.1
+in the main checkout's oracle cache. To use another pinned checkout,
+set `ADAMAS_CRYSTAL` to its `source/.build/crystal` executable.
+
+```sh
+tools/native/test_arm64_guest.sh
+tools/native/test_arm64_guest.sh --verify-only --output kernel.elf
+tools/native/test_arm64_guest.sh --check-elf kernel.elf
+```
+
+The first command builds, verifies and boots. Only `--output` keeps a
+file and it requires a new path. Verification alone reports `verified`
+with no exits. `--check-elf` compares a saved image to a fresh proof
+and runs only the accepted bytes. Each run discards its private build
+tree, including the signed host and Crystal and LLVM caches.
+
+### From source to the last instruction
+
+1. The [builder](../tools/native/arm64_guest/image.cr) explains and
+   exports the same captured revision under the [freestanding profile](#freestanding-elf-exports).
+   Both compilations check source, LLVM IR and ELF machine code.
+   The reported heap and layout come from the explanation. The linked
+   bytes come from the separately checked export.
+   Require `no alloc`, zero heap, no kernel helpers and the exact
+   `kernel_main` status and result ABI. Recheck the actual export and
+   retain its machine-checked bytes. The only allocated section must be
+   `.text`, with no relocations and the entry at offset zero.
+2. Link the [startup](../tools/native/arm64_guest/start.S) and that
+   object with a [fixed layout](../tools/native/arm64_guest/kernel.ld).
+   Reuse only the pinned host LLD from the Linux manifest. Check the
+   sectionless AArch64 ELF64 `ET_EXEC` header and its sole RX `PT_LOAD`
+   at file offset `0x4000`, entry and physical address `0x40000`.
+   Require equal file and memory sizes, zero padding, ten exact startup
+   instructions and byte-for-byte equality with the retained text.
+   Only LLD's known, zero-filled, unmapped section-table reservation
+   is removed before publication. No guest loader, libc or fixups run.
+3. The [temporary C host](../tools/native/arm64_guest/hypervisor.c)
+   is signed locally with the [Hypervisor.framework](https://developer.apple.com/documentation/Hypervisor)
+   entitlement. It receives the checked segment over a private pipe,
+   requires its exact length and maps a 16 KiB RX page with zero tail.
+   The only other mapping is a 64 KiB RW, non-executable stack at
+   `[0x70000, 0x80000)`. Start with the MMU off, interrupts masked,
+   SP cleared and exception vectors at unmapped address zero. Enable
+   data and stack alignment checks and trap FP/SIMD. Poison the stack,
+   x1–x29 and the unspecified upper half of the seed. The stub sets
+   SP, reserves a 16-byte result slot, calls Adamas, loads the result,
+   restores SP, reads CurrentEL and exits via `hvc #0xada`.
+4. Require seven fresh VMs to report syndrome `0x5a000ada`,
+   post-HVC PC `0x40028`, EL1h, masked exceptions, MMU off,
+   SP `0x80000`, preserved x19–x29, expected status and value, and zero
+   detail and cleanup.
+   A wrong exit, timeout, cleanup error or unavailable hypervisor fails
+   the run. Only the complete set reports `booted`.
+
+The reference run produced a 22,504-byte ELF with 6,120 RX bytes
+(40 startup and 6,080 Adamas), `ad_run` of 520 bytes and zero heap.
+The resulting SHA-256 was
+`0b34683489bf0ee39d81284a3a1d75fdcabbb4cdba3a8875301f1dc55e4ee5a0`.
+The digest identifies this build. Acceptance always uses the fresh
+proof. It covers guest entry through HVC under the pinned compiler,
+ABI, trusted host and transport. The host and compilation allocate.
+The stack mapping supplies capacity, with no static bound on total
+call frames. Interrupts, devices, multiprocessor startup and kernel
+modules remain outside this profile.
+
+**Hardware counterexample.** The first EL1 run faulted at `0x400bc`,
+with `ESR_EL1=0x96000061` and `FAR_EL1=0x7ffa4`. LLVM combined
+zeroing two adjacent 32-bit fields of `ad_run` (`pool_used` at 492
+and `error` at 496) into one unaligned `str xzr`. The compiler now
+requires strict alignment for bare AArch64. The resulting aligned
+stores passed all seven boots. A generic object check alone did
+not expose the original fault.
+
+After changes to lowering, the toolchain, startup, linker, verifier
+or VM host, rerun the freestanding gates below and the [guest specs](../spec/native/arm64_guest_spec.cr).
+Use the same pinned Crystal with the repository test launcher.
+
+```sh
+ADAMAS_TEST_HYPERVISOR=1 python3 -B scripts/test.py -- spec/native/arm64_guest_spec.cr
+```
+
+The default suite checks the build and link only. It rejects source,
+effect and ABI drift, changes to headers, mappings, padding, startup
+or payload, and wrong file length. The opt-in test adds real boots and
+challenges the host independently with a premature HVC, another syndrome,
+a stack guard fault, misaligned or unrestored SP, a clobbered x19, FP
+use, a write into code, execution on the stack, missing HVC, a hanging
+guest and short or long pipe input. For a regression, keep the object-only
+path available and withhold the guest image until the failed gate passes.
+
 ## Freestanding ELF exports
 
 **Step 121 · 2027-01-01.** A caller with a stack and no operating
