@@ -31,6 +31,7 @@ module AdamasV2
             target = @types.parse_is_a_target(parenthesized)
             closing = @session.current_token
             unless closing && closing.kind.right_paren?
+              @session.refuse_metaclass_type!(closing)
               item = @session.current_item
               @session.reject(
                 item ? item.span : @session.eof_span,

@@ -319,6 +319,12 @@ module AdamasV2
       content[1..].all? { |char| valid_identifier_part?(char.ord) }
     end
 
+    # After a dot a method may start with an uppercase letter: `LibC.GetLastError`.
+    # Such a name takes no `?` or `!`.
+    def valid_method_selector_spelling?(name : String) : Bool
+      valid_identifier_spelling?(name) || valid_constant_segment_spelling?(name)
+    end
+
     def valid_identifier_start?(codepoint : Int32) : Bool
       (codepoint >= 0x41 && codepoint <= 0x5a) || (codepoint >= 0x61 && codepoint <= 0x7a) || codepoint == 0x5f || codepoint > 0x9f
     end

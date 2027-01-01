@@ -895,6 +895,7 @@ module AdamasV2
         )
         closing = @session.current_token
         unless closing && closing.kind.right_paren?
+          @session.unsupported(closing.span, "type lists in parentheses are outside the parser slice here") if closing && closing.kind.comma?
           item = @session.current_item
           @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected ')' to close grouped type")
         end

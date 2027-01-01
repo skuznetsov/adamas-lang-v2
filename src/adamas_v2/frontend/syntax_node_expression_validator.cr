@@ -1140,7 +1140,7 @@ module AdamasV2
       valid_name_source = if operator_name
                             @layout.operator_token_at?(name_span.start_byte, name_span.end_byte, name)
                           else
-                            @layout.valid_identifier_spelling?(name)
+                            @layout.valid_method_selector_spelling?(name)
                           end
       return false unless receiver && receiver.kind.when_implicit_receiver? &&
                           !name.in?("as", "as?", "is_a?", "responds_to?", "nil?") &&

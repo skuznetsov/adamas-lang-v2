@@ -17,7 +17,7 @@ module AdamasV2
                           name && name.bytesize > 1 && name.ends_with?("=") && selector_span
 
       selector = name.byte_slice(0, name.bytesize - 1)
-      return false unless @layout.valid_identifier_spelling?(selector) &&
+      return false unless @layout.valid_method_selector_spelling?(selector) &&
                           selector_span.end_byte - selector_span.start_byte == selector.bytesize.to_i64
 
       selector_span.validate_for!(@revision)

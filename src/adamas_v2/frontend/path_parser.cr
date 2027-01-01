@@ -36,6 +36,9 @@ module AdamasV2
           @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{description} path segment")
         end
         unless token.kind.constant?
+          if segments.empty? && token.value == "*" && description == "method parameter"
+            @session.unsupported(token.span, "splat parameter types are outside the parser slice")
+          end
           @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected a constant path segment for #{description}")
         end
         @session.consume_item

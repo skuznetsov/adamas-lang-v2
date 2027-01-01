@@ -148,22 +148,6 @@ private def nominal_receiver_call_assignment_expect_unsupported(
   result
 end
 
-private def nominal_receiver_call_assignment_expect_invalid(
-  source : String,
-  label : String,
-  code : AdamasV2::ParseIssueCode,
-  message : String,
-) : AdamasV2::ParseResult
-  result = nominal_receiver_call_assignment_parse(source, label)
-  result.status.should eq(AdamasV2::ParseStatus::Rejected), label
-  result.tree.should be_nil, label
-  result.root.should be_nil, label
-  issue = result.issue.not_nil!
-  issue.code.should eq(code), label
-  issue.message.should eq(message), label
-  result
-end
-
 private def nominal_receiver_call_assignment_assert_named_proc_shape(
   source : String,
   label : String,
@@ -477,13 +461,11 @@ describe "Path receiver calls on nominal local-assignment RHS" do
     nominal_receiver_call_assignment_expect_unsupported(source, "unsupported-proc-body")
   end
 
-  it "keeps a Path receiver expression statement on its existing invalid-assignment route" do
-    nominal_receiver_call_assignment_expect_invalid(
+  it "reports a Path receiver expression statement as unsupported, since Crystal accepts it" do
+    nominal_receiver_call_assignment_expect_unsupported(
       "module ReceiverCallExpressionStatementProbe\n  Factory.build()\nend\n",
-      "receiver expression statement",
-      AdamasV2::ParseIssueCode::InvalidAssignmentTarget,
-      "nominal constant assignment requires '='"
-    )
+      "receiver expression statement"
+    ).issue.not_nil!.message.should eq("calls on a constant are outside the nominal member slice")
   end
 
   it "rejects a receiver span borrowed from a same-spelling argument path inside the call" do

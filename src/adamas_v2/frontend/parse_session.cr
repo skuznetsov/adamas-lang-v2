@@ -380,6 +380,12 @@ module AdamasV2
       unsupported(name.span, "#{owner} with a '?' or '!' suffix are outside the parser slice")
     end
 
+    # `T.class` is a valid type that the parser does not carry yet.
+    def refuse_metaclass_type!(dot : ParseToken?) : Nil
+      return unless dot && dot.kind.dot? && peek_after_ignored(1).as?(ParseToken).try(&.value) == "class"
+      unsupported(dot.span, "metaclass types are outside the parser slice")
+    end
+
     def skip_horizontal_space : Nil
       while trivia = @cursor.raw_item_at(0).as?(ParseTrivia)
         break unless trivia.kind.horizontal_space?

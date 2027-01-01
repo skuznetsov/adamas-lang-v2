@@ -77,7 +77,7 @@ module AdamasV2
               if token.kind.comma? || token.kind.right_bracket?
                 @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an index argument")
               end
-            else
+            elsif @session.current_item.nil?
               @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an index argument")
             end
 
@@ -110,7 +110,7 @@ module AdamasV2
                 if token.kind.comma?
                   @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected an index argument after ','")
                 end
-              else
+              elsif @session.current_item.nil?
                 @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected an index argument after ','")
               end
               next

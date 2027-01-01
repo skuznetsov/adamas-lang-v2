@@ -424,6 +424,9 @@ module AdamasV2
         unless selector && (generic_receiver_method_name?(selector, expression_parse_context.macro_names?) ||
                ContextualNameGrammar.when_receiver_operator_name?(selector.kind, selector.value) ||
                selector.kind.bang? && selector.value == "!")
+          if selector && selector.value.in?("as", "as?", "is_a?", "responds_to?", "nil?")
+            @session.unsupported(selector.span, "'#{selector.value}' on the When receiver is outside the parser slice")
+          end
           item = @session.current_item
           @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after the When receiver dot")
         end
@@ -2019,7 +2022,7 @@ module AdamasV2
     end
 
     private def generic_receiver_method_name?(token : ParseToken, macro_names : Bool = false) : Bool
-      token.kind.identifier? || token.kind == LexTokenKind::Tilde ||
+      token.kind.identifier? || token.kind.constant? || token.kind == LexTokenKind::Tilde ||
         (token.kind == LexTokenKind::EqualEqual && token.value == "==") ||
         (token.kind == LexTokenKind::TripleEqual && token.value == "===") ||
         (token.kind.keyword? && (macro_names && token.value == "nil?" || !token.value.in?("as", "as?", "is_a?", "responds_to?", "nil?"))) ||

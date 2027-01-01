@@ -35,6 +35,10 @@ module AdamasV2
         @session.reject(@session.eof_span, ParseIssueCode::UnexpectedToken, "expected a macro name")
       end
       unless ContextualNameGrammar.function_name?(name.kind, name.value)
+        @session.refuse_suffixed_name!(name, "macro names") if name.kind.identifier?
+        if MethodDefinitionNameGrammar.matches_token?(name.kind, name.value) || name.kind.left_bracket?
+          @session.unsupported(name.span, "operator macro names are outside the parser slice")
+        end
         @session.reject(name.span, ParseIssueCode::UnexpectedToken, "expected a macro name")
       end
       @session.consume_item

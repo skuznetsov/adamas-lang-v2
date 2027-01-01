@@ -38,7 +38,7 @@ module AdamasV2
       rhs_token = @session.with_empty_typed_hash_preflight { @session.current_token }
       unless rhs_token
         item = @session.current_item
-        if allow_rhs_newlines || item.nil? || missing_value_after_line_break?(item)
+        if item.nil? || missing_value_after_line_break?(item)
           @session.reject(operator.span, ParseIssueCode::ExpectedExpression, "expected an expression after '='")
         end
         @session.unsupported(item.not_nil!.span, "nominal constant assignment value must follow '=' on the same line")
@@ -128,6 +128,9 @@ module AdamasV2
           @session.unsupported(item ? item.span : target_span, message)
         end
         unless operator.kind.assign?
+          if operator.kind.dot? && member_name == "nominal constant"
+            @session.unsupported(operator.span, "calls on a constant are outside the nominal member slice")
+          end
           @session.reject(operator.span, ParseIssueCode::InvalidAssignmentTarget, "#{member_name} assignment requires '='")
         end
         unless @layout.skip_horizontal_only(target_span.end_byte, operator.span.start_byte) == operator.span.start_byte

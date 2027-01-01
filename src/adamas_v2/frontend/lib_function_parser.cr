@@ -21,13 +21,16 @@ module AdamasV2
         # Pin skips newlines between `fun` and the required function name.
         skip_parameter_trivia
         name = @session.current_token
-        unless name && (name.kind.identifier? || name.kind.constant?)
+        unless name && (name.kind.identifier? || name.kind.constant? || name.kind.keyword?)
           item = @session.current_item
           span = item ? item.span : @session.eof_span
           @session.reject(span, ParseIssueCode::UnexpectedToken, "expected an FFI function name")
         end
 
         function_name = name.not_nil!
+        if function_name.kind.keyword? && function_name.value.in?("def", "fun")
+          @session.unsupported(function_name.span, "an FFI function named '#{function_name.value}' is outside the parser slice")
+        end
         @session.refuse_suffixed_name!(function_name, "FFI function names")
         @session.consume_item
         children = [] of NodeRef
@@ -64,6 +67,9 @@ module AdamasV2
       skip_parameter_trivia
       item = @session.current_item
       if token = item.as?(ParseToken)
+        if token.kind.keyword?
+          @session.unsupported(token.span, "keyword FFI external names are outside the parser slice")
+        end
         unless token.kind.identifier? || token.kind.constant? || token.kind.string_literal?
           @session.reject(token.span, ParseIssueCode::UnexpectedToken, "expected an FFI external name after '='")
         end

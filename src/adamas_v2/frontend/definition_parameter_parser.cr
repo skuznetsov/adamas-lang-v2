@@ -131,6 +131,7 @@ module AdamasV2
           else
             token = next_signature_token
             unless token && token.kind.in?(LexTokenKind::Comma, LexTokenKind::RightParen)
+              @session.refuse_metaclass_type!(token)
               item = @session.current_item
               @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected ',' or ')' after definition parameter")
             end
