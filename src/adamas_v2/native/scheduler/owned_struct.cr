@@ -10,8 +10,18 @@ module AdamasV2
       end
     end
 
-    private def require_complete(node : SyntaxNode, place : OwnerPlace) : Array(OwnedRegion)
+    private def reject_conditional_owner(node : SyntaxNode) : NoReturn
+      reject(node, "this buffer may have been moved or released on another branch")
+    end
+
+    private def definite_regions(node : SyntaxNode, place : OwnerPlace) : Array(OwnedRegion)
       regions = live_regions(place)
+      reject_conditional_owner(node) if regions.any?(&.conditional)
+      regions
+    end
+
+    private def require_complete(node : SyntaxNode, place : OwnerPlace) : Array(OwnedRegion)
+      regions = definite_regions(node, place)
       if regions.size != place.kind.owner_offsets.size
         reject(node, "a partially moved or released struct cannot be moved or borrowed as a whole")
       end
@@ -35,8 +45,10 @@ module AdamasV2
         delta = parent.kind.fields.first(index).sum(&.width)
         place = OwnerPlace.new(parent.root, parent.base + delta, parent.offset + delta, parent.kind.fields[index])
       end
-      if place.kind.owns_buffer? && live_regions(place).empty?
-        reject(node, "a moved or released buffer cannot be used again")
+      if place.kind.owns_buffer?
+        regions = live_regions(place)
+        reject(node, "a moved or released buffer cannot be used again") if regions.empty?
+        reject_conditional_owner(node) if regions.all?(&.conditional)
       end
       place
     end

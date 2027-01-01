@@ -45,7 +45,7 @@ module AdamasV2
     # Narrow only a direct local with a proven single alternative. The slot
     # still holds the original tagged value after both arms, so read-only
     # views never need write-back or a tag update after suspension.
-    private def branch_scope(test : SyntaxNode, body : SyntaxNode, positive : Bool, tail : Bool) : Nil
+    private def branch_scope(test : SyntaxNode, body : SyntaxNode, positive : Bool, tail : Bool) : Bool
       unless (test.kind.nil_predicate? || test.kind.is_a_predicate?) && (subject = children(test).first).kind.var? &&
              (name = subject.name) && (binding = @frame.locals[name]?) && !binding.kind.alternatives.empty?
         return scoped(body, tail)
@@ -55,9 +55,10 @@ module AdamasV2
       return scoped(body, tail) unless members.size == 1
       @frame.locals[name] = Local.new(binding.slot + 1, members.first)
       @pattern_bindings << Set{name}
-      scoped(body, tail)
+      continues = scoped(body, tail)
       @pattern_bindings.pop
       @frame.locals[name] = binding
+      continues
     end
   end
 end

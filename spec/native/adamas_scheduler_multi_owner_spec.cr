@@ -159,7 +159,7 @@ describe "G6d partial moves and loans" do
     {"x = p.left.slice\np.left.release\nx.size", "while a byte slice is borrowed"},
     {"l = p.borrow\nx = p.right.move\nl.left.size", "struct loan is live"},
     {"x = p.right.slice\nq = p.move\nx.size", "while a byte slice is borrowed"},
-    {"if p.left.size > 0\nx = p.left.move\nend\np.left.size", "owning block"},
+    {"if p.left.size > 0\nx = p.left.move\nend\np.left.size", "may have been moved or released"},
     {"q = Pair(ByteBuffer).new(p.left.move, p.left.move)\n0", "moved or released"},
     {"q = Pair(ByteBuffer).new(p.left, p.right.move)\n0", "explicit move"},
     {"q = p\nq.left.size", "cannot be copied"},

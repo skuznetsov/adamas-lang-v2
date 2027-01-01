@@ -1203,7 +1203,7 @@ pointer travels in a task word or survives a yield.
   unguarded `when ok(bytes)`. Read `bytes.size` and `bytes.capacity`.
   Only the initialized prefix supports indexing, read-only slices,
   synchronous decoders and `write_all`. A live view excludes refill,
-  move and release until its lexical block ends.
+  move and release through its final use.
 - `next_owner = bytes.move` renames the unique owner. Inside a scope,
   [`take(bias, bytes.move, gate, mode)`](../spec/native/fixtures/hosted_scheduler/owned_transfer.adm)
   transfers it to a named worker with one `ByteBuffer` parameter.
@@ -1212,8 +1212,7 @@ pointer travels in a task word or survives a yield.
   move copies payload bytes. A consumed name cannot be used again.
 - `bytes.release` ends ownership early. Otherwise the defining block,
   task completion, failure, cancellation or run teardown releases it.
-  The compiler permits consumption only in the owning block. Acquire
-  inside the scope that will transfer the buffer. A worker receiving
+  Acquire the buffer inside the scope that will transfer it. A worker receiving
   an owned parameter cannot forward it into a nested async scope. The
   parameter belongs to the worker's outer block. A task may use a
   static store or owned storage. Successive `try` bindings can own
@@ -1221,8 +1220,12 @@ pointer travels in a task word or survives a yield.
   buffer only in its successful arm. [G6d](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6d-multiple-owners-and-field-moves)
   permits moving a field or a whole generic struct. Direct reads and
   byte views require no `.borrow`. A view protects its own buffer
-  through its last use. Moving or releasing an owner still requires
-  its original owning block.
+  through its last use. [G6f](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6f-conditional-moves-and-drop-at-joins)
+  permits a move or release in an `if`, `unless` or `match` arm in
+  the same task scope and loop iteration. Only a field still owned on
+  every continuing path is usable afterward. A field retained on some
+  paths reserves its slot for guarded cleanup. A move to an arm-local
+  name makes the arm responsible for dropping it.
   Other tasks choose independently. Captures, copies, channel payloads,
   task results and C exports of the owner are outside this profile.
 - [`adamas explain`](FRONTIER_SDD.md#explaining-scheduled-programs)

@@ -286,3 +286,179 @@ describe "G6e path-sensitive last uses in fixed storage" do
     end
   end
 end
+
+describe "G6f ownership on continuing paths" do
+  it "ends a loan on the moving edge and still permits the other arm to use it" do
+    loan_check(<<-ADM, 6667)
+      v = p.left.slice
+      n = 0
+      if p.right.size == 2
+        n = await consume(p.left.move)
+      else
+        n = v[0]
+      end
+      r = p.right.move
+      n * 100 + r[0]
+      ADM
+  end
+
+  it "keeps the owner when every consuming alternative exits before the join" do
+    loan_check(<<-ADM, 6567)
+      match p.left.size
+      when 2 if false
+        p.left.release
+        return 0
+      when 3
+        if p.right.size == 2
+          x = p.move
+          return x.left[0]
+        else
+          p.release
+          return 0
+        end
+      else
+        yield_now()
+      end
+      q = p.move
+      q.left[0] * 100 + q.right[0]
+      ADM
+  end
+
+  it "permits a fresh move in a sibling arm and drops the destination before the next allocation" do
+    loan_check(<<-ADM, 6769, 3)
+      n = 0
+      unless p.left.size == 2
+        q = p.left.move
+        n = q[1]
+      else
+        p.left.release
+        n = p.right[0]
+      end
+      c = try "E".encode
+      n * 100 + c[0]
+      ADM
+  end
+
+  it "separates next, break and cancellation from the following read of an iteration-local owner" do
+    loan_check(<<-ADM, 156, 7)
+      n = 0
+      i = 0
+      while i < 3
+        i += 1
+        item = try "B".encode
+        match i
+        when 1
+          x = item.move
+          next
+        when 3
+          item.release
+          break
+        else
+          yield_now()
+        end
+        n += item[0]
+      end
+      i = 0
+      while i < 2
+        i += 1
+        scope do
+          c = try "Z".encode
+          if i == 1
+            y = c.move
+            scope.cancel
+          end
+          n += c[0]
+        end
+      end
+      n
+      ADM
+  end
+
+  it "keeps a typed failure observable when the consuming arm bypasses the join" do
+    source = <<-ADM
+      enum Fault
+        Stop(value : Int32)
+      end
+      async def choose(flag : Int32) : Int32 fails (AllocationError | Fault)
+        bytes = try "AB".encode
+        if flag == 1
+          x = bytes.move
+          fail => Fault::Stop(x[1])
+        end
+        bytes[0]
+      end
+      fun exercise(flag : Int32) : Int32
+        scope do
+          match await choose(flag)
+          when ok(n) then n
+          when Fault::Stop(n) then 100 + n
+          else -1
+          end
+        end
+      end
+      ADM
+    client = <<-C
+      #include "scalar_export.h"
+      extern uint64_t owned_heap_allocations(void), owned_heap_releases(void);
+      int main(void) {
+        struct exercise_result out = {0};
+        uint64_t a = owned_heap_allocations(), f = owned_heap_releases();
+        if (exercise(0, &out) || out.cleanup || out.value != 65) return 1;
+        if (exercise(1, &out) || out.cleanup || out.value != 166) return 2;
+        return owned_heap_allocations() != a + 2 || owned_heap_releases() != f + 2;
+      }
+      C
+    LoanHost.check("release", "c", source, client, interposer: File.join(__DIR__, "fixtures/hosted_scheduler/owned_heap.c"))
+  end
+
+  it "keeps loans live through any use reachable from the moving arm" do
+    {"p.left.release", "x = p.move", "await consume(p.left.move)"}.each do |consume|
+      LoanHost.refuse_descriptor(loan_owner("v = p.left.slice\nif true\n#{consume}\nend\nv[0]"), "while a byte slice is borrowed")
+    end
+  end
+
+  {"p.left[0]", "p.left.capacity", "v = p.left.slice\nv.size", "p.left.release\n0",
+   "x = p.left.move\nx.size", "q = p.move\nq.right.size", "v = p.borrow\nv.right.size",
+   "p.release\n0", "c = try ByteBuffer.new(9)\np.left.size",
+   "if true\nyield_now()\nend\np.left.size"}.each do |use|
+    it "refuses #{use.lines.first} after a nested one-sided move" do
+      body = "match p.left.size\nwhen 1 then yield_now()\nelse\nif true\nx = p.left.move\nend\nend\n#{use}"
+      LoanHost.refuse_descriptor(loan_owner(body), "may have been moved or released")
+    end
+  end
+
+  it "reserves a possible owner even in the last task-local slot" do
+    more = Array.new(62) { |i| "buf#{i} = try ByteBuffer.new(1)" }.join("\n")
+    body = "#{more}\nif true\nbuf61.release\nend\nextra = try ByteBuffer.new(2)\n0"
+    LoanHost.refuse_descriptor(loan_owner(body), "at most 64 buffers")
+  end
+
+  it "does not let a conditional release discharge a no alloc promise" do
+    source = <<-ADM
+      fun exercise(flag : Int32) : Int32 no alloc
+        match ByteBuffer.new(11)
+        when ok(bytes)
+          if flag == 0
+            bytes.release
+          end
+          0
+        else -1
+        end
+      end
+      ADM
+    LoanHost.refuse_descriptor(source, "allocates a ByteBuffer", "NoAllocUnproven")
+  end
+
+  it "distinguishes an absent leaf from a conditional one" do
+    body = "match p.left.size\nwhen 1 then p.left.release\nelse\nx = p.left.move\nend\np.left.size"
+    LoanHost.refuse_descriptor(loan_owner(body), "a moved or released buffer cannot be used again")
+  end
+
+  {"while true\nif true\np.release\nend\nbreak\nend",
+   "if true\nscope do\nif true\np.release\nend\nend\nend",
+   "if true\nif false && await consume(p.left.move) > 0\nreturn 1\nend\nend"}.each do |body|
+    it "keeps non-branch depth barriers inside #{body.lines.first}" do
+      LoanHost.refuse_descriptor(loan_owner("#{body}\n0"), "only move or release in its owning block")
+    end
+  end
+end

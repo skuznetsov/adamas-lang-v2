@@ -19,8 +19,10 @@ generic struct with one owned buffer in the hosted scheduler.
 independent fields, inferred reads and ordered partial cleanup.
 [G6e](#g6e-inferred-loan-ends) infers when the last use of a named
 slice or struct loan permits a refill, move or release.
+[G6f](#g6f-conditional-moves-and-drop-at-joins) checks conditional moves
+and releases per leaf across scheduled branches.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6e-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6f-verification).
 
 ## Goal and starting point
 
@@ -600,6 +602,8 @@ a public C aggregate ABI and noncopyable module exports remain open.
 This section describes the initial one-owner profile. [G6d](#g6d-multiple-owners-and-field-moves)
 supersedes its field-count and extraction restrictions.
 [G6e](#g6e-inferred-loan-ends) refines the lifetime of named loans.
+[G6f](#g6f-conditional-moves-and-drop-at-joins) extends the original
+same-block restriction to conditional arms.
 
 A specialization can own one built-in `ByteBuffer` in an allocating,
 single-file hosted program. The following fragment runs in the successful
@@ -766,9 +770,9 @@ but a built-in owning specialization still fails the invocation-wide
 Use successive `try` bindings, inline `try` fields or an allocating
 `match`. Its unguarded `ok(name)` arm receives a fresh slot scoped to
 that arm. On error the failed acquisition leaves earlier owners and
-their views intact. Consumption is confined to the owning block. Conditional
-moves across a merge, exported owners, user-defined destructors,
-and ownership in messages or results remain open.
+their views intact. [G6f](#g6f-conditional-moves-and-drop-at-joins)
+extends consumption into conditional arms. Exported owners, user-defined
+destructors and ownership in messages or results remain open.
 Recompute the [G6d probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6d-verification)
 when layouts, projection identity, operand order, heap accounting,
 admission, suspension or cleanup change.
@@ -818,16 +822,76 @@ spellings, nested jumps and conditions that would require proving two
 predicates exclusive may conservatively extend a loan. Ending a loan
 emits no instruction and changes neither the ABI nor cleanup order.
 The owner still drops on its original exit unless explicitly moved or
-released in its owning block. Conditional moves across merges, escaping
-views and implicit owner copies remain excluded. A task cannot take
-a slice even when its owner moves in the same call. A synchronous
-helper can borrow slices but cannot take an owner. An allocating
-owner still fails the invocation-wide `no alloc` check.
+released. [G6f](#g6f-conditional-moves-and-drop-at-joins) checks which
+moves reach a join. Escaping views and implicit owner copies remain
+excluded. A task cannot take a slice even when its owner moves in the
+same call. A synchronous helper can borrow slices but cannot take an
+owner. An allocating owner still fails the invocation-wide `no alloc` check.
 
 The [G6e probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6e-verification)
 pair valid last reads with reachable conflicting uses. Revisit them when
 adding a way to bind, store or capture a view, a new control-flow edge,
 a suspension point or a change to heap advice or storage identity.
+
+## G6f. Conditional moves and drop at joins
+
+A scheduled `if`, `unless` or exhaustive `match` can consume an owner
+or one of its fields in an arm. A missing `else` on a conditional leaves
+the entry state intact on the untaken edge. The subject or test runs
+once before the split. A failed pure guard proceeds to the next pattern
+with the same incoming owners.
+
+```text
+n = 0
+if send_left
+  n = await consume(p.left.move)
+else
+  n = p.left.size
+end
+right = p.right.move
+```
+
+At a join, a leaf is usable only if every continuing path still owns it.
+It needs cleanup if **any** continuing path still owns it. In this example
+`p.right` remains usable, while a second use of `p.left` or a whole
+`p.move` must fail. The parent keeps the left slot and its heap charge
+until cleanup. Reuse is safe immediately when all continuing paths
+consumed the leaf. A returning arm does not reach the next statement.
+A move into an arm-local binding gives that binding the arm's lifetime.
+
+The [branch join](../src/adamas_v2/native/scheduler/owner_branches.cr)
+saves the ordered incoming owners and their heap capacities. Each arm
+ends its local bindings before contributing to the join. Loop-local
+`break` and `next`, `scope.cancel`, `return` and typed failure leave
+the current statement list. An inner scope with a cancellation exit can
+still reach its own successor. No equality of predicates is assumed.
+
+Two compile-time masks cover the existing 64 task-local slots. Union
+keeps possible cleanup obligations. Intersection includes only definite
+owners, so nesting a join cannot restore a conditional leaf. Only a
+definite leaf can be read, moved or released explicitly. A whole move
+or borrow also requires every leaf. An untouched sibling can still be
+read, borrowed or moved independently. An explicit aggregate release
+can discard remaining definite fields after an unconditional move,
+but cannot consume a conditional field.
+
+`adamas explain` keeps a possible owner's capacity and slot at the join.
+It retains allocation and launch events from every arm, so the bound
+can overestimate mutually exclusive work. A conditional owner cannot
+receive early-release advice. At lexical exits the existing
+[guarded drop](../src/adamas_v2/native/scheduler/runtime.c) skips an empty
+slot. Terminal cleanup follows the runtime's reverse registration order.
+The join adds no runtime flag, allocation or change to the task ABI.
+Allocating a buffer still fails the whole-invocation `no alloc` gate.
+
+Recheck the [G6f probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6f-verification)
+when storage identity, jumps, loan ends, task transfers, accounting or
+cleanup changes. Test a second allocation after a one-sided move,
+opposite arm order, nested exits, worker transfers, live loans and
+ordered native frees. A slot reused while a possible owner remains,
+a successful read through a conditional leaf or an extra free refutes
+the implementation. Loop backedges, task-scope boundaries, conditional
+operands and descriptor transfers retain their existing restrictions.
 
 ### Decisions for the next gates
 

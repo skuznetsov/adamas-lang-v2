@@ -25,7 +25,7 @@ The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md) separates the target langua
 
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
-| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. G6a checks static array keys and scheduled value layouts. G6b exports generic value structs across Adamas modules. G6c checks move-only wrappers. G6d adds individual field moves, inferred reads and reverse partial cleanup. G6e ends named loans after their last use. | Check owner state and cleanup at branch merges before admitting conditional moves. |
+| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. G6a checks static array keys and scheduled value layouts. G6b exports generic value structs across Adamas modules. G6c checks move-only wrappers. G6d adds individual field moves, inferred reads and reverse partial cleanup. G6e ends named loans after their last use. G6f joins conditional moves and cleanup obligations per field. | Check loop backedges and exit states before allowing consumption of a loop-external owner. |
 | English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in` and `not in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
@@ -1232,7 +1232,53 @@ crystal spec spec/cli/explain_{heap,suggest}_spec.cr
   use past the yield and require it to suppress the suggestion.
 
 Rollback restores G6d's lexical loan checks and advice together. Keep
-the existing prohibitions on escaping views and cross-branch moves.
+the restrictions of that profile on escaping views and cross-branch moves.
+
+### G6f. Conditional moves and drop at joins
+
+For [G6f](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6f-conditional-moves-and-drop-at-joins),
+a task can transfer one field on an arm, keep another usable after
+the join and drop exactly the owners left on the selected path.
+Keep ownership of byte storage separate from borrow liveness.
+
+#### G6f verification
+
+Run with the pinned compiler and native toolchain manifest.
+
+```sh
+crystal spec spec/native/adamas_scheduler_{branch*,loan_ends,owned_contract}_spec.cr -e G6f
+crystal spec spec/native/adamas_scheduler_{generic_owner*,multi_owner*,owned_*,loan*,heap_*,pattern,results,async_composition,module_async}_spec.cr
+crystal spec spec/cli/explain_{heap,suggest}_spec.cr
+crystal spec spec/native/adamas_scheduler_linux_spec.cr -e G6e
+```
+
+* The [native trace](../spec/native/adamas_scheduler_branch_drop_spec.cr)
+  checks allocation identities and free order in debug and release.
+  A third allocation distinguishes arm cleanup from delayed task
+  cleanup. Include a return, an untouched path and an awaited handoff.
+  Inject failure of a 23-byte allocation after a move. Only the two
+  initialized buffers should drop. On success the 23-byte buffer must
+  drop first.
+* The [ownership tests](../spec/native/adamas_scheduler_loan_ends_spec.cr)
+  exercise a failed guard, a missing else, nested jumps, typed failure,
+  cancellation, loop-local ownership and the last available slot.
+  Read an unaffected sibling. Reject a stale field or whole-owner use
+  and a conflicting loan. Keep conditional operands, external loop
+  owners, task-scope crossings and allocating `no alloc` bodies excluded.
+* The [heap tests](../spec/native/adamas_scheduler_branch_heap_spec.cr)
+  compare a possible surviving 11-byte owner with a consumed one before
+  a 13-byte allocation. Require 24 bytes and two parent slots versus
+  13 bytes and one slot. Repeat with a worker and check transfer counts.
+  Move an error arm before the allocating `ok` pattern and overwrite its
+  pending capacity with a smaller request. The successful arm still
+  requires 11 + 17 + 13 bytes in three slots.
+* Rerun CLI heap budgets and advice, descriptor transfer guards and
+  the G6e allocation-free refill and injected-allocation rejection on
+  the Linux object path.
+
+Rollback restores the G6e restriction on consuming outer bindings,
+the previous branch lowering and heap accounting together. The task
+ABI and runtime cleanup protocol are unchanged.
 
 ## Iteration and additional language candidates
 

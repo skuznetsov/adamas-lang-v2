@@ -4,7 +4,7 @@ module AdamasV2
     # its binding and position in the cleanup order, never its identity.
     # A nil name reserves the slot while later operands can still fail.
     private record OwnedRegion, slot : Int32, name : String?, offset : Int32,
-      depth : Int32, loop_head : Int32?, scopes : Int32
+      depth : Int32, loop_head : Int32?, scopes : Int32, conditional : Bool = false
 
     private def add_owner(slot : Int32, name : String?, offset : Int32) : Nil
       @owner_slots = Math.max(@owner_slots, slot + 1)
@@ -29,7 +29,7 @@ module AdamasV2
       kind.owner_offsets.each_with_index do |offset, i|
         index = @frame.owners.index { |r| r.slot == slots[i] }.not_nil!
         region = @frame.owners[index]
-        @frame.owners[index] = region.copy_with(name: name, offset: offset)
+        @frame.owners[index] = region.copy_with(name: name, offset: offset, depth: @frame.depth)
       end
     end
 
@@ -40,7 +40,7 @@ module AdamasV2
     private def advice_owner_name : String?
       return unless @frame.owners.size == 1
       region = @frame.owners.first
-      region.name if owning_block?(region)
+      region.name if !region.conditional && owning_block?(region)
     end
 
     private def emit_drops(regions : Array(OwnedRegion)) : Nil
@@ -65,15 +65,18 @@ module AdamasV2
         !!owner_place(children(node).first).try(&.kind.owns_buffer?)
     end
 
-    # Depth includes short-circuit operands and loop tests. A nested
-    # scope can also skip the move by taking a scope.cancel exit.
+    private def consumable_here?(region : OwnedRegion) : Bool
+      owning_block?(region) || (@frame.owner_arm_depth == @frame.depth && region.depth < @frame.depth &&
+        region.loop_head == @frame.loop_head && region.scopes == @frame.scopes.size)
+    end
+
     private def consume_owned(node : SyntaxNode, *, release = false) : Array(OwnedRegion)
       place = owner_place(node).not_nil!
-      regions = release ? live_regions(place) : require_complete(node, place)
+      regions = release ? definite_regions(node, place) : require_complete(node, place)
       if regions.any? { |region| @frame.borrowed_slot?(region.slot) }
         reject(node, "cannot move or release a buffer while a byte slice is borrowed or a struct loan is live")
       end
-      unless regions.all? { |region| owning_block?(region) }
+      unless regions.all? { |region| consumable_here?(region) }
         reject(node, "a buffer can only move or release in its owning block")
       end
       return regions if release

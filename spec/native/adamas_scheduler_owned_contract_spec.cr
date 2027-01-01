@@ -26,7 +26,7 @@ describe "task-local ByteBuffer ownership" do
     {"view = bytes.slice\nother = bytes.move\nview.size", "while a byte slice is borrowed"},
     {"view = bytes.slice\nbytes.release\nview.size", "while a byte slice is borrowed"},
     {"view = bytes.slice\nawait feed.read_into(bytes)\nview.size", "while a byte slice is borrowed"},
-    {"if n > 0\nbytes.release\nend\nbytes.size", "only move or release in its owning block"},
+    {"if n > 0\nbytes.release\nend\nbytes.size", "may have been moved or released"},
     {"while n > 0\nother = bytes.move\nbreak\nend\nbytes.size", "only move or release in its owning block"},
     {"n = bytes.move\nn", "move requires a fresh local"},
     {"buffer = StaticArray(UInt8, 2).uninitialized\n0", "one read buffer"},
@@ -36,6 +36,14 @@ describe "task-local ByteBuffer ownership" do
   }.each do |body, reason|
     it "rejects #{body.lines.first} (#{reason})" do
       AdamasV2::SpecSupport::HostedCleanup.refuse_descriptor(owned_source(body), reason)
+    end
+  end
+
+  {"await feed.read_into(bytes)", "match \"X\".encode_into(bytes)\nwhen ok(n) then n\nelse -1\nend",
+   "match format_into(bytes, n)\nwhen ok(k) then k\nelse -1\nend"}.each do |operation|
+    it "G6f refuses a conditional write destination for #{operation.lines.first}" do
+      body = "if n > 0\nx = bytes.move\nend\n#{operation}"
+      AdamasV2::SpecSupport::HostedCleanup.refuse_descriptor(owned_source(body), "may have been moved or released")
     end
   end
 
@@ -89,7 +97,7 @@ describe "explicit ByteBuffer worker arguments" do
     {"job = consume(bytes)\nawait job", "requires an explicit move"},
     {"job = consume(bytes.move)\nbytes.size", "moved or released"},
     {"view = bytes.slice\njob = consume(bytes.move)\nview.size", "while a byte slice is borrowed"},
-    {"if n > 0\njob = consume(bytes.move)\nend\n0", "only move or release in its owning block"},
+    {"if n > 0\njob = consume(bytes.move)\nend\nbytes.capacity", "may have been moved or released"},
     {"if n > 0 && await consume(bytes.move) > 0\nreturn 1\nend\n0", "only move or release in its owning block"},
     {"while await consume(bytes.move) > 0\nbreak\nend\n0", "only move or release in its owning block"},
     {"bytes[await consume(bytes.move)]", "moved or released"},

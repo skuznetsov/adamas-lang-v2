@@ -3,7 +3,7 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-// Only the two sizes in multi_owner_lifetime.adm are observed. Keep
+// Only the request sizes in the owner lifetime tests are observed. Keep
 // the original address after free so the client can check drop order.
 enum { TRACE_ALLOC = 1, TRACE_FREE = 2, TRACE_CAPACITY = 8 };
 
@@ -30,7 +30,7 @@ static void unlock_trace(void)
 
 static void append(int kind, void *pointer, size_t requested)
 {
-    // Saturate on overflow. The client expects at most four events.
+    // Saturate on overflow. The client expects at most six events.
     if (length < TRACE_CAPACITY)
         events[length++] = (struct trace_event){kind, (uintptr_t)pointer, requested};
 }
@@ -71,7 +71,7 @@ int multi_owner_trace_get(size_t index, int *kind, uintptr_t *pointer, size_t *r
 
 static void *observe_malloc(size_t requested)
 {
-    if (requested != 11 && requested != 17) return malloc(requested);
+    if (requested != 11 && requested != 17 && requested != 23) return malloc(requested);
     size_t expected = requested;
     void *pointer = atomic_compare_exchange_strong(&fail_request, &expected, 0) ? NULL : malloc(requested);
     lock_trace();

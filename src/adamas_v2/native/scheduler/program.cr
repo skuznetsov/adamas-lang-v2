@@ -523,7 +523,7 @@ module AdamasV2
       complete_worker(value)
     end
 
-    private def task_scope(block : SyntaxNode, tail : Bool) : Nil
+    private def task_scope(block : SyntaxNode, tail : Bool) : Bool
       reject(block, "scope requires a block without parameters") unless block.kind.block? && block.block_parameters.empty?
       @has_scope = true
       locals = @frame.locals.dup
@@ -534,7 +534,7 @@ module AdamasV2
       emit("ad_scope_enter(r, t);")
       edges = @frame.loan_edges
       @frame.loan_edges = edges.copy_with(on_cancel: edges.after)
-      statements(children(block).flat_map { |part| sequence(part) }, tail, block)
+      continues = statements(children(block).flat_map { |part| sequence(part) }, tail, block)
       @frame.loan_edges = edges
       @frame.heap.try(&.events.push(HeapDrain.new(first)))
       @frame.scopes.pop
@@ -543,9 +543,10 @@ module AdamasV2
       emit("ad_scope_leave(r, t);") unless tail
       scope.exits.each { |pc| @cases[pc] = "t->pc = #{@cases.size}; ad_scope_abort(r, t, 1);" }
       finish("0") if tail && !scope.exits.empty?
+      continues || !scope.exits.empty?
     end
 
-    private def statements(nodes : Array(SyntaxNode), tail : Bool, owner : SyntaxNode) : Nil
+    private def statements(nodes : Array(SyntaxNode), tail : Bool, owner : SyntaxNode) : Bool
       outer_loans, edges = @frame.named_loans, @frame.loan_edges
       @frame.named_loans = outer_loans.dup
       last = nil.as(Hash(String, Int32)?)
@@ -553,6 +554,7 @@ module AdamasV2
         reject(owner, "scheduled functions must produce #{@frame.result_type}") if @frame.typed_result?
         finish("0")
       end
+      continues = true
       window = nil.as(HeapWindow?)
       nodes.each_with_index do |node, i|
         unless @frame.named_loans.empty?
@@ -563,7 +565,9 @@ module AdamasV2
         heap = @frame.heap
         name = advice_owner_name if heap && !@frame.borrowed?
         from = heap.try(&.events.size) || 0
-        statement(node, tail && i == nodes.size - 1, window)
+        # Still lower and validate unreachable source, but a later
+        # statement cannot restore a path that has already exited.
+        continues = false unless statement(node, tail && i == nodes.size - 1, window)
         window = name ? heap_window(window, node, name, first, from) : nil
         # Nested statements claim their own steps first. A loop owns its
         # test and back edge, while its body keeps the inner locations.
@@ -579,6 +583,7 @@ module AdamasV2
         forget_owners(leaving)
       end
       @frame.named_loans, @frame.loan_edges = outer_loans, edges
+      continues
     end
 
     # PC order differs from source order. Walk the sealed revision once.
@@ -601,14 +606,15 @@ module AdamasV2
       {lines: lines, sha256: Digest::SHA256.hexdigest(@tree.revision.bytes)}
     end
 
-    private def scoped(node : SyntaxNode, tail : Bool = false) : Nil
+    private def scoped(node : SyntaxNode, tail : Bool = false) : Bool
       locals = @frame.locals.dup
       slots = @frame.slots
       @frame.depth += 1
-      statements(sequence(node), tail, node)
+      continues = statements(sequence(node), tail, node)
       @frame.depth -= 1
       @frame.locals = locals
       @frame.slots = slots
+      continues
     end
 
     # A listener, like a while loop, owns only its innermost break/next
@@ -665,7 +671,8 @@ module AdamasV2
       jump(reserve, start)
     end
 
-    private def statement(node : SyntaxNode, tail : Bool, window : HeapWindow?) : Nil
+    # Returns whether control can reach the next statement in this list.
+    private def statement(node : SyntaxNode, tail : Bool, window : HeapWindow?) : Bool
       parts = children(node)
       # Scratch values survive suspension through their consuming step.
       # Only bindings that remain in scope need slots in the next statement.
@@ -677,29 +684,33 @@ module AdamasV2
         window.try(&.finish(@heap_analysis.not_nil!, @facts.not_nil!.location(node), @cases.size))
         emit_drops(leaving)
         forget_owners(leaving)
-        return
+        return true
       end
       candidate = node.kind.assign? ? parts.last : node
       if candidate.kind.try_propagation? && children(candidate).first.kind.call_with_block?
         header, block = children(children(candidate).first)
         if record = awaited_record_call(header)
           target = parts.first if node.kind.assign?
-          return iterate_records(header, record, block, tail, target)
+          iterate_records(header, record, block, tail, target)
+          return true
         end
       end
       if node.kind.call_with_block?
         call, block = parts
         if cursor = csv_cursor(call)
-          return iterate_csv_fields(call, block, cursor, tail)
+          iterate_csv_fields(call, block, cursor, tail)
+          return true
         end
         if self.class.byte_iteration?(@tree, call)
-          return iterate_bytes(call, block, tail)
+          iterate_bytes(call, block, tail)
+          return true
         end
         if self.class.scope_call?(call) && !callable_named?("scope")
           return task_scope(block, tail)
         end
         if listener_call?(call, "listen") && !callable_named?("listen")
-          return listen(call, block, tail)
+          listen(call, block, tail)
+          return true
         end
       elsif scope_cancel?(node)
         scope = @frame.scopes.last?
@@ -710,26 +721,26 @@ module AdamasV2
         emit("t->read_count = 0;") if @frame.record_loop.try(&.[:scopes]) == @frame.scopes.size
         emit_drops(@frame.owners.select { |region| region.scopes == @frame.scopes.size })
         scope.exits << reserve
-        return
+        return false
       end
       case node.kind
       when .case?
         reject(node, "scheduled case requires match") unless node.value == "match"
-        match_statement(node, tail)
-        return
+        return match_statement(node, tail)
       when .if?, .unless?
         test = condition(parts[0])
         @frame.slots = base
         branch = reserve
         yes = @cases.size
-        branch_scope(parts[0], parts[1], node.kind.if?, tail)
+        join = OwnerJoin.new(@frame)
+        join.arm(@frame.depth + 1) { branch_scope(parts[0], parts[1], node.kind.if?, tail) }
         skip = reserve
         no = @cases.size
-        branch_scope(parts[0], parts[2], node.kind.unless?, tail)
+        join.arm(@frame.depth + 1) { branch_scope(parts[0], parts[2], node.kind.unless?, tail) }
         jump(skip, @cases.size)
         yes, no = no, yes if node.kind.unless?
         local_branch(branch, test, yes, no)
-        return
+        return join.merge
       when .while?, .until?
         @has_loop = true
         reject(node, "scheduled functions must produce #{@frame.result_type}") if tail && @frame.typed_result?
@@ -748,7 +759,7 @@ module AdamasV2
         bound = prefix_bound(parts[0]) if node.kind.while? && start == branch
         local_branch(branch, test, yes, no, bound: bound)
         finish("0") if tail
-        return
+        return true
       when .break?, .next?
         head = @frame.loop_head
         reject(node, "loop control requires a local loop without a value") unless head && parts.empty?
@@ -760,20 +771,20 @@ module AdamasV2
         else
           jump(reserve, head)
         end
-        return
+        return false
       when .failure_return?
         kind = @frame.failure
         reject(node, "a scheduled failure requires an enclosing fails clause") unless kind
         fail_worker(typed_value(parts.first, kind))
         @frame.slots = base
-        return
+        return false
       when .return?
         reject(node, "a scheduled return requires one #{@frame.result_type}") unless parts.size == 1
         result = typed_value(parts[0], @frame.result_type)
         unwind = @frame.scopes.empty? ? "" : "ad_scope_abort(r, t, #{@frame.scopes.size}); "
         complete_worker(result, unwind)
         @frame.slots = base
-        return
+        return false
       when .assign?, .op_assign?
         target, rhs = parts
         reject(target, "a scheduled assignment requires a local") unless target.kind.var?
@@ -788,7 +799,7 @@ module AdamasV2
           regions = consume_owned(from)
           @frame.locals[name] = Local.new(place.base, place.kind, @frame)
           bind_owned(name, place.kind, regions.map(&.slot))
-          return
+          return true
         end
         if node.kind.assign? && owned_operation?(rhs, "borrow")
           reject(target, "a borrow requires a fresh local") if previous
@@ -797,7 +808,7 @@ module AdamasV2
           reject(rhs, "use slice to borrow bytes") if place.kind == Kind::OwnedBytes
           @frame.named_loans[name] = require_complete(rhs, place).map(&.slot)
           @frame.locals[name] = Local.new(place.base, place.kind, @frame, loan: place)
-          return
+          return true
         end
         if node.kind.assign? && slice_operand?(rhs)
           reject(target, "a byte slice requires a fresh local") if previous
@@ -808,7 +819,7 @@ module AdamasV2
           @frame.locals[name] = Local.new(slot, Kind::ByteSlice, @frame, backing: value.backing)
           @frame.named_loans[name] = value.backing.try { |id| [id] } || [] of Int32
           emit(assign_value(slot, value))
-          return
+          return true
         end
         if node.kind.assign? && (capacity = read_buffer_capacity(rhs))
           reject(target, "a read buffer requires a fresh local") if previous
@@ -819,7 +830,7 @@ module AdamasV2
           @has_read_buffer = true
           @storage.body.pool(@cases.size, (capacity + 3) // 4)
           emit("ad_buffer_init(r, t, #{capacity});")
-          return
+          return true
         end
         if node.kind.op_assign?
           current = local(target)
@@ -835,7 +846,7 @@ module AdamasV2
             @frame.slots = base
             @frame.locals[name] = Local.new(base, Kind::OwnedBytes, @frame)
             bind_owned(name, value.kind, value.owner_slots.not_nil!)
-            return
+            return true
           end
           if value.kind.owns_buffer?
             reject(target, "an owning struct requires a fresh local") if previous
@@ -845,7 +856,7 @@ module AdamasV2
             @frame.locals[name] = Local.new(slot, value.kind, @frame)
             bind_owned(name, value.kind, value.owner_slots.not_nil!)
             emit(assign_value(slot, value))
-            return
+            return true
           end
           value = coerce(rhs, value, previous.kind) if previous && !previous.kind.alternatives.empty?
         end
@@ -885,6 +896,7 @@ module AdamasV2
           finish(value.code)
         end
       end
+      true
     end
   end
 end

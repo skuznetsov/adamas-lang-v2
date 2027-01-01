@@ -20,6 +20,18 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Conditional moves at branch joins
+
+**Step 106 · 2026-12-31.** [G6f](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6f-conditional-moves-and-drop-at-joins)
+allows a scheduled arm to move or release an outer buffer or struct
+field in the same loop iteration and task scope. A use after the join
+requires ownership on every continuing path. A possible owner keeps
+its slot and heap charge until guarded cleanup. The
+[probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6f-verification)
+compare native free order, typed exits, loan conflicts, worker handoff
+and slot reuse. Recheck after changes to control flow, storage identity,
+heap accounting or teardown. Moves across loop backedges remain open.
+
 ## Inferred loan ends
 
 **Step 105 · 2026-12-31.** [G6e](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6e-inferred-loan-ends)
@@ -9301,9 +9313,10 @@ result annotation guard, G3 invariant HIR matching,
 [G6a static arrays](#static-array-specializations),
 [G6b generic value exports](#exported-generic-value-structs),
 [G6c move-only structs](#move-only-generic-structs),
-[G6d field moves](#multiple-owners-and-field-moves) and
-[G6e inferred loan ends](#inferred-loan-ends) are implemented
-within their stated profiles. Conditional moves across merges remain open.
+[G6d field moves](#multiple-owners-and-field-moves),
+[G6e inferred loan ends](#inferred-loan-ends) and
+[G6f conditional moves](#conditional-moves-at-branch-joins) are implemented
+within their stated profiles.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).
 

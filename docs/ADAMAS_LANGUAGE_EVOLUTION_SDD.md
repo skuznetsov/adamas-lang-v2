@@ -32,6 +32,9 @@ partially initialized structures.
 [G6e](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6e-inferred-loan-ends)
 allows reusing storage after the last use of every relevant slice or
 struct loan in the scheduled profile.
+[G6f](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6f-conditional-moves-and-drop-at-joins)
+checks ownership per leaf after conditional moves. Only continuing
+paths determine which fields can still be used.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.

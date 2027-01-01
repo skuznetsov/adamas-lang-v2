@@ -134,7 +134,7 @@ module AdamasV2
       "(#{tests.join(" && ")})"
     end
 
-    private def match_statement(node : SyntaxNode, tail : Bool) : Nil
+    private def match_statement(node : SyntaxNode, tail : Bool) : Bool
       parts = children(node)
       reject(node, "scheduled match requires at least one arm") if node.value != "match" || parts.size < 2
       base = @frame.slots
@@ -158,6 +158,7 @@ module AdamasV2
       skips = [] of Int32
       pending = nil.as(Int32?)
       fallback = false
+      join = OwnerJoin.new(@frame)
       parts[1..].each_with_index do |arm, index|
         if pc = pending
           jump(pc, @cases.size)
@@ -170,7 +171,7 @@ module AdamasV2
           reject(arm, "scheduled match else must be last") unless index == parts.size - 2
           reject(arm, "scheduled match else is unreachable") unless useful_pattern?(rows, [pattern_wildcard(value.kind)], arm, budget)
           fallback = true
-          statements(children(arm).flat_map { |part| sequence(part) }, tail, arm)
+          join.arm(@frame.depth) { statements(children(arm).flat_map { |part| sequence(part) }, tail, arm) }
         else
           reject(arm, "expected scheduled when arm") unless arm.kind.when_arm? && arm.child_count == 2
           header, body = children(arm)
@@ -197,8 +198,8 @@ module AdamasV2
             reject(header, "an owned result requires an unguarded ok(name) arm") if guard || bindings.size != 1
             owned_name = bindings.first.name
             reject(header, "a buffer requires a fresh local") if locals.has_key?(owned_name)
-            # Only this arm owns the successful allocation. Prior arms
-            # have left their scopes and cannot consume outer owners.
+            # Bind the successful allocation against the split state.
+            # Each preceding arm restored the incoming owner slots.
             owner_slot = available_owner(header)
             add_owner(owner_slot, owned_name, 0)
             @frame.heap.try { |heap| heap.owners[owner_slot] = pending_capacity.not_nil! }
@@ -221,7 +222,7 @@ module AdamasV2
           end
           body_start = @cases.size
           @pattern_bindings << bindings.map(&.name).to_set
-          statements(children(body).flat_map { |part| sequence(part) }, tail, arm)
+          join.arm(@frame.depth) { statements(children(body).flat_map { |part| sequence(part) }, tail, arm) }
           @pattern_bindings.pop
           skip = reserve
           skips << skip
@@ -250,6 +251,7 @@ module AdamasV2
       end
       skips.each { |pc| jump(pc, @cases.size) }
       @frame.slots = base
+      join.merge
     end
   end
 end
