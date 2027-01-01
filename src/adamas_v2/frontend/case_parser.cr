@@ -138,6 +138,7 @@ module AdamasV2
             if following.kind.keyword? && following.value == "when"
               @session.unsupported(following.span, "subjectless case is outside the ordinary case slice")
             end
+            @session.refuse_line_break_before_condition!(item)
             break
           else
             break

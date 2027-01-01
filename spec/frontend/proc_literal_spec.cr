@@ -130,7 +130,7 @@ describe "public Proc-literal parser slice" do
   end
 
   it "publishes a simple typed Path Proc as an expression with exact owned spans" do
-    source = "->(value:Int32){ value }"
+    source = "->(value: Int32){ value }"
     result = proc_literal_public_parse(source)
     result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
     tree = result.tree.not_nil!
@@ -589,7 +589,7 @@ describe "public Proc-literal parser slice" do
   end
 
   it "admits a Proc argument wrapped by a call block with separate body ownership" do
-    source = "consume(->(x:Int32){x}) { 1 }"
+    source = "consume(->(x: Int32){x}) { 1 }"
     result = proc_literal_public_parse(source)
     result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
     tree = result.tree.not_nil!
@@ -658,7 +658,7 @@ describe "public Proc-literal parser slice" do
     ordinary = proc_literal_public_parse("consume(1)", budget)
     ordinary.status.should eq(AdamasV2::ParseStatus::Complete), ordinary.issue.try(&.message)
 
-    source = "consume(->(x:Int32){x})"
+    source = "consume(->(x: Int32){x})"
     limited = proc_literal_public_parse(source, budget)
     limited.status.should eq(AdamasV2::ParseStatus::BudgetExceeded), limited.issue.try(&.message)
     limited.tree.should be_nil

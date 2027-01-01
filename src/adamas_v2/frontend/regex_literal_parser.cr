@@ -31,8 +31,7 @@ module AdamasV2
         when ParseInterpolationOpen
           interpolation_open = item
           @session.consume_item
-          skip_interpolation_newlines
-          if current = @session.expression_start_item(context)
+          if current = skip_to_interpolated_value(context)
             if current.is_a?(ParseInterpolationClose)
               @session.reject(current.span, ParseIssueCode::ExpectedExpression, "expected an expression inside regex interpolation")
             end
@@ -78,10 +77,17 @@ module AdamasV2
       @session.reject(@session.eof_span, ParseIssueCode::ExpectedExpression, "expected closing delimiter for regex literal")
     end
 
+    # The value may itself be a regex, whose slash is not a division, so every
+    # look at it has to be a look at the start of an expression.
+    private def skip_to_interpolated_value(context : StatementContext) : ParseEvent?
+      while item = @session.expression_start_item(context)
+        return item unless item.as?(ParseTrivia).try(&.kind.newline?)
+        @session.consume_item
+      end
+    end
+
     private def skip_interpolation_newlines : Nil
-      while item = @session.raw_item_at(0)
-        trivia = item.as?(ParseTrivia)
-        break unless trivia && trivia.kind.newline?
+      while @session.current_item.as?(ParseTrivia).try(&.kind.newline?)
         @session.consume_item
       end
     end

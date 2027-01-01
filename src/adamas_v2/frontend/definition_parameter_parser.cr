@@ -275,11 +275,20 @@ module AdamasV2
         @session.reject(colon.span, ParseIssueCode::UnexpectedToken, "macro parameters cannot have type restrictions")
       end
       if colon && line_terminator_in?(parameter_name_end, colon.span.start_byte)
+        if (parameter_name_end...colon.span.start_byte).any? { |byte| @session.revision.byte_at(byte) == '\\'.ord }
+          @session.unsupported(colon.span, "line continuations inside a parameter are outside the parser slice")
+        end
         @session.reject(colon.span, ParseIssueCode::UnexpectedToken, "unexpected token: ':'")
       end
       if colon.nil? && !horizontal_gap_only?(parameter_name_end, next_token_start_byte(parameter_name_end)) &&
          (@policy.macro? || !signature_list_gap_supported?(parameter_name_end, next_token_start_byte(parameter_name_end)))
         @session.unsupported(internal.span, "multiline or commented untyped method signatures are outside the SourceSpan slice")
+      end
+      if colon && @session.language_profile.crystal?
+        if colon.span.start_byte == parameter_name_end
+          @session.reject(colon.span, ParseIssueCode::UnexpectedToken, "a space is mandatory between a parameter name and ':'")
+        end
+        @session.reject_compact_crystal_type_symbol!(colon, "a parameter type")
       end
       if external_name_token && colon && !horizontal_gap?(internal.span.end_byte, colon.span.start_byte)
         @session.reject(colon.span, ParseIssueCode::UnexpectedToken, "typed external parameters require space before the type colon")

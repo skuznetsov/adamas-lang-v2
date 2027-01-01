@@ -120,6 +120,7 @@ module AdamasV2
 
     private def skip_macro_keyword_name_separators : Nil
       while trivia = @session.current_item.as?(ParseTrivia)
+        @session.refuse_line_continuation!(trivia, "a macro header")
         break unless trivia.kind.newline?
         @session.consume_item
       end

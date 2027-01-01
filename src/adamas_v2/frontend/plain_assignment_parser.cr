@@ -65,6 +65,7 @@ module AdamasV2
 
       begin_local_binding!(target, assignment)
       skip_rhs_layout
+      reject_untyped_uninitialized!(target)
       # This checks only whether any source event exists. Do not demand it in
       # the default lexical context: an expression entry may reclassify a
       # context-dependent token such as a bare symbol literal.
@@ -85,6 +86,31 @@ module AdamasV2
       bind_local!(target)
 
       PlainAssignmentParts.new(target, assignment, value)
+    end
+
+    # After `name =` Crystal reads `uninitialized` as a keyword that needs a type
+    # on its line, even when a method or a local has that name.
+    private def reject_untyped_uninitialized!(target : PlainAssignmentTarget) : Nil
+      return if target.kind.property_write? || target.index_access
+      return unless word = @session.raw_item_at(0).as?(ParseToken)
+      return unless word.kind.keyword? && word.value == "uninitialized"
+
+      offset = 1
+      while trivia = @session.raw_item_at(offset).as?(ParseTrivia)
+        break if trivia.kind.newline? || trivia.kind.comment?
+        offset += 1
+      end
+      following = @session.raw_item_at(offset)
+      return if following.is_a?(ParseToken) && uninitialized_type_start?(following)
+
+      @session.reject(word.span, ParseIssueCode::ExpectedExpression, "expected a type after 'uninitialized'")
+    end
+
+    private def uninitialized_type_start?(token : ParseToken) : Bool
+      return token.value.in?("typeof", "self") if token.kind.keyword? || token.kind.identifier?
+
+      token.kind.in?(LexTokenKind::Constant, LexTokenKind::DoubleColon, LexTokenKind::LeftParen, LexTokenKind::LeftBrace,
+        LexTokenKind::ProcArrow, LexTokenKind::Underscore)
     end
 
     def publish_scalar(parts : PlainAssignmentParts) : NodeRef

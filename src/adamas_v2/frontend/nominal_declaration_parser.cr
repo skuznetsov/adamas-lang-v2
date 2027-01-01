@@ -61,6 +61,7 @@ module AdamasV2
     def parse_visibility_modifier(keyword : ParseToken, context : StatementContext, statements : StatementContinuation) : NodeRef
       declaration = @session.peek_after_ignored(1).as?(ParseToken)
       unless declaration
+        @session.refuse_line_continuation_after!(1, "a visibility modifier")
         item = @session.current_item
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a declaration after visibility modifier")
       end
@@ -260,8 +261,9 @@ module AdamasV2
           if @session.current_token.try(&.kind.left_paren?)
             @session.unsupported(@session.current_token.not_nil!.span, "generic superclass application is outside the parser slice")
           end
-        elsif declaration_kind == "enum" && @session.current_token.try(&.kind.colon?)
+        elsif declaration_kind == "enum" && (colon = @session.current_token) && colon.kind.colon?
           @session.consume_item
+          @session.reject_compact_crystal_type_symbol!(colon, "an enum base type")
           children << parse_path("enum base")
           @session.skip_horizontal_and_comments
           if @session.current_token.try(&.kind.left_paren?)
@@ -344,6 +346,7 @@ module AdamasV2
       segments = [] of NodeRef
       segment = @session.current_item.as?(ParseToken)
       unless segment
+        @session.refuse_line_break_before_path!
         item = @session.current_item
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{context} path segment")
       end
@@ -444,10 +447,8 @@ module AdamasV2
         when ParseTrivia
           if item.kind.horizontal_space?
             @session.advance_raw(1)
-          elsif item.kind.comment? || item.kind.newline?
-            @session.unsupported(item.span, "commented or multiline type-parameter lists are outside the parser slice")
           else
-            break
+            @session.unsupported(item.span, "commented or multiline type-parameter lists are outside the parser slice")
           end
         else
           break
@@ -668,12 +669,15 @@ module AdamasV2
 
     private def reject_separated_enum_assignment! : Nil
       offset = 0
+      continued = false
       while item = @session.raw_item_at(offset)
         break unless item.is_a?(ParseTrivia)
+        continued ||= item.kind.line_continuation?
         offset += 1
       end
       if token = @session.raw_item_at(offset).as?(ParseToken)
         if token.kind.assign?
+          @session.unsupported(token.span, "line continuations inside an enum member are outside the parser slice") if continued
           @session.reject(token.span, ParseIssueCode::UnexpectedToken, "enum member '=' must follow its name on the same line")
         end
       end

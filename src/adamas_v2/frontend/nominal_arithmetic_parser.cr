@@ -160,7 +160,7 @@ module AdamasV2
         @session.skip_horizontal_space
         item = @session.raw_item_at(0)
         if item.nil? || item.is_a?(ParseTrivia)
-          @session.reject(item.try(&.span) || @session.eof_span, ParseIssueCode::ExpectedExpression, "expected a try operand on the same line")
+          @session.reject(item.try(&.span) || @session.eof_span, ParseIssueCode::ExpectedExpression, "expected a try operand on the same line", line_bound: true)
         end
         ensure_operand_after!(prefix, context)
         @transfer_entry_guard.reject_leading_transfer!(context, "try operand")

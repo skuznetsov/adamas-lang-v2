@@ -11,7 +11,9 @@ module AdamasV2
     end
 
     def reject_leading_transfer!(context : StatementContext, role : String) : Nil
-      token = @session.expression_start_item(context).as?(ParseToken)
+      item = @session.expression_start_item(context)
+      @session.refuse_line_break_before_condition!(item) if role == "condition"
+      token = item.as?(ParseToken)
       return unless token && transfer_keyword?(token)
       return if @session.keyword_colon_space_follows?(token)
 

@@ -505,7 +505,7 @@ module AdamasV2
           @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected {% end %} after template for body")
         end
         ending = consume_control_marker("end")
-        ending_close = expect_control_close!(ending.opening.span)
+        ending_close = expect_ending_control_close!(ending.opening.span)
         @session.pop_macro_template_control(LexMacroTemplateControlKind::For)
         children = variables
         children << iterable
@@ -649,6 +649,17 @@ module AdamasV2
       expect_macro_close!(LexTokenKind::MacroControlClose, opening_span, allow_line_continuation)
     end
 
+    # The marker closes on the line of its `end`, unlike a marker that closes
+    # after an expression.
+    private def expect_ending_control_close!(opening_span : SourceSpan) : ParseToken
+      if trivia = @session.current_item.as?(ParseTrivia)
+        if trivia.kind.newline?
+          @session.reject(trivia.span, ParseIssueCode::UnexpectedToken, "expected '%}' on the line of 'end'")
+        end
+      end
+      expect_control_close!(opening_span)
+    end
+
     private def skip_conditional_header_gap! : Nil
       loop do
         item = @session.current_item
@@ -768,6 +779,7 @@ module AdamasV2
           if item.kind.in?(TriviaKind::HorizontalSpace, TriviaKind::Newline, TriviaKind::Comment)
             offset += 1
           else
+            @session.refuse_line_continuation!(item, "a macro control")
             return @session.reject(item.span, ParseIssueCode::UnexpectedToken, "expected a macro control word")
           end
         when ParseToken

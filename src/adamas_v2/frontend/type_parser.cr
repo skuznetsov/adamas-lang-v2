@@ -995,6 +995,7 @@ module AdamasV2
             end
           end
           children << argument
+          @session.refuse_line_continuation_after!(0, "named generic arguments") if named_arguments
           skip_generic_trivia(type_trivia)
 
           delimiter = @session.current_token
@@ -1005,6 +1006,9 @@ module AdamasV2
           end
 
           if delimiter.kind.comma?
+            unless same_line_gap?(@session.span_for(argument).end_byte, delimiter.span.start_byte)
+              @session.reject(delimiter.span, ParseIssueCode::UnexpectedToken, "',' must stay on the line of the generic type argument before it")
+            end
             @session.consume_item
             skip_generic_trivia(type_trivia)
             reject_nonplain_string_generic_argument
@@ -1062,6 +1066,10 @@ module AdamasV2
       return false unless following && following.kind.left_brace?
 
       horizontal_gap_fills?(close.span.end_byte, following.span.start_byte)
+    end
+
+    private def same_line_gap?(start_byte : Int64, end_byte : Int64) : Bool
+      SyntaxSourceLayout.new(@session.revision).skip_same_line_trivia(start_byte, end_byte) == end_byte
     end
 
     private def skip_generic_trivia(is_a_parenthesized : Bool?) : Nil

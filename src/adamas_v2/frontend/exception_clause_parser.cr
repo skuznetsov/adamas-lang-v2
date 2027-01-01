@@ -133,10 +133,12 @@ module AdamasV2
           end
           if colon
             @session.consume_item
+            @session.reject_compact_crystal_type_symbol!(colon, "a rescue type")
             @session.skip_horizontal_space
             first_type = @session.current_item.as?(ParseToken)
             unless first_type && (first_type.kind.constant? || first_type.kind.double_colon?)
               if trivia = @session.current_item.as?(ParseTrivia)
+                @session.refuse_line_continuation!(trivia, "a rescue type header")
                 if trivia.kind.newline?
                   @session.unsupported(trivia.span, "multiline rescue type headers are outside the measured parser slice")
                 end

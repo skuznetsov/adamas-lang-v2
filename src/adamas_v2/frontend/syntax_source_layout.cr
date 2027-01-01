@@ -1074,14 +1074,15 @@ module AdamasV2
         cursor = argument.end_byte
         next if index == argument_spans.size - 1
 
-        comma = skip_complete_syntax_trivia(cursor, closing)
-        return false unless comma && comma < closing && @revision.byte_at(comma) == ','.ord.to_u8
+        comma = skip_same_line_trivia(cursor, closing)
+        return false unless comma < closing && @revision.byte_at(comma) == ','.ord.to_u8
         cursor = comma + 1
       end
 
-      separator = skip_complete_syntax_trivia(cursor, closing)
-      return true if separator == closing
-      return false unless separator && separator < closing && @revision.byte_at(separator) == ','.ord.to_u8
+      return true if skip_complete_syntax_trivia(cursor, closing) == closing
+
+      separator = skip_same_line_trivia(cursor, closing)
+      return false unless separator < closing && @revision.byte_at(separator) == ','.ord.to_u8
 
       trailing_end = skip_complete_syntax_trivia(separator + 1, closing)
       trailing_end == closing
@@ -1210,6 +1211,31 @@ module AdamasV2
       true
     end
 
+    # Spaces, tabs and continued lines: what Crystal skips without leaving the
+    # statement's line.
+    def skip_same_line_trivia(start : Int64, finish : Int64) : Int64
+      cursor = start
+      while cursor < finish
+        if @revision.byte_at(cursor).in?(0x20_u8, 0x09_u8)
+          cursor += 1
+        elsif continued = line_continuation_end(cursor, finish)
+          cursor = continued
+        else
+          break
+        end
+      end
+      cursor
+    end
+
+    # A backslash before a line break is a space to Crystal.
+    private def line_continuation_end(start : Int64, finish : Int64) : Int64?
+      return unless @revision.byte_at(start) == 0x5c_u8
+
+      line_break = start + 1
+      line_break += 1 if line_break < finish && @revision.byte_at(line_break) == 0x0d_u8
+      line_break + 1 if line_break < finish && @revision.byte_at(line_break) == 0x0a_u8
+    end
+
     def skip_syntax_trivia(start : Int64, finish : Int64) : Int64?
       skip_bounded_trivia(start, finish, allow_semicolon: false, require_complete_comments: false)
     end
@@ -1256,6 +1282,9 @@ module AdamasV2
         when 0x0d_u8
           return nil if cursor + 1 >= finish || @revision.byte_at(cursor + 1) != 0x0a_u8
           cursor += 2
+        when 0x5c_u8
+          return cursor unless continued = line_continuation_end(cursor, finish)
+          cursor = continued
         when 0x23_u8
           cursor += 1
           while cursor < finish && @revision.byte_at(cursor) != 0x0a_u8

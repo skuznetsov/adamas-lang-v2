@@ -37,6 +37,13 @@ module AdamasV2
       question = @session.current_token
       return condition unless question && question.kind.question?
 
+      # Crystal reads a '?' that touches a constant type as `Type | Nil`.
+      condition_node = @session.node_for(condition)
+      if condition_node.kind.in?(SyntaxNodeKind::Path, SyntaxNodeKind::GenericApplication) &&
+         condition_node.span.end_byte == question.span.start_byte
+        @session.unsupported(question.span, "a nilable type as an expression is outside the parser slice")
+      end
+
       @session.consume_item
       skip_continuation_newlines!
       true_arm = expression_parser.call

@@ -233,10 +233,11 @@ describe "bounded Begin/rescue expressions" do
         end
       end
       CRYSTAL
-    rejected = begin_rescue_expression_parse(condition_gap, "unless-condition-comment-boundary")
-    rejected.status.should eq(AdamasV2::ParseStatus::Rejected)
-    rejected.tree.should be_nil
-    rejected.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::ExpectedExpression)
+    # Crystal goes on to the next line here; this parser does not yet.
+    refused = begin_rescue_expression_parse(condition_gap, "unless-condition-comment-boundary")
+    refused.status.should eq(AdamasV2::ParseStatus::Unsupported)
+    refused.tree.should be_nil
+    refused.issue.not_nil!.code.should eq(AdamasV2::ParseIssueCode::UnsupportedSyntax)
   end
 
   it "does not treat Begin-like text in strings or comments as syntax" do

@@ -685,6 +685,7 @@ module AdamasV2
         body_context = call_block_body_context || (context.method_body? ? context : nil)
         base_expression_context = enclosing_expression_context || ExpressionParseContext.new
         body_statements = base_expression_context.statement_continuation_or(statements)
+        @session.refuse_line_break_before_condition!(@session.current_item)
         if token = @session.current_token
           if token.kind.bang?
             not_operand_finisher = ->(operand : NodeRef, attachment_context : ExpressionParseContext) do
@@ -1648,6 +1649,7 @@ module AdamasV2
           if name && name.kind.left_bracket?
             @session.unsupported(name.span, "an index method name after '.' is outside the parser slice")
           end
+          @session.refuse_line_continuation_after!(1, "a call")
           item = @session.current_item
           @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a method name after '.'")
         end
@@ -2413,6 +2415,11 @@ module AdamasV2
             end
             break
           elsif token.kind.comma? || token.kind.right_paren?
+            # An annotation argument may end its line before the comma.
+            if annotation_argument_separator?(arguments, token, allow_annotation_whitespace_separators) &&
+               line_break_before_comma?(arguments.last, token)
+              @session.unsupported(token.span, "a line break before a comma in annotation arguments is outside the parser slice")
+            end
             @session.reject(token.span, ParseIssueCode::ExpectedExpression, "expected a call argument")
           elsif named_argument_parser.named_argument_ahead?
             arguments << named_argument_parser.parse do
@@ -2505,6 +2512,13 @@ module AdamasV2
         break if @session.current_token.try(&.kind.right_paren?)
       end
       shorthand
+    end
+
+    private def line_break_before_comma?(argument : NodeRef, comma : ParseToken) : Bool
+      argument_end = @session.span_for(argument).end_byte
+      layout = SyntaxSourceLayout.new(@session.revision)
+      layout.skip_complete_syntax_trivia(argument_end, comma.span.start_byte) == comma.span.start_byte &&
+        !layout.line_terminator_free?(argument_end, comma.span.start_byte)
     end
 
     private def annotation_argument_separator?(

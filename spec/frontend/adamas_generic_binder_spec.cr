@@ -313,7 +313,7 @@ describe "Adamas nested generic binder syntax" do
       parsed.status.complete?.should be_false, header
       parsed.tree.should be_nil
     end
-    parsed = parse_adamas_generic_source("def pick(value: Array(Item)) : Item forall Item\n  value\nend",
+    parsed = parse_adamas_generic_source("def pick(value : Array(Item)) : Item forall Item\n  value\nend",
       AdamasV2::SourceLanguageProfile::Crystal)
     parsed.status.complete?.should be_true, parsed.issue.try(&.message)
   end

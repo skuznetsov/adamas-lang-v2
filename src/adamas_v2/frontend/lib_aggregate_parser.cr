@@ -134,6 +134,7 @@ module AdamasV2
             @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "C aggregate field names require ':' and a shared type")
           end
           @session.consume_item
+          @session.reject_compact_crystal_type_symbol!(separator, "a C field type")
           break
         end
       end
@@ -174,8 +175,8 @@ module AdamasV2
 
     private def skip_field_trivia : Nil
       while item = @session.raw_item_at(0)
-        trivia = item.as?(ParseTrivia)
-        break unless trivia && (trivia.kind.horizontal_space? || trivia.kind.newline? || trivia.kind.comment?)
+        break unless trivia = item.as?(ParseTrivia)
+        @session.refuse_line_continuation!(trivia, "a C aggregate field")
         @session.advance_raw(1)
       end
     end

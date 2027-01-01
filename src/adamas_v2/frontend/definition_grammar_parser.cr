@@ -95,7 +95,7 @@ module AdamasV2
 
       extension = require_adamas_input_binder!(parameters) if adamas_binders
       result_colon = consume_type_colon?
-      @session.reject_compact_crystal_result_type_symbol!(result_colon) if result_colon
+      @session.reject_compact_crystal_type_symbol!(result_colon, "return type") if result_colon
       result_arrow = nil
       if (adamas_binders || root_c_export) && result_colon.nil? && (token = @session.current_token) && token.kind.proc_arrow?
         @session.unsupported(token.span, "root C exports use ':' to introduce the result type") if root_c_export
@@ -481,6 +481,7 @@ module AdamasV2
           if following_ignoring_all_trivia.kind.dot?
             following_ignoring_horizontal = @session.peek_after_ignored(1).as?(ParseToken)
             unless following_ignoring_horizontal && following_ignoring_horizontal.same_occurrence?(following_ignoring_all_trivia)
+              @session.refuse_line_continuation_after!(1, "a definition header")
               @session.reject(
                 following_ignoring_all_trivia.span,
                 ParseIssueCode::UnexpectedToken,

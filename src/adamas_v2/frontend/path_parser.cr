@@ -32,6 +32,7 @@ module AdamasV2
       loop do
         token = @session.current_token
         unless token
+          @session.refuse_line_break_before_path!
           item = @session.current_item
           @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{description} path segment")
         end
@@ -58,6 +59,9 @@ module AdamasV2
 
         separator = @session.current_token
         break unless separator && separator.kind.double_colon?
+        unless separator.span.start_byte == @session.span_for(segments.last).end_byte
+          @session.reject(separator.span, ParseIssueCode::UnexpectedToken, "'::' must directly follow the path segment before it")
+        end
         @session.consume_item
         require_path_segment!(description)
       end
@@ -73,6 +77,7 @@ module AdamasV2
     private def require_path_segment!(description : String) : Nil
       token = @session.current_token
       unless token && token.kind.constant?
+        @session.refuse_line_break_before_path!
         item = @session.current_item
         @session.reject(item ? item.span : @session.eof_span, ParseIssueCode::UnexpectedToken, "expected a #{description} path segment")
       end

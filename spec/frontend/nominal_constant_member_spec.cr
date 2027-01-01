@@ -333,13 +333,14 @@ describe "nominal constant boundary probes" do
   end
 
   {
-    "blank-line RHS remains outside the slice"               => "module M\n  VALUE =\n\n  1\nend\n",
-    "trivia-separated target Path remains outside the slice" => "module M\n  Other ::VALUE = 1\nend\n",
-    "trivia-separated RHS Path remains outside the slice"    => "module M\n  VALUE = Other ::VALUE\nend\n",
+    "blank-line RHS remains outside the slice"             => "module M\n  VALUE =\n\n  1\nend\n",
+    "trivia-separated target Path is wrong in Crystal too" => "module M\n  Other ::VALUE = 1\nend\n",
+    "trivia-separated RHS Path is wrong in Crystal too"    => "module M\n  VALUE = Other ::VALUE\nend\n",
   }.each do |label, source|
-    it "returns a tree-free Unsupported result when #{label}" do
+    status = label.includes?("wrong") ? AdamasV2::ParseStatus::Rejected : AdamasV2::ParseStatus::Unsupported
+    it "returns a tree-free #{status} result when #{label}" do
       result = nominal_constant_parse(source, label)
-      result.status.should eq(AdamasV2::ParseStatus::Unsupported), label
+      result.status.should eq(status), label
       result.tree.should be_nil, label
       result.issue.should_not be_nil, label
     end

@@ -160,7 +160,7 @@ module AdamasV2
 
     # Type-colon scanning separates a spelling that Crystal reads as a symbol.
     # Keep the spacing error at the colon in both def and Proc result positions.
-    def reject_compact_crystal_result_type_symbol!(colon : ParseToken, following_offset : Int32 = 0) : Nil
+    def reject_compact_crystal_type_symbol!(colon : ParseToken, subject : String, following_offset : Int32 = 0) : Nil
       return unless @language_profile.crystal?
 
       following = @cursor.raw_item_at(following_offset)
@@ -182,7 +182,7 @@ module AdamasV2
                       following.is_a?(ParseStringOpen) && @revision.byte_at(following.span.start_byte) == '"'.ord.to_u8
       end
 
-      reject(colon.span, ParseIssueCode::UnexpectedToken, "a space is mandatory between ':' and return type")
+      reject(colon.span, ParseIssueCode::UnexpectedToken, "a space is mandatory between ':' and #{subject}")
     end
 
     def peek_after_ignored(offset : Int32) : ParseEvent?
@@ -371,6 +371,41 @@ module AdamasV2
     def refuse_line_continuation!(trivia : ParseTrivia, owner : String) : Nil
       return unless trivia.kind.line_continuation?
       unsupported(trivia.span, "line continuations inside #{owner} are outside the parser slice")
+    end
+
+    # Look for a continuation among the trivia that starts at `offset`.
+    def refuse_line_continuation_after!(offset : Int32, owner : String) : Nil
+      while trivia = raw_item_at(offset).as?(ParseTrivia)
+        refuse_line_continuation!(trivia, owner)
+        offset += 1
+      end
+    end
+
+    # Crystal goes on to the next line for a path that has not started yet or
+    # that stops after '::'.
+    def refuse_line_break_before_path! : Nil
+      return unless trivia = current_item.as?(ParseTrivia)
+
+      following = first_token_after_trivia
+      return unless following && (following.kind.constant? || following.kind.double_colon?)
+      unsupported(trivia.span, "a line break before a path is outside the parser slice")
+    end
+
+    def refuse_line_break_before_condition!(item : ParseEvent?) : Nil
+      return unless trivia = item.as?(ParseTrivia)
+      return unless trivia.kind.newline?
+
+      following = first_token_after_trivia
+      return if following.nil? || (following.kind.keyword? && following.value == "end")
+      unsupported(trivia.span, "a line break between a keyword and its condition is outside the parser slice")
+    end
+
+    def first_token_after_trivia : ParseToken?
+      offset = 0
+      while item = raw_item_at(offset)
+        return item.as?(ParseToken) unless item.is_a?(ParseTrivia)
+        offset += 1
+      end
     end
 
     # The lexer keeps a `?` or `!` suffix with the name; C declarations are
@@ -909,7 +944,15 @@ module AdamasV2
       source_span(@revision.byte_size, @revision.byte_size)
     end
 
-    def reject(range : SourceSpan | RawByteRange, code : ParseIssueCode, message : String) : NoReturn
+    # `line_bound` marks a rule that forbids another line by itself.
+    def reject(range : SourceSpan | RawByteRange, code : ParseIssueCode, message : String,
+               *, line_bound : Bool = false) : NoReturn
+      # Crystal reads a backslash before a line break as a space, so it is never
+      # itself the wrong token.
+      if !line_bound && (trivia = @cursor.raw_item_at(0).as?(ParseTrivia)) && trivia.kind.line_continuation? &&
+         trivia.span.start_byte == range.start_byte
+        unsupported(range, "a line continuation at this position is outside the parser slice")
+      end
       raise ParserAbort.new(ParseStatus::Rejected, ParseIssue.new(code, message, range))
     end
 

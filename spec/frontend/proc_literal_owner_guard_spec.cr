@@ -149,8 +149,8 @@ private class ProcOwnerForgedTreeBuilder
 end
 
 describe "Proc-literal source shape and ownership validators" do
-  it "admits a source-authentic typed parameter without whitespace after the colon" do
-    parsed = proc_owner_guard_parse("->(value:Int32){value}")
+  it "admits a source-authentic typed parameter without whitespace before the colon" do
+    parsed = proc_owner_guard_parse("->(value: Int32){value}")
     parsed.status.should eq(AdamasV2::ParseStatus::Complete), parsed.issue.try(&.message)
     tree = parsed.tree.not_nil!
     tree.nodes.any?(&.kind.proc_literal_parameter?).should be_true

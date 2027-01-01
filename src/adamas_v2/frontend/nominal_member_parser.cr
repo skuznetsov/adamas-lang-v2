@@ -528,6 +528,7 @@ module AdamasV2
           @session.unsupported(item ? item.span : @session.eof_span, "typed instance-variable declaration requires ':'")
         end
         @session.consume_item
+        @session.reject_compact_crystal_type_symbol!(colon, "an instance variable type")
       end
       path = @expressions.parse_type("instance-variable", StatementContext::NominalBody)
       target = @session.append(SyntaxNodeKind::InstanceVariable, variable.span, name: variable.value)

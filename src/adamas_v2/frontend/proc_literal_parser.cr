@@ -104,6 +104,7 @@ module AdamasV2
           candidate = @session.current_token
           if candidate && candidate.kind.colon?
             @session.consume_item
+            @session.reject_compact_crystal_type_symbol!(candidate, "a parameter type")
             candidate
           else
             nil
@@ -219,7 +220,7 @@ module AdamasV2
             children: statements
           )
         elsif opening.kind.colon?
-          @session.reject_compact_crystal_result_type_symbol!(opening, following_offset: 1)
+          @session.reject_compact_crystal_type_symbol!(opening, "return type", following_offset: 1)
           @session.unsupported(opening.span, "Proc literal result annotations are outside the supported slice")
         else
           @session.unsupported(opening.span, "Proc literal body form is outside the braced and do/end slice")

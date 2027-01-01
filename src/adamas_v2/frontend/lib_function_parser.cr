@@ -189,6 +189,7 @@ module AdamasV2
             @session.reject(span, ParseIssueCode::UnexpectedToken, "expected ':' after FFI parameter name")
           end
           @session.consume_item
+          @session.reject_compact_crystal_type_symbol!(colon, "an FFI parameter type")
         end
         skip_parameter_trivia
         type = parse_type_slot("FFI parameter type", true, true, context, named_parameter_boundary: true)
@@ -223,6 +224,7 @@ module AdamasV2
 
     private def parse_result(colon : ParseToken, context : StatementContext) : NodeRef
       @session.consume_item
+      @session.reject_compact_crystal_type_symbol!(colon, "an FFI result type")
       skip_parameter_trivia
       type = parse_type_slot("FFI result type", true, true, context)
       @session.append(

@@ -53,8 +53,7 @@ module AdamasV2
             interpolated = true
           end
 
-          skip_interpolation_newlines
-          if current = @session.current_item
+          if current = skip_to_interpolated_value(context)
             if current.is_a?(ParseInterpolationClose)
               @session.reject(current.span, ParseIssueCode::ExpectedExpression, "expected an expression inside string interpolation")
             end
@@ -105,10 +104,17 @@ module AdamasV2
 
     # current_item already ignores horizontal space and complete comments;
     # consume only the remaining physical line breaks around the expression.
+    # The value may itself be a regex, whose slash is not a division, so every
+    # look at it has to be a look at the start of an expression.
+    private def skip_to_interpolated_value(context : StatementContext) : ParseEvent?
+      while item = @session.expression_start_item(context)
+        return item unless item.as?(ParseTrivia).try(&.kind.newline?)
+        @session.consume_item
+      end
+    end
+
     private def skip_interpolation_newlines : Nil
-      while item = @session.current_item
-        trivia = item.as?(ParseTrivia)
-        break unless trivia && trivia.kind.newline?
+      while @session.current_item.as?(ParseTrivia).try(&.kind.newline?)
         @session.consume_item
       end
     end
