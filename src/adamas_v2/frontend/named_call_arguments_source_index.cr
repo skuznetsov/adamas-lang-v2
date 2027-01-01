@@ -403,6 +403,14 @@ module AdamasV2
     @annotation_definition_ends : Hash(Tuple(Int64, Int64), SourceSpan)
     @calls_by_span : Hash(Tuple(Int64, Int64), NamedCallArgumentsCallFact)
     @command_calls_by_span : Hash(Tuple(Int64, Int64), CommandNamedCallFact)
+    # Commas that separate the arguments of a command call in the current scope.
+    @command_commas : Set(Int32)
+    # Names the parser read as command calls. Whether `x -1` subtracts or calls
+    # depends on the locals in scope, which the source alone does not show.
+    @command_name_starts : Set(Int64)
+    # The colon of `f x : Int32` declares a local, while the one of
+    # `a ? f x : 2` ends the arguments of `f`.
+    @typed_local_starts : Set(Int64)
     @occurrences_by_key : Hash(Int64, NamedCallArgumentsOccurrenceFact)
     @do_body_ranges : Array(NamedCallArgumentsDoBodyRange)
     @expression_start_cache : Hash(Int32, Int32?)
@@ -442,6 +450,7 @@ module AdamasV2
       @annotation_definition_ends = {} of Tuple(Int64, Int64) => SourceSpan
       @calls_by_span = {} of Tuple(Int64, Int64) => NamedCallArgumentsCallFact
       @command_calls_by_span = {} of Tuple(Int64, Int64) => CommandNamedCallFact
+      @command_commas = Set(Int32).new
       @occurrences_by_key = {} of Int64 => NamedCallArgumentsOccurrenceFact
       @do_body_ranges = [] of NamedCallArgumentsDoBodyRange
       @expression_start_cache = {} of Int32 => Int32?
@@ -452,7 +461,10 @@ module AdamasV2
       @aggregate_field_name_spans = Set(Tuple(Int64, Int64, String)).new
       @aggregate_union_header_spans = Set(Tuple(Int64, Int64)).new
       @out_argument_starts = candidate_nodes.try(&.select(&.kind.out_argument?).map(&.span.start_byte).to_set) || Set(Int64).new
+      @command_name_starts = Set(Int64).new
+      @typed_local_starts = candidate_nodes.try(&.select(&.kind.typed_local_declaration?).map(&.span.start_byte).to_set) || Set(Int64).new
       if nodes = candidate_nodes
+        index_command_name_starts(nodes)
         index_aggregate_field_name_spans(nodes)
         index_aggregate_union_header_spans(nodes)
       end
@@ -756,6 +768,7 @@ module AdamasV2
     end
 
     private def reset_scope_indexes : Nil
+      @command_commas.clear
       @matching_delimiter.clear
       @declaration_parameter_openings.clear
       @expression_start_cache.clear
@@ -1199,27 +1212,17 @@ module AdamasV2
       end
       return if heads.empty?
 
-      comma_owners = {} of Int32 => Int32
-      @tokens.each_with_index do |token, index|
-        next unless token.text == ","
-        comma_index = index.to_i32
-        owner = nil.as(Int32?)
-        heads.each do |head|
-          next unless head.token_index < comma_index && head.delimiter_depth == depths[comma_index] &&
-                      head.do_context == command_do_context_at(token.start_byte) &&
-                      command_head_active_before?(head, comma_index, depths)
-          owner = head.token_index if owner.nil? || head.token_index > owner.not_nil!
-        end
-        comma_owners[comma_index] = owner.not_nil! if owner
-      end
-
+      # Inner calls come first: a comma or a block belongs to the nearest command
+      # call, and the arguments of the outer call go on after that block.
       raw_ends = {} of Int32 => Int32
-      heads.each do |head|
-        raw_ends[head.token_index] = command_raw_end_index(head, depths)
+      comma_owners = {} of Int32 => Int32
+      block_owners = {} of Int32 => CommandNamedCallHead
+      heads.reverse_each do |head|
+        raw_ends[head.token_index] = command_arguments_end(head, depths, comma_owners, block_owners)
       end
-      do_owners = command_do_block_owners(heads, raw_ends, depths)
-      heads_by_index = {} of Int32 => CommandNamedCallHead
-      heads.each { |head| heads_by_index[head.token_index] = head }
+      comma_owners.each do |comma_index, owner|
+        @command_commas << comma_index if @command_name_starts.includes?(@tokens[owner].start_byte)
+      end
 
       heads.each do |head|
         own_commas = comma_owners.select { |_, owner| owner == head.token_index }.keys.sort
@@ -1236,21 +1239,7 @@ module AdamasV2
         segment_ends << raw_end if segment_starts.size > segment_ends.size
         next if segment_ends.empty?
 
-        # The enclosing call span ends with its final direct argument. If that
-        # argument's value is a nested command call, source-owned block tokens
-        # consumed by that value extend the enclosing argument span as well.
-        final_start = segment_starts.last
         final_end = segment_ends.last
-        final_end = command_nested_value_end(
-          final_start,
-          final_end,
-          heads_by_index,
-          raw_ends,
-          do_owners,
-          depths,
-        )
-        segment_ends[segment_ends.size - 1] = final_end
-
         argument_count = segment_ends.size.to_i32
         call_end_byte = if final_end > head.token_index + 1
                           @tokens[final_end - 1].end_byte
@@ -1276,14 +1265,6 @@ module AdamasV2
         segment_starts.each_with_index do |segment_start, argument_index|
           segment_end = segment_ends[argument_index]?
           next unless segment_end
-          segment_end = command_nested_value_end(
-            segment_start,
-            segment_end.not_nil!,
-            heads_by_index,
-            raw_ends,
-            do_owners,
-            depths,
-          )
           before = named_facts.size
           append_named_segment(
             named_facts,
@@ -1309,7 +1290,7 @@ module AdamasV2
     private def command_named_head_at(index : Int32, depths : Array(Int32)) : CommandNamedCallHead?
       token = @tokens[index]?
       return nil unless token && command_expression_call_name_at(index)
-      return nil if definition_name_token?(index) || token.text.in?("def", "fun", "macro")
+      return nil if definition_name_token?(index) || token.text.in?("def", "fun", "macro") && !member_token?(index)
       # Exact input-type markers can precede another parameter and its colon.
       return nil if adamas_type_marker?(token)
       # `f(out x, b: 1)`: the marker starts an argument and calls nothing.
@@ -1350,6 +1331,14 @@ module AdamasV2
       )
     end
 
+    private def index_command_name_starts(nodes : Array(SyntaxNode)) : Nil
+      nodes.each do |node|
+        next unless node.kind.call? && (name_span = node.name_span)
+        next unless node.call_form.in?(CallForm::ImplicitArguments, CallForm::ReceiverCommandArguments)
+        @command_name_starts << name_span.start_byte
+      end
+    end
+
     private def adamas_type_marker?(token : NamedCallArgumentsToken) : Bool
       token.text.in?("type", "of") && @adamas_type_syntax_starts.try(&.includes?(token.start_byte)) == true
     end
@@ -1371,6 +1360,12 @@ module AdamasV2
       return true if following.identifier && (!KEYWORDS.includes?(following.text) ||
                      ContextualNameGrammar.command_argument_keyword_spelling?(following.text))
       return true if following.text == "&."
+
+      if following.text.in?("-", "+", "*")
+        operand = @tokens[index + 2]?
+        return operand != nil && following.end_byte == operand.not_nil!.start_byte &&
+          @command_name_starts.includes?(@tokens[index].start_byte)
+      end
 
       if following.text == "&"
         operand = @tokens[index + 2]?
@@ -1424,49 +1419,57 @@ module AdamasV2
         .sort
     end
 
-    private def command_head_active_before?(head : CommandNamedCallHead, target_index : Int32, depths : Array(Int32)) : Bool
-      cursor = head.argument_start_index
-      while cursor < target_index
-        token = @tokens[cursor]
-        if depths[cursor] > head.delimiter_depth
-          cursor += 1
-          next
-        end
-        return false if depths[cursor] < head.delimiter_depth
-        return false unless command_do_context_at(token.start_byte) == head.do_context
-        return false if command_boundary?(cursor)
-        if token.line_before
-          previous = @tokens[cursor - 1]?
-          return false unless previous && (previous.logical_operator? || previous.text.in?(",", "+", "-", "*", "/", "//", "&+", "&-", "&*", "=", "=>", "?", ":"))
-        end
-        if body_end = @body_end_by_opener[cursor]?
-          return false if target_index <= body_end
-          cursor = body_end
-        end
-        cursor += 1
-      end
-      cursor > head.argument_start_index
-    end
-
-    private def command_raw_end_index(head : CommandNamedCallHead, depths : Array(Int32)) : Int32
+    private def command_arguments_end(
+      head : CommandNamedCallHead,
+      depths : Array(Int32),
+      comma_owners : Hash(Int32, Int32),
+      block_owners : Hash(Int32, CommandNamedCallHead),
+    ) : Int32
       cursor = head.argument_start_index
       last = head.token_index
+      open_conditionals = 0
+      shorthand = false
       while cursor < @tokens.size
         token = @tokens[cursor]
         if depths[cursor] < head.delimiter_depth || command_do_context_at(token.start_byte) != head.do_context
           break
         end
         if depths[cursor] == head.delimiter_depth
-          break if command_boundary?(cursor)
+          if command_boundary?(cursor)
+            break unless token.text == "do"
+            # A call with a receiver leaves the block to the call around it,
+            # but the body of a shorthand block such as `&.y` keeps it.
+            owner = block_owners[cursor.to_i32]?
+            if !shorthand && (owner.nil? || owner.call_form.receiver_command_arguments?)
+              block_owners[cursor.to_i32] = head
+              break
+            end
+            break unless block_end = command_do_block_end_index(cursor.to_i32)
+            last = block_end - 1
+            cursor = block_end
+            next
+          end
           if token.line_before
             previous = @tokens[cursor - 1]?
             break unless previous && (previous.logical_operator? || previous.text.in?(",", "+", "-", "*", "/", "//", "&+", "&-", "&*", "=", "=>", "?", ":"))
           end
           break if command_postfix_condition?(head, cursor.to_i32)
-          if token.text == "{" && cursor > head.argument_start_index && command_token_can_end_expression?(@tokens[cursor - 1]?) &&
-             !command_argument_brace_block?(head, cursor.to_i32)
-            break
+          # In `a ? f 1 : 2` the colon ends the arguments of `f`.
+          if token.text == "?"
+            open_conditionals += 1
+          elsif conditional_colon?(head, cursor.to_i32)
+            break if open_conditionals == 0
+            open_conditionals -= 1
           end
+          if token.text == "{" && cursor > head.argument_start_index && command_value_ends_at?(cursor.to_i32 - 1) &&
+             !command_argument_brace_block?(head, cursor.to_i32)
+            unless block_owners.has_key?(cursor.to_i32)
+              block_owners[cursor.to_i32] = head
+              break
+            end
+          end
+          comma_owners[cursor.to_i32] ||= head.token_index if token.text == ","
+          shorthand ||= token.text == "&."
         end
 
         if token.text.in?("(", "[", "{", "@[")
@@ -1492,11 +1495,26 @@ module AdamasV2
       text == ";" || text.in?("do", "end", "else", "elsif", "rescue", "ensure", "when") && scope_keyword_at?(index)
     end
 
+    private def conditional_colon?(head : CommandNamedCallHead, index : Int32) : Bool
+      return false if @tokens[index].text != ":" || symbol_name_token?(index + 1)
+      value = @tokens[index - 1]
+      !@typed_local_starts.includes?(value.start_byte) && !command_label_name?(head, index - 1)
+    end
+
+    # The word of a label such as `a:` starts an argument of a command call. In
+    # `x ? a: b` the word is a value, and so is the constant in `x ? f A: b`.
+    private def command_label_name?(head : CommandNamedCallHead, index : Int32) : Bool
+      name = @tokens[index]
+      return false unless name.identifier && name.end_byte == @tokens[index + 1].start_byte
+      return false if name.text[0].ascii_uppercase?
+      index == head.argument_start_index || @tokens[index - 1].text == "," || command_value_ends_at?(index - 1)
+    end
+
     # `foo a: 1 if ready` guards the whole call, so its arguments end before `if`.
     private def command_postfix_condition?(head : CommandNamedCallHead, index : Int32) : Bool
       token = @tokens[index]
       token.text.in?("if", "unless") && !token.line_before && index > head.argument_start_index &&
-        command_token_can_end_expression?(@tokens[index - 1]?)
+        command_value_ends_at?(index - 1)
     end
 
     # Crystal attaches a brace block to the call right before it, so the block in
@@ -1510,79 +1528,31 @@ module AdamasV2
         name = @tokens[name_index]?
         return false unless name && name.end_byte == @tokens[opening_index].start_byte
       end
-      name_index >= head.argument_start_index && command_expression_call_name_at(name_index)
+      return false if name_index < head.argument_start_index || out_argument_name?(name_index)
+      return false if symbol_name_token?(name_index) && global_path_prefix?(name_index - 1)
+      previous = name_index > 0 ? @tokens[name_index - 1].text : ""
+      # `A::B { 1 }` is a collection literal of that type.
+      previous.in?(".", "&.") || previous == "::" && name_index == brace_index - 1 || command_expression_call_name_at(name_index)
+    end
+
+    # `type if b` and `x.end if b` end a value with a word that is a keyword
+    # elsewhere.
+    private def command_value_ends_at?(index : Int32) : Bool
+      command_token_can_end_expression?(@tokens[index]?) || keyword_spelled_value?(index)
     end
 
     private def command_token_can_end_expression?(token : NamedCallArgumentsToken?) : Bool
       return false unless token
-      return true if token.text == "<literal>" || token.text.in?("true", "false", "nil", "self", ")", "]", "}", "end")
+      return true if token.text == "<literal>" || token.text.in?("true", "false", "nil", "self", "yield", ")", "]", "}", "end")
       token.identifier && !KEYWORDS.includes?(token.text)
-    end
-
-    private def command_do_block_owners(
-      heads : Array(CommandNamedCallHead),
-      raw_ends : Hash(Int32, Int32),
-      depths : Array(Int32),
-    ) : Hash(Int32, Int32)
-      owners = {} of Int32 => Int32
-      @tokens.each_with_index do |token, index|
-        block_index = index.to_i32
-        next unless token.text == "do" && scope_keyword_at?(block_index)
-        owner = nil.as(Int32?)
-        heads.each do |head|
-          next unless head.token_index < block_index && raw_ends[head.token_index]? == block_index &&
-                      head.delimiter_depth == depths[block_index] &&
-                      head.do_context == command_do_context_at(token.start_byte) &&
-                      command_head_active_before?(head, block_index, depths)
-          owner = head.token_index if owner.nil? || head.token_index > owner.not_nil!
-        end
-        owners[block_index] = owner.not_nil! if owner
-      end
-      owners
-    end
-
-    private def command_nested_value_end(
-      segment_start : Int32,
-      segment_end : Int32,
-      heads_by_index : Hash(Int32, CommandNamedCallHead),
-      raw_ends : Hash(Int32, Int32),
-      do_owners : Hash(Int32, Int32),
-      depths : Array(Int32),
-    ) : Int32
-      root_index = command_value_root_index(segment_start, segment_end)
-      return segment_end unless root_index
-      root = root_index.not_nil!
-      if child = heads_by_index[root]?
-        child_end = raw_ends[child.token_index]?
-        if child_end && child_end == segment_end
-          if do_owners.any? { |block_index, owner| owner == child.token_index && block_index == segment_end }
-            return command_do_block_end_index(segment_end) || segment_end
-          end
-          if @tokens[segment_end]?.try(&.text) == "{" && depths[segment_end]? == child.delimiter_depth
-            closing = @matching_delimiter[segment_end]?
-            return closing.not_nil! + 1 if closing
-          end
-        end
-      end
-      segment_end
     end
 
     private def command_expression_call_name_at(index : Int32) : Bool
       token = @tokens[index]?
       return false unless token && call_name_token?(index) && (token.identifier || token.text == "~")
-      !KEYWORDS.includes?(token.text) || ContextualNameGrammar.ordinary_local_keyword?(LexTokenKind::Keyword, token.text)
-    end
-
-    private def command_value_root_index(segment_start : Int32, segment_end : Int32) : Int32?
-      return nil if segment_start >= segment_end
-      key = @tokens[segment_start]?
-      colon = @tokens[segment_start + 1]?
-      if key && key.identifier && colon && colon.text == ":" && key.end_byte == colon.start_byte
-        value_start = segment_start + 2
-        value_start < segment_end ? value_start : nil
-      else
-        segment_start
-      end
+      # Any word names a method after a dot, as in `x.end 1`.
+      index > 0 && @tokens[index - 1].text.in?(".", "&.") ||
+        !KEYWORDS.includes?(token.text) || ContextualNameGrammar.ordinary_local_keyword?(LexTokenKind::Keyword, token.text)
     end
 
     private def command_do_block_end_index(do_index : Int32) : Int32?
@@ -1720,6 +1690,7 @@ module AdamasV2
     private def command_call_owns_comma?(index : Int32, opening_index : Int32, closing_index : Int32) : Bool
       token = @tokens[index]?
       return false unless token && token.text == ","
+      return true if @command_commas.includes?(index)
       opening = @tokens[opening_index]?
       closing = @tokens[closing_index]?
       return false unless opening && opening.text == "(" && closing && closing.text == ")"
@@ -1817,7 +1788,7 @@ module AdamasV2
       receiver_child_offset : Int32,
       trailing_comma_after : Bool,
     ) : Nil
-      return if segment_start >= segment_end
+      return if segment_start + 1 >= segment_end
       key = @tokens[segment_start]?
       colon = @tokens[segment_start + 1]?
       # A typed local can put a colon after an identifier inside a call
@@ -2045,6 +2016,10 @@ module AdamasV2
       return false unless token.identifier
       member_token?(index) || symbol_name_token?(index) && global_path_prefix?(index - 1) ||
         ContextualNameGrammar.ordinary_local_keyword_spelling?(token.text)
+    end
+
+    private def out_argument_name?(index : Int32) : Bool
+      index > 0 && out_argument_marker?(@tokens[index - 1])
     end
 
     private def symbol_name_token?(index : Int32) : Bool

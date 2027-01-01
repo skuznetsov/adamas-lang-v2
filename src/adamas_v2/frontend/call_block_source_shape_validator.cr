@@ -174,17 +174,22 @@ module AdamasV2
       !byte.in?(0x2f_u8, 0x3d_u8, 0x09_u8, 0x0a_u8, 0x0b_u8, 0x0c_u8, 0x0d_u8, 0x20_u8)
     end
 
+    # Inside the arguments of a command call a `do` block belongs to the
+    # innermost command call without a receiver: `f g 1 do … end` gives it to
+    # `g`. Calls with a receiver, with parentheses or without arguments leave
+    # the block to the call around them. In `f &.y do … end` it belongs to `.y`.
     private def valid_deferred_do_boundary?(node : SyntaxNode, deferred : Bool) : Bool
       if node.kind.call_with_block?
         return false unless node.children.size == 2
         call = node_for(node.children[0])
         block = node_for(node.children[1])
-        return false if deferred && do_end_block?(block)
+        return false if deferred && do_end_block?(block) && !call.call_form.try(&.implicit_arguments?)
         return valid_deferred_do_boundary?(call, deferred) && valid_deferred_do_boundary?(block, false)
       end
 
       if node.kind.in?(SyntaxNodeKind::ExpressionsParen, SyntaxNodeKind::InterpolatedString,
-           SyntaxNodeKind::StringInterpolationExpression, SyntaxNodeKind::NamedArgument, SyntaxNodeKind::Block)
+           SyntaxNodeKind::StringInterpolationExpression, SyntaxNodeKind::ShorthandBlock, SyntaxNodeKind::Block,
+           SyntaxNodeKind::Yield)
         return node.children.all? { |ref| valid_deferred_do_boundary?(node_for(ref), false) }
       end
 

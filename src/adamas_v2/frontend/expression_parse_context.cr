@@ -51,6 +51,10 @@ module AdamasV2
         @macro_statement_continuation, @ternary_arm, @argument_root_byte, true)
     end
 
+    def defers_do_blocks? : Bool
+      @boundary.defer_to_enclosing_call?
+    end
+
     def defer_noncall_brace_to_enclosing_call? : Bool
       @defer_noncall_brace_to_enclosing_call
     end

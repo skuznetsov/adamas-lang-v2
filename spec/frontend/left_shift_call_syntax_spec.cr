@@ -169,15 +169,25 @@ describe "bounded binary left-shift syntax" do
     end
   end
 
-  it "does not claim method definitions or block-bound shift expressions" do
+  it "gives a block after a shift expression to its right operand" do
     [
-      "components << value do\n  value\nend",
-      "components << value { value }",
+      "components << build do\n  value\nend",
+      "components << build { value }",
     ].each do |expression|
       result = left_shift_parse(expression)
-      result.status.should_not eq(AdamasV2::ParseStatus::Complete), expression
-      result.tree.should be_nil, expression
+      result.status.should eq(AdamasV2::ParseStatus::Complete), "#{expression}: #{result.issue.try(&.message)}"
+      tree = result.tree.not_nil!
+      with_block = tree.nodes.select(&.kind.call_with_block?)
+      with_block.size.should eq(1), expression
+      tree.resolve(with_block.first.children.first).name.should eq("build"), expression
+      shift = tree.nodes.find { |node| node.kind.call? && node.name == "<<" }.not_nil!
+      shift.children.last.should eq(with_block.first.ref), expression
     end
+
+    # Crystal reads a call here too, although `value` is a local variable.
+    result = left_shift_parse("components << value do\n  value\nend")
+    result.status.should eq(AdamasV2::ParseStatus::Unsupported), result.issue.try(&.message)
+    result.tree.should be_nil
   end
 
   it "preserves shift precedence inside an unparenthesized command named argument" do

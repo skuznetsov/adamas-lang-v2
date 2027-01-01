@@ -52,6 +52,18 @@ private def command_named_shape(tree : AdamasV2::SyntaxTree, ref : AdamasV2::Nod
   "#{label}(#{node.children.map { |child| command_named_shape(tree, child) }.join(" ")})"
 end
 
+private def command_named_tree(revision : AdamasV2::SourceRevision, rows) : AdamasV2::SyntaxTree
+  arena = AdamasV2::ArenaId.create(revision, "command-named-forged")
+  nodes = rows.map_with_index do |(node, span, children), index|
+    AdamasV2::SyntaxNode.new(
+      AdamasV2::NodeRef.new(arena, index.to_i64), node.kind, span, node.name, node.value,
+      children.map { |child| AdamasV2::NodeRef.new(arena, child.to_i64) }, node.call_form, node.name_span,
+      false, false, false, nil, node.end_span, nil, node.block_parameters, node.header_span
+    )
+  end.to_a
+  AdamasV2::SyntaxTree.new(revision, arena, nodes.last.ref, nodes)
+end
+
 describe "command-call named arguments" do
   it "preserves direct and receiver command argument order and named source spans" do
     source = <<-CRYSTAL
@@ -370,11 +382,118 @@ describe "command-call named arguments" do
     end
   end
 
-  # The braces after a local variable make it a call in Crystal, and this parser
-  # keeps it a variable. Such a source must not give the block to the outer call.
-  it "never moves the block of a local variable name to the outer call" do
-    {"b = 1\nfoo a: b { 1 }", "c = 1\nfoo a: b + c { 1 }"}.each do |source|
-      expect_raises(ArgumentError) { command_named_parse(source, "brace-after-local") }
+  it "reads braces after a local variable name as a call with a block" do
+    {
+      {"b = 1\nfoo a: b { 1 }", "Expressions(Assign(b 1) foo(a(CallWithBlock(b Block(1)))))"},
+      {"c = 1\nfoo a: b + c { 1 }", "Expressions(Assign(c 1) foo(a(+(b CallWithBlock(c Block(1))))))"},
+    }.each_with_index do |(source, expected), index|
+      command_named_shape(source, "brace-after-local-#{index}").should eq(expected), source
+    end
+  end
+
+  # Every expected shape below is the reading of pinned Crystal.
+  it "gives a do block to the innermost command call without a receiver" do
+    {
+      {"f g 1 do\n  3\nend", "f(CallWithBlock(g(1) Block(3)))"},
+      {"f a: g 1 do\n  3\nend", "f(a(CallWithBlock(g(1) Block(3))))"},
+      {"f r.g 1 do\n  3\nend", "CallWithBlock(f(g(r 1)) Block(3))"},
+      {"f g(1) do\n  3\nend", "CallWithBlock(f(g(1)) Block(3))"},
+      {"f g do\n  3\nend", "CallWithBlock(f(g) Block(3))"},
+      {"r.f g 1 do\n  3\nend", "f(r CallWithBlock(g(1) Block(3)))"},
+      {"r.f s.g 1 do\n  3\nend", "CallWithBlock(f(r g(s 1)) Block(3))"},
+      {"w(f 1, 2 do\n  3\nend, k: 4)", "w(CallWithBlock(f(1 2) Block(3)) k(4))"},
+      {"w(f a: g 1 do\n  3\nend, k: 4)", "w(f(a(CallWithBlock(g(1) Block(3))) k(4)))"},
+      {"while f 1 do\n  2\nend\n  3\nend", "While(CallWithBlock(f(1) Block(2)) 3)"},
+      {"until r.f 1 do\n  2\nend\n  3\nend", "Until(CallWithBlock(f(r 1) Block(2)) 3)"},
+    }.each_with_index do |(source, expected), index|
+      command_named_shape(source, "do-owner-#{index}").should eq(expected), source
+    end
+  end
+
+  it "rejects a tree that gives the do block to a nested call with a receiver" do
+    source = "f r.g a do\n  b\nend"
+    result = command_named_parse(source, "forged-do-owner")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    nodes = result.tree.not_nil!.nodes
+    receiver, argument, inner, outer, body, block, whole = nodes[0], nodes[1], nodes[2], nodes[3], nodes[4], nodes[5], nodes[6]
+    {inner.name, outer.name, block.kind.block?, whole.kind.call_with_block?}.should eq({"g", "f", true, true})
+
+    # The parsed tree passes when rebuilt node by node.
+    command_named_tree(result.revision, {
+      {receiver, receiver.span, [] of Int32}, {argument, argument.span, [] of Int32}, {inner, inner.span, [0, 1]},
+      {outer, outer.span, [2]}, {body, body.span, [] of Int32}, {block, block.span, [4]}, {whole, whole.span, [3, 5]},
+    }).nodes.size.should eq(7)
+
+    inner_whole = AdamasV2::SourceSpan.new(result.revision, inner.span.start_byte, whole.span.end_byte)
+    expect_raises(ArgumentError, "Call form or arity does not match the bounded grammar") do
+      command_named_tree(result.revision, {
+        {receiver, receiver.span, [] of Int32}, {argument, argument.span, [] of Int32}, {inner, inner.span, [0, 1]},
+        {body, body.span, [] of Int32}, {block, block.span, [3]}, {whole, inner_whole, [2, 4]},
+        {outer, whole.span, [5]},
+      })
+    end
+
+    # The same arrangement is the right one when the nested call has no receiver.
+    plain = command_named_parse("f g a do\n  b\nend", "forged-do-owner-plain")
+    plain.status.should eq(AdamasV2::ParseStatus::Complete), plain.issue.try(&.message)
+    nodes = plain.tree.not_nil!.nodes
+    argument, inner, body, block, whole, outer = nodes[0], nodes[1], nodes[2], nodes[3], nodes[4], nodes[5]
+    command_named_tree(plain.revision, {
+      {argument, argument.span, [] of Int32}, {inner, inner.span, [0]}, {body, body.span, [] of Int32},
+      {block, block.span, [2]}, {whole, whole.span, [1, 3]}, {outer, outer.span, [4]},
+    }).nodes.size.should eq(6)
+  end
+
+  it "leaves a do block after a shorthand call to that call" do
+    result = command_named_parse("f g &.y do\n  3\nend", "do-after-shorthand")
+    result.status.should eq(AdamasV2::ParseStatus::Complete), result.issue.try(&.message)
+    tree = result.tree.not_nil!
+    with_block = tree.nodes.select(&.kind.call_with_block?)
+    with_block.map { |node| tree.resolve(node.children.first).name }.should eq(["y"])
+  end
+
+  it "refuses a block after a command Yield" do
+    {
+      {"def m\n  yield do\n  end\nend", AdamasV2::ParseStatus::Rejected},
+      {"def m\n  x = yield { 3 }\nend", AdamasV2::ParseStatus::Unsupported},
+      {"def m\n  f 1, yield 2 do\n  end\nend", AdamasV2::ParseStatus::Unsupported},
+    }.each_with_index do |(source, status), index|
+      result = command_named_parse(source, "yield-block-#{index}")
+      result.status.should eq(status), "#{source.inspect}: #{result.issue.try(&.message)}"
+      result.tree.should be_nil
+    end
+  end
+
+  it "gives the arguments after a comma to the nearest command call" do
+    {
+      {"w(k: 4, l: f 1, 2)", "w(k(4) l(f(1 2)))"},
+      {"w(f 1, 2, k: 4)", "w(f(1 2 k(4)))"},
+      {"f a: :s { 3 }", "CallWithBlock(f(a(s)) Block(3))"},
+      {"f a: x.end { 3 }", "f(a(CallWithBlock(end(x) Block(3))))"},
+      {"f r.end k: 1, l: 2", "f(end(r k(1) l(2)))"},
+      {"f b: 1, c: of if 1", "If(1 f(b(1) c(of)) Nop)"},
+      {"f -1, b: 2", "f(-1 b(2))"},
+      {"w(x ? y -1 : 2, m: 3)", "w(Ternary(x y(-1) 2) m(3))"},
+      {"x ? f y, a: 1: 2", "Ternary(x f(y a(1)) 2)"},
+      {"x ? f A: 2", "Ternary(x f(Path(A)) 2)"},
+      {"f x ? g k: 1 : 3, k: 3", "f(Ternary(x g(k(1)) 3) k(3))"},
+    }.each_with_index do |(source, expected), index|
+      command_named_shape(source, "comma-owner-#{index}").should eq(expected), source
+    end
+  end
+
+  it "never silently misreads the forms it leaves out" do
+    {
+      "w(f a: self { 3 }, k: 4)",
+      "f 1, yield g do\n  3\nend",
+      "w(f 1, 2,)",
+      "f \"a\": 1",
+      "x ? f \"a\" : 2",
+      "x = x { 3 }",
+    }.each_with_index do |source, index|
+      result = command_named_parse(source, "left-out-#{index}")
+      result.status.should eq(AdamasV2::ParseStatus::Unsupported), "#{source}: #{result.issue.try(&.message)}"
+      result.tree.should be_nil
     end
   end
 

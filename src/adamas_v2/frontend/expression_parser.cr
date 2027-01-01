@@ -1170,8 +1170,9 @@ module AdamasV2
         expression = value.node_ref
         break unless expression
         cursor_before_attachment = @session.committed_cursor_position
-        attachment_context = if expression_parse_context.defer_noncall_brace_to_enclosing_call? &&
-                                (command_call_with_arguments?(expression) || receiver_command_call_with_arguments?(expression))
+        # In `f g 1 do … end` the block belongs to `g`, while in
+        # `f r.g 1 do … end` and `f g(1) do … end` it belongs to `f`.
+        attachment_context = if command_call_with_arguments?(expression)
                                expression_parse_context.fresh_expression_boundary
                              else
                                expression_parse_context
@@ -1329,6 +1330,9 @@ module AdamasV2
           @session.append(SyntaxNodeKind::BoolLiteral, token.span, value: token.value)
         when "self"
           @session.consume_item
+          if opening = token_after_gap.try { |following| following if following.kind.left_brace? }
+            @session.unsupported(opening.span, "a brace block after self is outside the expression slice")
+          end
           @session.append(SyntaxNodeKind::Var, token.span, name: token.value)
         when "nil"
           @session.consume_item
@@ -1560,7 +1564,7 @@ module AdamasV2
             unless valid_brace_call_callee?(expression_ref)
               node = @session.node_for(expression_ref)
               if expression_parse_context.defer_noncall_brace_to_enclosing_call? &&
-                 !node.kind.call? && !node.kind.call_with_block?
+                 !node.kind.call? && !node.kind.call_with_block? && !node.kind.path?
                 return expression
               end
               @session.unsupported(opening.span, "brace CallWithBlock requires an admitted call callee")
@@ -2236,10 +2240,18 @@ module AdamasV2
         end
         @session.skip_horizontal_and_comments
         delimiter = @session.current_token
+        if delimiter && delimiter.kind.colon? && @session.node_for(arguments.last).kind.in?(SyntaxNodeKind::StringLiteral, SyntaxNodeKind::InterpolatedString)
+          # Crystal reads the label `"a":` here even after an open `?`.
+          @session.unsupported(delimiter.span, "quoted named arguments are outside the command-call slice")
+        end
         break unless delimiter && delimiter.kind.comma?
 
         @session.consume_item
         skip_argument_layout
+        following = @session.current_token
+        if following && (following.kind.right_paren? || following.kind.right_bracket? || following.kind.right_brace?)
+          @session.unsupported(delimiter.span, "a trailing comma after command-call arguments is outside the command-call slice")
+        end
       end
       arguments
     end
@@ -2630,12 +2642,25 @@ module AdamasV2
 
       state = @session.binding_state(token.value)
       if state.try(&.initializing?)
+        following = token_after_gap
+        if following && (following.kind.left_brace? || (following.kind.keyword? && following.value == "do"))
+          @session.unsupported(token.span, "a call with a block inside the assignment to its own name is outside the local slice")
+        end
         @session.reject(token.span, ParseIssueCode::SelfInitialization, "#{token.value} is read before initialization")
-      elsif state.try(&.bound?)
+      elsif state.try(&.bound?) && !token_after_gap.try(&.kind.left_brace?)
+        # Crystal reads `x { … }` as a call with a block even when `x` is a local.
         @session.append(SyntaxNodeKind::Var, token.span, name: token.value)
       else
         @session.append(SyntaxNodeKind::Call, token.span, name: token.value, call_form: CallForm::Implicit, name_span: token.span)
       end
+    end
+
+    private def token_after_gap : ParseToken?
+      offset = 0
+      while (trivia = @session.raw_item_at(offset).as?(ParseTrivia)) && trivia.kind.horizontal_space?
+        offset += 1
+      end
+      @session.raw_item_at(offset).as?(ParseToken)
     end
 
     private def parse_name_atom(

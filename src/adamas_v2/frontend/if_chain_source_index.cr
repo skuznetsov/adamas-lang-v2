@@ -307,7 +307,6 @@ module AdamasV2
       previous_member_dot = false
       previous_symbol_colon = false
       expects_expression = true
-      statement_open_kind : String? = nil
       declaration_prefix : String? = nil
       definition_name_pending = false
 
@@ -329,14 +328,12 @@ module AdamasV2
         when 0x0a_u8
           statement_start = true
           expects_expression = true
-          statement_open_kind = nil
           definition_name_pending = false
           cursor += 1
         when 0x0d_u8
           if cursor + 1 < scope.end_byte && bytes[(cursor + 1).to_i32] == 0x0a_u8
             statement_start = true
             expects_expression = true
-            statement_open_kind = nil
             definition_name_pending = false
             cursor += 2
           else
@@ -344,7 +341,6 @@ module AdamasV2
             # not let a later token inherit a fabricated statement boundary.
             statement_start = false
             expects_expression = false
-            statement_open_kind = nil
             definition_name_pending = false
             cursor += 1
           end
@@ -370,7 +366,6 @@ module AdamasV2
         when 0x3b_u8
           statement_start = true
           expects_expression = true
-          statement_open_kind = nil
           definition_name_pending = false
           previous_member_dot = false
           previous_symbol_colon = false
@@ -437,16 +432,11 @@ module AdamasV2
             special_control_word = !definition_name_token && !parameter_name_token && word.in?("do", "elsif", "else", "end")
             expression_control = !definition_name_token && !parameter_name_token && bare_keyword && expects_expression && expression_control_keyword?(word)
             if bare_keyword && !definition_name_token && !parameter_name_token && (match_opener || statement_start || special_control_word || prefix_target || expression_control)
-              process_statement_keyword(word, word_start, cursor, stack, statement_open_kind, scope.start_byte, scope.end_byte)
+              process_statement_keyword(word, word_start, cursor, stack, scope.start_byte, scope.end_byte)
               if BLOCK_OPENERS.includes?(word)
-                statement_open_kind = word
                 definition_name_pending = word == "def"
               elsif word == "fun"
                 definition_name_pending = true
-              elsif word == "do"
-                statement_open_kind = "do"
-              elsif word.in?("elsif", "else", "end")
-                statement_open_kind = nil
               end
 
               if declaration_prefix == "visibility" && word == "abstract"
@@ -477,14 +467,12 @@ module AdamasV2
               # token eligible as a statement inside that body.
               statement_start = true
               expects_expression = true
-              statement_open_kind = nil
               declaration_prefix = nil
               definition_name_pending = false
             when 0x28_u8, 0x5b_u8
               statement_start = false
               expects_expression = true
               declaration_prefix = nil
-              statement_open_kind = nil
               definition_name_pending = false
             when 0x7d_u8, 0x29_u8, 0x5d_u8
               statement_start = false
@@ -515,7 +503,6 @@ module AdamasV2
       start_byte : Int64,
       end_byte : Int64,
       stack : Array(ControlFrame),
-      statement_open_kind : String?,
       scope_start_byte : Int64,
       scope_end_byte : Int64,
     ) : Nil
@@ -526,8 +513,9 @@ module AdamasV2
         # An ordinary name everywhere except directly inside a library.
         stack << ControlFrame.new(word, start_byte, end_byte, scope_start_byte, scope_end_byte) if stack.last?.try(&.kind) == "lib"
       when "do"
-        # Crystal's while ... do shares the While frame and has one final end.
-        stack << ControlFrame.new("do", start_byte, end_byte, scope_start_byte, scope_end_byte) unless statement_open_kind == "while"
+        # `while f 1 do … end` gives the block to the condition's call; a loop
+        # has no `do` of its own.
+        stack << ControlFrame.new("do", start_byte, end_byte, scope_start_byte, scope_end_byte)
       when "elsif"
         owner = stack.last?
         owner_start = nil.as(Int64?)

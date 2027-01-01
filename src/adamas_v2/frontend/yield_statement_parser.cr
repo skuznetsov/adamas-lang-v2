@@ -128,8 +128,9 @@ module AdamasV2
 
         refuse_out_argument!(token)
 
-        argument_context = expression_context.fresh_expression_boundary
-        argument_context = argument_context.with_argument_root_byte(item.span.start_byte)
+        # Inside a command call, leave a `do` that no argument owns in place so
+        # that it can be refused below.
+        argument_context = expression_context.with_argument_root_byte(item.span.start_byte)
         argument = @parse_argument.call(context, argument_context)
         children << argument
 
@@ -153,6 +154,11 @@ module AdamasV2
           next
         end
         break
+      end
+
+      if expression_context.defers_do_blocks? && (block = @session.current_item.as?(ParseToken)) &&
+         block.kind.keyword? && block.value == "do"
+        @session.unsupported(block.span, "a do block after a command Yield inside a command call is outside the Yield slice")
       end
 
       last = children.last || @session.unsupported(first.span, "command Yield requires a positional argument")
@@ -198,6 +204,9 @@ module AdamasV2
       token = following.as?(ParseToken)
       return nil unless token
       return nil if token.kind.keyword? && token.value.in?("if", "unless", "while", "until")
+      if token.kind.keyword? && token.value == "do"
+        @session.reject(token.span, ParseIssueCode::UnexpectedToken, "a Yield cannot own a do block")
+      end
 
       # Tight unary + and - are command arguments (for example `yield -1`),
       # while tight splat and block forms remain outside this representation.
@@ -213,7 +222,7 @@ module AdamasV2
       starts_command_argument = case token.kind
                                 when .identifier?, .underscore?, .constant?, .integer_literal?, .float_literal?, .string_literal?,
                                      .char_literal?, .instance_variable?, .class_variable?, .left_paren?,
-                                     .left_brace?, .left_bracket?, .proc_arrow?
+                                     .left_bracket?, .proc_arrow?
                                   true
                                 when .keyword?
                                   token.value.in?("pointerof", "yield", "begin", "case", "true", "false", "self", "nil")
