@@ -120,9 +120,15 @@ module AdamasV2
     end
 
     # Keep the original ceiling for existing method shapes. Multiple link
-    # guards pay for every source arm and every feasible projected path.
+    # guards pay for every source arm and every feasible projected path. A
+    # call pays for the whole body of the called method, so a method that
+    # calls more than single field reads needs more.
     private def self.default_operation_limit(ir : ProjectNativeInstanceMethodIR) : Int32
       seen = false
+      return 1024 if ir.operations.any? do |op|
+                       target = op.scalar_call.try(&.target)
+                       target && target.int32_body? && !target.projected_scalar_read
+                     end
       ir.operations.each do |op|
         if choice = op.return_choice || op.scalar_call.try(&.choice)
           return 256 if seen || choice.then_choice || choice.else_choice

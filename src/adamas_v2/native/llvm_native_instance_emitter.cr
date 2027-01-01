@@ -274,6 +274,9 @@ module AdamasV2
         operations.compact_map(&.local_slot).uniq!.each do |slot|
           @lines << "  #{local_slot(slot)} = alloca i32, align 4"
         end
+        operations.compact_map { |operation| operation.receiver_id if image_call(operation) }.uniq!.each do |id|
+          @lines << "  #{receiver_image(id)} = alloca %#{type_name(sites[id])}, align 8"
+        end
         loops = [] of String
         facts = NativeInstanceIntegerRanges.find(ir) if @use_ranges
         checked_positions = {} of ProjectNativeInstanceIROperation => String
@@ -328,12 +331,8 @@ module AdamasV2
               emit_field_store(planned, field, field_pointer, value(values, operation.left_id))
               next
             end
-            field_layout = planned.layout.field_alignment_bytes[field.index]? ||
-                           raise NativeInstanceEmissionError.new("InvalidFieldLayout", "field layout has no alignment entry")
             result = value_name(operation.result_id || raise NativeInstanceEmissionError.new("MissingResult", "field read has no SSA result"))
-            loaded = field.value_type.kind.bool? ? "#{result}_field" : result
-            @lines << "  #{loaded} = load #{field_carrier(field.value_type)}, ptr #{field_pointer}, align #{field_layout}"
-            @lines << "  #{result} = zext i1 #{loaded} to i32" if field.value_type.kind.bool?
+            emit_field_load(planned, field, field_pointer, result)
             values[operation.result_id.not_nil!] = result
           when .array_read?, .array_write?
             earlier = facts.try(&.positions[operation]?)
@@ -393,8 +392,8 @@ module AdamasV2
             receiver_id = operation.receiver_id || raise NativeInstanceEmissionError.new("MissingReceiver", "initializer has no receiver")
             next if virtual_allocation?(ir, receiver_id)
             # Keep reference initialization at its original point, including
-            # self edges. Only Int32 stores have a deferred materialization.
-            next if scalar_fields && field.value_type.kind.int32?
+            # self edges. Only scalar stores have a deferred materialization.
+            next if scalar_fields && field.value_type.scalar?
             if field.value_type.kind.int32_array?
               emit_zero_fill(sites[receiver_id], field, value(values, receiver_id), local_suffix(method_index, formals.size, receiver_id))
               next
@@ -432,10 +431,12 @@ module AdamasV2
               arguments = scalar_arguments(ir, values, call, result_id, method_index)
               values[result_id] = emit_forwarded_leaf(forwarded, sites[forwarded.receiver_id], pointers, values, arguments, method_index, operation, forwarded_writes, forwarded_merges)
             else
-              if virtual_allocation?(ir, operation.receiver_id.not_nil!)
+              if image = image_call(operation)
+                receiver = receiver_image(operation.receiver_id.not_nil!)
+                image_fields = emit_image_entries(image, sites[operation.receiver_id.not_nil!], receiver, result_id, values, forwarded_writes, forwarded_merges)
+              elsif virtual_allocation?(ir, operation.receiver_id.not_nil!)
                 raise NativeInstanceEmissionError.new("MissingForward", "virtual allocation has a non-forwarded local call")
-              end
-              if scalar_fields
+              elsif scalar_fields
                 source = scalar_fields.external_receiver(operation) ||
                          raise NativeInstanceEmissionError.new("MissingForward", "scalarized method has a non-forwarded local call")
                 receiver = value(values, source)
@@ -466,6 +467,11 @@ module AdamasV2
               end
               @lines << "  #{value_name(result_id)} = call i32 @#{@plan.method_symbol(call.target)}(#{arguments})"
               values[result_id] = value_name(result_id)
+              if image && image_fields
+                image.exits.each do |field|
+                  emit_field_load(sites[operation.receiver_id.not_nil!], field, image_fields[field], image_exit_name(operation, field))
+                end
+              end
             end
           when .call_factory?
             call = operation.factory_call || raise NativeInstanceEmissionError.new("MissingCall", "factory call has no sealed target")
@@ -737,6 +743,27 @@ module AdamasV2
       raise NativeInstanceEmissionError.new("MissingResult", "forwarded leaf has no return")
     end
 
+    private def image_call(operation : ProjectNativeInstanceIROperation) : NativeInstanceImageCall?
+      @field_schedule.try(&.image_calls[operation]?)
+    end
+
+    private def receiver_image(receiver_id : Int32) : String
+      "%receiver_image_#{receiver_id}"
+    end
+
+    private def image_exit_name(call : ProjectNativeInstanceIROperation, field : ProjectNativeInstanceField) : String
+      "%image_exit_#{call.result_id.not_nil!}_#{field.index}"
+    end
+
+    private def emit_image_entries(image, planned, pointer, call_id, caller_values, writes, merges) : Hash(ProjectNativeInstanceField, String)
+      pointers = {} of ProjectNativeInstanceField => String
+      image.entries.each do |field, source|
+        stored = forwarded_source_value(source, caller_values, writes, merges)
+        pointers[field] = emit_field_initialization(planned, field, pointer, stored, "image_#{call_id}")
+      end
+      pointers
+    end
+
     private def linked_scalar_name(call_id, index) : String
       index.zero? ? "%linked_scalar_#{call_id}" : "%linked_scalar_#{call_id}_#{index}"
     end
@@ -761,6 +788,8 @@ module AdamasV2
         merges.try(&.[source]?) || raise NativeInstanceEmissionError.new("MissingFieldMerge", "field merge has no dominating SSA value")
       elsif source.is_a?(NativeInstanceFieldWrite)
         writes.try(&.[{source.call, source.write}]?) || raise NativeInstanceEmissionError.new("MissingFieldWrite", "field write has no dominating SSA value")
+      elsif source.is_a?(NativeInstanceFieldExit)
+        image_exit_name(source.call, source.field)
       elsif source.kind.initialize_field?
         initializer_value(source, caller_values)
       else
@@ -1860,6 +1889,14 @@ module AdamasV2
         stored = narrow
       end
       @lines << "  store #{field_carrier(field.value_type)} #{stored}, ptr #{pointer}, align #{alignment}"
+    end
+
+    private def emit_field_load(planned : ProjectNativeInstancePlannedClass, field : ProjectNativeInstanceField, pointer : String, result : String) : Nil
+      alignment = planned.layout.field_alignment_bytes[field.index]? ||
+                  raise NativeInstanceEmissionError.new("InvalidFieldLayout", "field layout has no alignment entry")
+      loaded = field.value_type.kind.bool? ? "#{result}_field" : result
+      @lines << "  #{loaded} = load #{field_carrier(field.value_type)}, ptr #{pointer}, align #{alignment}"
+      @lines << "  #{result} = zext i1 #{loaded} to i32" if field.value_type.kind.bool?
     end
 
     private def emit_checked_arithmetic(intrinsic : String, left : String, right : String, result : String, scope : String) : Nil

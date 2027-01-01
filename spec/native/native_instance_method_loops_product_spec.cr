@@ -11,8 +11,9 @@ private def loop_text : String
   File.read(File.join(METHOD_LOOP_PROJECT, "main.cr"))
 end
 
-# Without a proof the schedule must not forward any read of the method.
-private def check_schedule(source : String, expected : Hash(String, Bool)) : Nil
+# The number of calls on stack images, or nil without a proof. Without a proof
+# the schedule must not change any operation of the method.
+private def check_schedule(source : String, expected : Hash(String, Int32?)) : Nil
   LoopBridge.with_scratch("method-loops-facts") do |scratch|
     File.write(File.join(scratch, "main.cr"), source)
     _, program = AdamasV2::SpecSupport::NativeInstanceProgram.build(scratch, "method-loops-facts")
@@ -20,10 +21,11 @@ private def check_schedule(source : String, expected : Hash(String, Bool)) : Nil
     plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, AdamasV2::NativeInstanceRuntimeFacts.load(path))
     schedule = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, LoopMode::ScalarReplaceLocalFields,
       max_escape_operations: 65536, max_field_operations: 65536)
-    expected.each do |name, known|
+    expected.each do |name, images|
       ir = plan.method_irs.find! { |entry| entry.method.name == name }
-      schedule.scalarized?(ir).should eq(known), name
-      ir.operations.any? { |operation| schedule.forwards.has_key?(operation) }.should be_false unless known
+      schedule.scalarized?(ir).should eq(!images.nil?), name
+      ir.operations.count { |operation| schedule.image_calls.has_key?(operation) }.should eq(images || 0), name
+      ir.operations.any? { |operation| schedule.forwards.has_key?(operation) }.should be_false unless images
     end
   end
 end
@@ -35,8 +37,8 @@ describe "ProductCompiler Int32 methods with loops" do
     end
   end
 
-  it "optimizes only the methods that call no loop" do
-    check_schedule(loop_text, {"straight" => true, "fresh" => false, "linked" => false, "made" => false})
+  it "passes a stack image to a called method with a loop unless the object escapes" do
+    check_schedule(loop_text, {"straight" => 0, "fresh" => 1, "linked" => 2, "made" => nil} of String => Int32?)
   end
 
   it "traps on overflow in a body, in a condition, and in a discarded sum" do

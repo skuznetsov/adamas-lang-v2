@@ -1958,8 +1958,10 @@ Foreign retention, publication and collector behavior have separate checks.
 The [optional instance schedule](OPTIMIZATION_SDD.md#local-field-forwarding)
 can reuse the most recently stored Int32 at each read. Query escape and
 field effects on the current sealed plan. Each query has a separate
-default budget per allocating method. The internal schedule allows 256
-operations for two or more link guards and retains 64 otherwise. An
+default budget per allocating method. The internal schedule allows 1024
+operations if the method calls one that does more than compute with one
+field read, because such a call pays for the whole called body. It allows
+256 for two or more link guards and retains 64 otherwise. An
 explicit limit overrides the default for that query. Include each
 allocation, one operation per initializer field, each call and the caller
 return. For M objects with N fields and K calls this costs
@@ -2370,8 +2372,18 @@ distinguishing negative controls on the emitted path.
 The separate `bdwgc-8.2.12-virtual-scalar-locals-v1` profile permits
 a completely scalar, method-private record to exist solely as SSA values
 when the internal `ScalarReplaceLocalFields` schedule proves every use.
-A virtual record has no physical address, allocation request, collector
-entry, null check or process root. This can change allocation ordinals,
+A virtual record has no heap address, allocation request, collector
+entry, null check or process root.
+
+A larger method runs as a function and needs an address for its receiver.
+For the time of that call the record has an image in the frame of the
+caller. The image gets every scalar field that the method can read or
+write, and the caller reads the written ones back after the call. Nothing
+else uses the image, it never holds a reference, and its address is not an
+identity of the object. A called method cannot store or return the address,
+because every such method already fails the escape proof.
+
+Virtual records can change allocation ordinals,
 exhaustion and collection timing compared with the scanned-instance
 profile. Checked arithmetic, evaluation order and source outputs remain
 obligations. Every surviving heap request retains all three runtime

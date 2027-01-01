@@ -556,8 +556,7 @@ as in a local. A method can read the field where a Bool local can stand, and
 assign it a value of the same forms. The field changes after the value is
 complete. `initialize` takes the first value from a parameter, and the argument
 of that parameter is `true` or `false`, in the main program and in a method that
-creates objects. An object with a Bool field keeps its place in memory: the field
-optimizer replaces only Int32 fields and links.
+creates objects. The field optimizer replaces Bool fields like Int32 fields.
 
 [Two Bool values have the operators](../spec/native/native_instance_bool_operators_product_spec.cr)
 `==`, `!=`, `&`, `|` and `^`. Unlike `&&` and `||`, these evaluate both sides,
@@ -1066,7 +1065,7 @@ The [virtual scalar contract](MEMORY_SDD.md#virtual-scalar-locals-experimental-p
 and its [graph extension](#eliminating-closed-local-graphs) allow the
 [schedule](../src/adamas_v2/native/native_instance_optimization.cr) to
 remove storage in `ScalarReplaceLocalFields`. The scalar case requires
-an Int32 result, only Int32 fields, a complete
+an Int32 result, only Int32 and Bool fields, a complete
 scoped `NoEscape` proof for every allocation and an exact field trace
 covering every local call. Check every invocation against the same
 method IR. A budget gap, finalizer, implicit base observer, thread
@@ -1076,7 +1075,18 @@ objects with strong links physical.
 
 Virtualize the whole allocating method or none of it. A method
 that calls another allocating method keeps its physical objects, but the
-callee can still be virtual. Compute scalar
+callee can still be virtual.
+
+[A called method can have loops, its own calls on `self`, early returns and Bool fields](../spec/native/native_instance_image_calls_product_spec.cr).
+The caller does not repeat such a method. It stores the known fields into
+a [stack image](MEMORY_SDD.md#virtual-scalar-locals-experimental-placement-contract),
+calls the function and loads the fields that the method can write. A field
+that only some paths write is stored before the call as well, so its old
+value survives on the other paths. A virtual receiver is the only case: a
+physical object already has an address, so its method still blocks the
+replacement of its fields.
+
+Compute scalar
 definitions, joins and checked operations in their original control
 flow, including checks whose results are discarded. Omit writebacks,
 allocation and the hidden root argument at both ends of the call.
@@ -1225,7 +1235,8 @@ The leaf can compute its result from that read with
 and it can lack the parameter. Forwarding repeats the whole computation in
 the caller on the stored value, including a division that traps. Other
 methods of the general Int32 lane stay calls, because they can loop or
-write.
+write. On a virtual receiver such a call works on a
+[stack image](../spec/native/native_instance_image_calls_product_spec.cr).
 
 Under `ScalarReplaceLocalFields`, replay the [ordered effects](MEMORY_SDD.md#local-field-forwarding-proof)
 against the most recent store to that holder and field, starting at

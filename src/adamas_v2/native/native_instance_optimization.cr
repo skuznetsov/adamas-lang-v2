@@ -23,7 +23,7 @@ module AdamasV2
     end
   end
 
-  alias NativeInstanceFieldSource = ProjectNativeInstanceIROperation | NativeInstanceFieldWrite | NativeInstanceFieldMerge
+  alias NativeInstanceFieldSource = ProjectNativeInstanceIROperation | NativeInstanceFieldWrite | NativeInstanceFieldMerge | NativeInstanceFieldExit
   alias NativeInstanceRequiredStores = Set(Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation))
   alias NativeInstanceLiveMerges = Hash(Tuple(ProjectNativeInstanceIROperation, ProjectNativeInstanceIROperation), Array(NativeInstanceFieldMerge))
 
@@ -34,6 +34,27 @@ module AdamasV2
     getter write : ProjectNativeInstanceIROperation
 
     protected def initialize(@call, @write)
+    end
+  end
+
+  # The value of a field after a call that can write it through a stack image.
+  class NativeInstanceFieldExit
+    getter call : ProjectNativeInstanceIROperation
+    getter field : ProjectNativeInstanceField
+
+    protected def initialize(@call, @field)
+    end
+  end
+
+  # A method with a loop, a call on `self` or a Bool field is not repeated in
+  # its caller. It runs as a function, and its virtual receiver has an image in
+  # the frame of the caller. The image gets every field that the method can
+  # read or write before the call, and it has no meaning after the call.
+  class NativeInstanceImageCall
+    getter entries : Hash(ProjectNativeInstanceField, NativeInstanceFieldSource)
+    getter exits : Array(ProjectNativeInstanceField)
+
+    protected def initialize(@entries, @exits)
     end
   end
 
@@ -291,6 +312,7 @@ module AdamasV2
 
   class NativeInstanceOptimizationResult
     getter forwards : Hash(ProjectNativeInstanceIROperation, NativeInstanceForwardedField)
+    getter image_calls : Hash(ProjectNativeInstanceIROperation, NativeInstanceImageCall)
 
     getter physical_root_count : Int32
     @physical_slots : Array(Int32?)?
@@ -308,6 +330,7 @@ module AdamasV2
       @materializations : Hash(ProjectNativeInstanceIROperation, Array(NativeInstanceFieldMaterialization))?,
       @virtualized : Set(ProjectNativeInstanceMethodIR)? = nil,
       @partial = {} of ProjectNativeInstanceMethodIR => Set(Int32),
+      @image_calls = {} of ProjectNativeInstanceIROperation => NativeInstanceImageCall,
       *,
       max_choice_visits : Int32 = NativeInstanceGraphLifetime::MAX_CHOICE_VISITS,
     )
@@ -638,6 +661,7 @@ module AdamasV2
       max_choice_visits : Int32 = NativeInstanceGraphLifetime::MAX_CHOICE_VISITS,
     ) : NativeInstanceOptimizationResult
       forwards = {} of ProjectNativeInstanceIROperation => NativeInstanceForwardedField
+      image_calls = {} of ProjectNativeInstanceIROperation => NativeInstanceImageCall
       partial = {} of ProjectNativeInstanceMethodIR => Set(Int32)
       scalarized = Set(ProjectNativeInstanceMethodIR).new if mode.scalar_replace_local_fields?
       materializations = {} of ProjectNativeInstanceIROperation => Array(NativeInstanceFieldMaterialization) if mode.scalar_replace_local_fields?
@@ -686,10 +710,10 @@ module AdamasV2
         known_carriers = true
         ir.each_allocation do |site, klass|
           fields = klass.fields
-          count = fields.count(&.value_type.kind.int32?)
+          count = fields.count(&.value_type.scalar?)
           scalar_counts[site.result_id.not_nil!] = count
           only_scalars = false if count != fields.size
-          known_carriers = false unless fields.all? { |field| field.value_type.kind.int32? || field.value_type.kind.reference? }
+          known_carriers = false unless fields.all? { |field| field.value_type.scalar? || field.value_type.kind.reference? }
         end
         next if !only_scalars && !mode.scalar_replace_local_fields?
         # One emitted method has one calling convention. Every invocation
@@ -705,7 +729,7 @@ module AdamasV2
         tracker = FieldTracker.new(allocation, assessment.field_effects.field_accesses, mode, virtual, ids)
         chain = tracker.track(plan, ir, scalar_counts)
         complete = (virtual || !ids.nil?) && chain && ir.operations.all? do |op|
-          !op.kind.call_int32? || (graph && op.scalar_call.try(&.reference_id)) || chain.has_key?(op)
+          !op.kind.call_int32? || (graph && op.scalar_call.try(&.reference_id)) || chain.has_key?(op) || tracker.image_calls.has_key?(op)
         end
         if ids
           next unless complete && tracker.external_receivers.empty?
@@ -724,6 +748,7 @@ module AdamasV2
             virtualized.not_nil! << ir
           end
           forwards.merge!(chain)
+          image_calls.merge!(tracker.image_calls)
           if scalarized && materializations && external_receivers
             external_receivers.merge!(tracker.external_receivers)
             scalarized << ir
@@ -731,7 +756,7 @@ module AdamasV2
           end
         end
       end
-      NativeInstanceOptimizationResult.new(plan, forwards, external_receivers, scalarized, materializations, virtualized, partial,
+      NativeInstanceOptimizationResult.new(plan, forwards, external_receivers, scalarized, materializations, virtualized, partial, image_calls,
         max_choice_visits: max_choice_visits)
     end
 
@@ -1074,6 +1099,7 @@ module AdamasV2
       getter equivalence : ProjectionEquivalence?
       @last_link_store = 0
       getter external_receivers = {} of ProjectNativeInstanceIROperation => Int32
+      getter image_calls = {} of ProjectNativeInstanceIROperation => NativeInstanceImageCall
       @current = FieldState.new
       @cursor = 0
       @merges = NativeInstanceLiveMerges.new
@@ -1129,7 +1155,7 @@ module AdamasV2
               links.store(id, field, source)
               next
             end
-            return unless field.value_type.kind.int32? && !@current.has_key?(field)
+            return unless field.value_type.scalar? && !@current.has_key?(field)
             @current[field] = op
           when .call_int32?
             id = op.receiver_id
@@ -1178,6 +1204,12 @@ module AdamasV2
                 next
               end
               id = first
+            elsif image_call?(id, target, leaf)
+              image = track_image_call(plan, op, target, leaf)
+              return unless image
+              @image_calls[op] = image
+              last_call = op
+              next
             end
             forward = track_call(op, id, target, leaf)
             return unless forward
@@ -1429,6 +1461,68 @@ module AdamasV2
         end
         return unless branches.empty? && !sources.empty?
         NativeInstanceForwardedField.new(call, receiver_id, leaf, sources, @merges, @required_stores)
+      end
+
+      private def image_call?(receiver_id, target, leaf) : Bool
+        return false unless @virtual || @partial.try(&.includes?(receiver_id))
+        target.int32_body? && leaf.int32_body? && !(target.projected_scalar_read && leaf.projected_scalar_read)
+      end
+
+      private def track_image_call(plan, call, target, leaf) : NativeInstanceImageCall?
+        entries = {} of ProjectNativeInstanceField => NativeInstanceFieldSource
+        written = Set(ProjectNativeInstanceField).new
+        return unless visit_image_body(plan, target, leaf, [target.method], entries, written)
+        NativeInstanceForwardedField.register_sources(entries.values, @merges)
+        written.each do |field|
+          invalidate(field, conditional: false)
+          @current[field] = NativeInstanceFieldExit.new(call, field)
+        end
+        NativeInstanceImageCall.new(entries, written.to_a)
+      end
+
+      # Match every field access of the method against the sealed trace, which
+      # follows the calls on `self` and has the body of a loop once. A field
+      # that only one path writes is also an entry, so its old value survives
+      # on the other paths.
+      private def visit_image_body(plan, target, leaf, path, entries, written) : Bool
+        return false if target.reference_tail || leaf.reference_tail || target.allocation || leaf.allocation
+        return false unless target.method.same?(leaf.method) && target.inventory.same?(leaf.inventory)
+        operations = leaf.operations
+        nested = target.operations
+        return false unless operations.size == nested.size
+        operations.each_with_index do |op, index|
+          source_op = nested[index]
+          return false unless op.kind == source_op.kind && op.source.source_ref == source_op.source.source_ref
+          case op.kind
+          when .field_read?, .field_write?
+            field = op.field
+            return false unless op.receiver_id == 0 && field && field.value_type.scalar? &&
+                                source_op.field.try(&.same?(field)) && (source = @current[field]?) &&
+                                matches?(field, source_op)
+            @cursor += 1
+            entries[field] = source
+            written << field if op.kind.field_write?
+          when .call_self?
+            method = op.inner_call.try(&.target.method)
+            inner = source_op.inner_call.try(&.target)
+            return false unless op.receiver_id == 0 && method && inner && inner.method.same?(method)
+            # A recursive call repeats accesses that are already entries.
+            next if path.includes?(method)
+            return false unless method_index = plan.program.method_index?(method)
+            path << method
+            return false unless visit_image_body(plan, inner, plan.program.method_ir_at(method_index), path, entries, written)
+            path.pop
+          when .field_if?, .field_else?, .field_end?, .int32_arithmetic?, .constant_int32?,
+               .loop_start?, .loop_condition?, .loop_forever?, .loop_end?, .condition_test?, .jump?, .jump_label?,
+               .local_read?, .local_write?
+            # The called function keeps its own control flow and locals.
+          when .return_value?
+            return false unless index == operations.size - 1
+          else
+            return false
+          end
+        end
+        true
       end
 
       private def matches?(field, operation, origin = @allocation.source) : Bool

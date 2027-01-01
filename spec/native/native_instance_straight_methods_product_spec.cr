@@ -76,7 +76,7 @@ describe "ProductCompiler Int32 methods without a loop" do
     end
   end
 
-  it "keeps the fields of the older method shapes out of memory" do
+  it "keeps the fields out of memory except for the stack image of a general method" do
     StraightBridge.with_scratch("straight-facts") do |scratch|
       source = pair_class(<<-CRYSTAL, "pair = Pair.new(1, 2)\nputs(pair.old(3))\nputs(pair.new_shape(3))\n")
           def plain(x : ::Int32) : ::Int32
@@ -105,9 +105,10 @@ describe "ProductCompiler Int32 methods without a loop" do
       plan = AdamasV2::ProjectNativeInstanceEmissionPlan.build(program, facts)
       schedule = AdamasV2::NativeInstanceOptimizationSchedule.run(plan, AdamasV2::NativeInstanceOptimizationMode::ScalarReplaceLocalFields,
         max_escape_operations: 65536, max_field_operations: 65536)
-      {"old" => true, "new_shape" => false}.each do |name, known|
+      {"old" => 0, "new_shape" => 1}.each do |name, images|
         ir = plan.method_irs.find! { |entry| entry.method.name == name }
-        schedule.scalarized?(ir).should eq(known), name
+        schedule.scalarized?(ir).should be_true, name
+        ir.operations.count { |operation| schedule.image_calls.has_key?(operation) }.should eq(images), name
       end
     end
   end
