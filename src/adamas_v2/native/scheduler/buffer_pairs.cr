@@ -10,16 +10,16 @@ module AdamasV2
 
     # All three pairs validate ownership after evaluating the source. In
     # particular format_into(dst, await worker(dst.move)) has lost dst.
-    private def buffer_pair(node : SyntaxNode, receiver : SyntaxNode, source : Value, args : Array(SyntaxNode), allow_outcome : Bool) : Value
+    private def buffer_pair(node : SyntaxNode, receiver : SyntaxNode, source : Value, args : Array(SyntaxNode), allow_outcome : Bool, refill : Int32?) : Value
       operation = node.name.not_nil!
       if operation.in?("encode", "encode_into")
         reject(receiver, "#{operation} requires a String") unless source.kind == @types["String"]
-        return encode_text(node, receiver, source, args, allow_outcome)
+        return encode_text(node, receiver, source, args, allow_outcome, refill)
       end
       unless source.kind.indexed? && !source.kind.fields.empty? && source.kind.fields.all? { |field| field == @types["UInt8"] }
         reject(receiver, "#{operation} requires an initialized UInt8 array or tuple")
       end
-      buffer_result(node, args, allow_outcome, source.words.size) do |owned, dst|
+      buffer_result(node, args, allow_outcome, source.words.size, refill) do |owned, dst|
         String.build do |io|
           emit_buffer_write(io, source.words.size, owned.to_s, dst.to_s) do
             source.words.each_with_index { |word, i| io << "p[#{i}] = (uint8_t)(#{word}); " }
@@ -28,10 +28,10 @@ module AdamasV2
       end
     end
 
-    private def encode_text(node, receiver, source, args, allow_outcome) : Value
+    private def encode_text(node, receiver, source, args, allow_outcome, refill) : Value
       @has_encoder = true
       size = receiver.kind.string_literal? ? decoded_string(receiver).bytesize : "String"
-      buffer_result(node, args, allow_outcome, size) do |owned, dst|
+      buffer_result(node, args, allow_outcome, size, refill) do |owned, dst|
         "ad_encode(r, t, #{source.code}, #{owned}, #{dst});"
       end
     end
@@ -39,7 +39,7 @@ module AdamasV2
     # A type name defers the bound until all worker literals are known.
     private alias BufferBound = Int32 | String
 
-    private def buffer_result(node : SyntaxNode, args : Array(SyntaxNode), allow_outcome : Bool, size : BufferBound, & : Int32, Int32 -> String) : Value
+    private def buffer_result(node : SyntaxNode, args : Array(SyntaxNode), allow_outcome : Bool, size : BufferBound, refill : Int32?, & : Int32, Int32 -> String) : Value
       operation = node.name.not_nil!
       owned = SchedulerBufferOperation::OWNED.includes?(operation)
       if owned
@@ -64,7 +64,7 @@ module AdamasV2
       if facts = @facts
         facts.buffer_sites[facts.location(node)] = {operation, size}
       end
-      slot = owned ? available_owner(node) : buffer_slot(args.first)
+      slot = owned ? (refill || available_owner(node)) : buffer_slot(args.first)
       output(node, outcome) { |dst| select_owner(slot) + (yield (owned ? 1 : 0), dst) }
     end
 

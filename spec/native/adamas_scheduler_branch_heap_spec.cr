@@ -18,9 +18,9 @@ private module SchedulerBranchHeapSpec
 
     ADM
 
-  def self.report(body : String) : AdamasV2::SchedulerHeapExplanation
+  def self.report(body : String, extra : String = "") : AdamasV2::SchedulerHeapExplanation
     source = <<-ADM
-      #{WORKERS}
+      #{WORKERS}#{extra}
       fun budget(limit : Int32) : Int32
         scope do
           #{body}
@@ -178,5 +178,112 @@ describe "G6g heap and slot joins at loop and scope exits" do
     report.transfers.should eq(1)
     report.peak_bytes.should eq(13_i64)
     report.owner_slots.should eq(1)
+  end
+end
+
+private def refill_report(body : String, result : String = "p.left.capacity + p.right.capacity")
+  worker = <<-ADM
+    struct Pair(T)
+      getter left : T
+      getter right : T
+      def initialize(@left : T, @right : T)
+      end
+    end
+    async def refill(limit : Int32) : Int32 fails AllocationError
+      scope do
+        p = Pair(ByteBuffer).new((try ByteBuffer.new(11)), (try ByteBuffer.new(17)))
+        i = 0
+        #{body}
+        #{result}
+      end
+    end
+    ADM
+  SchedulerBranchHeapSpec.report("match await refill(limit)\nwhen ok(n) then n\nelse -1\nend", worker)
+end
+
+describe "G6h heap bounds after a field refill" do
+  it "accounts for a larger field at the top of the next iteration even with an immediate join" do
+    report = refill_report <<-ADM
+      while i < limit
+        tmp = try ByteBuffer.new(40)
+        tmp.release
+        await consume(p.left.move)
+        p.left = try ByteBuffer.new(29)
+        i += 1
+      end
+      ADM
+    report.peak_bytes.should eq(86_i64)
+    report.owner_slots.should eq(3)
+    report.transfers.should eq(1)
+  end
+
+  it "keeps both generations live while the old owner is in a local" do
+    report = refill_report <<-ADM
+      while i < limit
+        old = p.left.move
+        p.left = try ByteBuffer.new(29)
+        i += 1
+      end
+      ADM
+    report.peak_bytes.should eq(75_i64)
+    report.owner_slots.should eq(3)
+  end
+
+  it "includes the replacement after the loop and preserves unknown capacities" do
+    loop_body = <<-ADM
+      while i < limit
+        p.left.release
+        p.left = try ByteBuffer.new(29)
+        i += 1
+      end
+      fresh = try ByteBuffer.new(5)
+      ADM
+    refill_report(loop_body).peak_bytes.should eq(51_i64)
+    refill_report(loop_body.sub("new(29)", "new(limit)")).peak_bytes.should be_nil
+  end
+
+  it "propagates the new capacity across scope cancellation and branch restoration" do
+    report = refill_report <<-ADM
+      scope do
+        if limit > 0
+          p.left.release
+          p.left = try ByteBuffer.new(29)
+          scope.cancel
+        end
+      end
+      fresh = try ByteBuffer.new(41)
+      ADM
+    report.peak_bytes.should eq(87_i64)
+  end
+
+  it "resolves a cyclic exchange between two fields without introducing an extra allocation" do
+    report = refill_report <<-ADM
+      while i < limit
+        tmp = p.left.move
+        p.left = p.right.move
+        p.right = tmp.move
+        i += 1
+      end
+      fresh = try ByteBuffer.new(5)
+      ADM
+    report.peak_bytes.should eq(39_i64)
+    report.sites.size.should eq(3)
+  end
+
+  it "removes the empty field and its sibling on whole release" do
+    report = refill_report(<<-ADM, "fresh.capacity")
+      p.left.release
+      p.left = try ByteBuffer.new(19)
+      p.left.release
+      p.release
+      fresh = try ByteBuffer.new(41)
+      ADM
+    report.peak_bytes.should eq(41_i64)
+  end
+
+  it "needs no extra descriptor for a direct release and fresh allocation" do
+    report = refill_report("p.left.release\np.left = try ByteBuffer.new(29)")
+    report.owner_slots.should eq(2)
+    report.peak_bytes.should eq(46_i64)
   end
 end

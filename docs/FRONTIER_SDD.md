@@ -20,6 +20,18 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Reinitializing a moved field
+
+**Step 108 · 2026-12-31.** [G6h](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6h-reinitializing-a-moved-field)
+permits `pair.left = try ByteBuffer.new(n)` or `pair.left = tmp.move`
+after every continuing path vacates the same leaf. Keep the old payload
+alive under its new owner, restore the field for every repeat and
+drop each generation in reverse registration order. The
+[probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6h-verification)
+cover failed and interrupted initialization, swaps, scope exits and
+larger second-iteration heap peaks. Recheck when storage identity,
+destination passing, heap snapshots or cleanup order changes.
+
 ## Ownership across loops and scopes
 
 **Step 107 · 2026-12-31.** [G6g](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6g-ownership-across-loops-and-scopes)
@@ -29,7 +41,7 @@ Join breaks with possible exhaustion, and cancellation with normal scope
 exit. The [probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6g-verification)
 compare free order, interrupted allocations, child handoff, loan conflicts
 and slot reuse. Recheck on changes to jumps, owner identity, accounting
-or cleanup. Reinitializing a moved binding on a backedge remains open.
+or cleanup. [G6h](#reinitializing-a-moved-field) adds field initialization.
 
 ## Conditional moves at branch joins
 
@@ -9326,8 +9338,9 @@ result annotation guard, G3 invariant HIR matching,
 [G6c move-only structs](#move-only-generic-structs),
 [G6d field moves](#multiple-owners-and-field-moves),
 [G6e inferred loan ends](#inferred-loan-ends),
-[G6f conditional moves](#conditional-moves-at-branch-joins) and
-[G6g ownership across loops and scopes](#ownership-across-loops-and-scopes) are implemented
+[G6f conditional moves](#conditional-moves-at-branch-joins),
+[G6g ownership across loops and scopes](#ownership-across-loops-and-scopes) and
+[G6h field reinitialization](#reinitializing-a-moved-field) are implemented
 within their stated profiles.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).

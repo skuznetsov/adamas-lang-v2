@@ -8,7 +8,7 @@ module AdamasV2
     @float_formats = Set(String).new
     @float_lengths = {} of NodeRef => Int32
 
-    private def format_call(node : SyntaxNode, args : Array(SyntaxNode), allow_outcome : Bool) : Value
+    private def format_call(node : SyntaxNode, args : Array(SyntaxNode), allow_outcome : Bool, refill : Int32?) : Value
       if node.name == "format_into"
         reject(node, "format_into requires a destination and one value") unless args.size == 2
       else
@@ -16,20 +16,20 @@ module AdamasV2
       end
       operand = args.pop
       source = expression(operand)
-      return encode_text(node, operand, source, args, allow_outcome) if source.kind == @types["String"]
+      return encode_text(node, operand, source, args, allow_outcome, refill) if source.kind == @types["String"]
 
       name = source.kind.name
       if limit = DECIMAL_BYTES[name]?
         size = operand.integer_literal.try(&.value.to_s.bytesize) || limit
         signed = source.kind.int? || source.kind == @types["Int64"]
-        return buffer_result(node, args, allow_outcome, size) do |owned, dst|
+        return buffer_result(node, args, allow_outcome, size, refill) do |owned, dst|
           "ad_decimal(r, t, #{numeric_bits(source)}, #{signed ? 1 : 0}, #{owned}, #{dst});"
         end
       end
       if @float_spellings.has_key?(name)
         @float_formats << name
         bound = @float_lengths[operand.ref]? || name
-        return buffer_result(node, args, allow_outcome, bound) do |owned, dst|
+        return buffer_result(node, args, allow_outcome, bound, refill) do |owned, dst|
           "ad_format_#{name}(r, t, #{numeric_bits(source)}, #{owned}, #{dst});"
         end
       end

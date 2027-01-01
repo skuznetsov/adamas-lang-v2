@@ -49,7 +49,9 @@ module AdamasV2
       Value.new("0", Kind::Unit)
     end
 
-    private def expression(node : SyntaxNode, *, allow_outcome = false, bind_owner = false) : Value
+    # Only the immediate producer under try receives the vacant slot.
+    # Evaluating its arguments must never inherit that destination.
+    private def expression(node : SyntaxNode, *, allow_outcome = false, bind_owner = false, refill : Int32? = nil) : Value
       args = children(node)
       case node.kind
       when .var?
@@ -75,12 +77,12 @@ module AdamasV2
       when .bool_literal?
         return Value.new(node.value == "true" ? "1" : "0", Kind::Bool)
       when .expressions_paren?
-        return expression(args.first, allow_outcome: allow_outcome, bind_owner: bind_owner) if args.size == 1
+        return expression(args.first, allow_outcome: allow_outcome, bind_owner: bind_owner, refill: refill) if args.size == 1
       when .try_propagation?
-        result = propagate_join(node, expression(args.first, allow_outcome: true))
+        result = propagate_join(node, expression(args.first, allow_outcome: true, refill: refill))
         if result.kind == Kind::OwnedBytes
           reject(node, "try on an owned buffer requires a fresh local") unless bind_owner
-          return result.copy_with(owner_slots: [reserve_owner(node)])
+          return result.copy_with(owner_slots: [reserve_owner(node, refill)])
         end
         return result
       when .not?
@@ -136,7 +138,7 @@ module AdamasV2
             reject(node, "await requires exactly one task") unless args.size == 1
             operand = args.first
             if self.class.buffer_transfer_call?(operand)
-              return owned_read(node, operand, allow_outcome) if operand.name.in?("read", "read_exactly")
+              return owned_read(node, operand, allow_outcome, refill) if operand.name.in?("read", "read_exactly")
               return write_all(node, operand, allow_outcome) if operand.name == "write_all"
               return read_into(node, operand, allow_outcome)
             end
@@ -151,7 +153,7 @@ module AdamasV2
             return await_task(node, task, allow_outcome)
           end
           if node.name.in?("format", "format_into") && !callable_named?(node.name.not_nil!)
-            return format_call(node, args, allow_outcome)
+            return format_call(node, args, allow_outcome, refill)
           end
           return parse_number(node, args, allow_outcome) if parser_call?(node)
           if node.name == "sleep_ms" && args.size == 1
@@ -194,7 +196,7 @@ module AdamasV2
             return project_field(node, value, index)
           end
         when CallForm::Receiver, CallForm::ReceiverParenthesized
-          return receiver_call(node, args.shift, args, allow_outcome, bind_owner)
+          return receiver_call(node, args.shift, args, allow_outcome, bind_owner, refill)
         end
       end
       unproven(node, "unverified expression '#{node.name || node.kind}'") if @no_alloc
@@ -247,9 +249,9 @@ module AdamasV2
       output(node, success) { |dst| "ad_join(r, t, #{task.code}, #{dst}, #{success.width}, -1);" }
     end
 
-    private def receiver_call(node : SyntaxNode, receiver : SyntaxNode, args : Array(SyntaxNode), allow_outcome : Bool, bind_owner : Bool) : Value
+    private def receiver_call(node : SyntaxNode, receiver : SyntaxNode, args : Array(SyntaxNode), allow_outcome : Bool, bind_owner : Bool, refill : Int32?) : Value
       if node.name == "new" && path?(receiver, "ByteBuffer") && builtin_byte_type?("ByteBuffer")
-        return owned_new(node, args, allow_outcome)
+        return owned_new(node, args, allow_outcome, refill)
       end
       if args.empty? && node.name.in?("size", "capacity") && readable_buffer?(receiver)
         field = node.name == "size" ? "read_count" : "read_capacity"
@@ -322,7 +324,7 @@ module AdamasV2
         return project_field(node, object, index)
       end
       if self.class.buffer_pair_call?(node)
-        return buffer_pair(node, receiver, object, args, allow_outcome)
+        return buffer_pair(node, receiver, object, args, allow_outcome, refill)
       end
       case object.kind
       when .channel?
@@ -473,7 +475,7 @@ module AdamasV2
         kind = worker.params[index][1]
         if kind.owns_buffer?
           formal += kind.width
-          next move_words(arg, kind, moved)
+          next move_words(arg, kind, moved, transfer: true)
         end
         value = typed_value(arg, kind)
         if kind.descriptor?
@@ -497,7 +499,7 @@ module AdamasV2
         end
         "ad_spawn(r, t, #{worker.entry}, #{dst}, #{mask}); if (!r->error) { #{setup} }"
       end
-      @frame.owners.reject! { |region| moved.includes?(region.slot) } unless moved.empty?
+      @frame.owners.reject! { |region| !region.vacant && moved.includes?(region.slot) } unless moved.empty?
       result.copy_with(launch: launch)
     end
   end

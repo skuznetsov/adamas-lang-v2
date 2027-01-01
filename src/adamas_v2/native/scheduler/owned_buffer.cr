@@ -1,10 +1,11 @@
 module AdamasV2
   private class SchedulerProgram
-    # Each stored leaf has a stable task-local slot. Moving a leaf changes
-    # its binding and position in the cleanup order, never its identity.
+    # A refillable field reserves its slot across moves. Other moves
+    # rebind the existing slot and update its cleanup order.
     # A nil name reserves the slot while later operands can still fail.
     private record OwnedRegion, slot : Int32, name : String?, offset : Int32,
-      depth : Int32, loop_head : Int32?, scopes : Int32, conditional : Bool = false
+      depth : Int32, loop_head : Int32?, scopes : Int32, conditional : Bool = false,
+      home : OwnerHome? = nil, vacant : Bool = false
 
     private def add_owner(slot : Int32, name : String?, offset : Int32) : Nil
       @owner_slots = Math.max(@owner_slots, slot + 1)
@@ -13,14 +14,14 @@ module AdamasV2
 
     private def available_owner(node : SyntaxNode) : Int32
       (0...64).find { |id| @frame.owners.none? { |r| r.slot == id } } ||
-        reject(node, "a task can own at most 64 buffers at once")
+        reject(node, "a task can own at most 64 buffers at once, including slots reserved for field initialization")
     end
 
     # Reserve only on the successful edge of try. A failed allocation
     # never adds a destructor, even for a partially built aggregate.
-    private def reserve_owner(node : SyntaxNode) : Int32
-      slot = available_owner(node)
-      add_owner(slot, nil, 0)
+    private def reserve_owner(node : SyntaxNode, refill : Int32?) : Int32
+      slot = refill || available_owner(node)
+      add_owner(slot, nil, 0) unless refill
       @frame.heap.try { |heap| heap.owners[slot] = heap.pending }
       slot
     end
@@ -29,8 +30,9 @@ module AdamasV2
       kind.owner_offsets.each_with_index do |offset, i|
         index = @frame.owners.index { |r| r.slot == slots[i] }.not_nil!
         region = @frame.owners[index]
-        @frame.owners[index] = region.copy_with(name: name, offset: offset, depth: @frame.depth,
+        bound = region.copy_with(name: name, offset: offset, depth: @frame.depth,
           loop_head: @frame.loop_head, scopes: @frame.scopes.size)
+        @frame.owners[index] = bound.copy_with(home: field_home(name, kind, bound))
       end
     end
 
@@ -41,11 +43,18 @@ module AdamasV2
     private def advice_owner_name : String?
       return unless @frame.owners.size == 1
       region = @frame.owners.first
-      region.name if !region.conditional && owning_block?(region)
+      region.name if !region.conditional && !region.home && owning_block?(region)
     end
 
     private def emit_drops(regions : Array(OwnedRegion)) : Nil
+      regions = regions.reject(&.vacant)
       return if regions.empty?
+      if regions.size > 1 && regions.any?(&.home)
+        # Different paths can register the same field at different times.
+        mask = regions.reduce(0_u64) { |bits, region| bits | (1_u64 << region.slot) }
+        emit("ad_owned_drop_mask(r, t, UINT64_C(#{mask}));")
+        return
+      end
       emit(regions.reverse.map { |region| "ad_owned_drop(r, t, #{region.slot});" }.join(" "))
     end
 
@@ -66,7 +75,7 @@ module AdamasV2
         !!owner_place(children(node).first).try(&.kind.owns_buffer?)
     end
 
-    private def consume_owned(node : SyntaxNode, *, release = false) : Array(OwnedRegion)
+    private def consume_owned(node : SyntaxNode, *, release = false, transfer = false) : Array(OwnedRegion)
       place = owner_place(node).not_nil!
       regions = release ? definite_regions(node, place) : require_complete(node, place)
       if regions.any? { |region| @frame.borrowed_slot?(region.slot) }
@@ -75,7 +84,24 @@ module AdamasV2
       unless @frame.depth == @frame.owner_statement_depth
         reject(node, "a buffer cannot move or release in a loop test or short-circuit operand")
       end
-      return regions if release
+      if release
+        if place.kind == Kind::OwnedBytes
+          region = regions.first
+          if region.home
+            index = @frame.owners.index(region).not_nil!
+            @frame.owners[index] = region.copy_with(vacant: true)
+          end
+        else
+          # A whole release closes even the empty fields of the subtree.
+          @frame.owners.reject! do |r|
+            r.vacant && r.name == place.root && r.offset >= place.offset && r.offset < place.offset + place.kind.width
+          end
+        end
+        return regions
+      end
+      if place.kind == Kind::OwnedBytes && regions.first.home
+        return [extract_field(node, regions.first, transfer)]
+      end
       # Reorder immediately, before evaluating the next constructor field.
       # The runtime must agree even on an interrupted or cancelled path.
       if @frame.owners.size > 1
@@ -107,17 +133,17 @@ module AdamasV2
       @has_read_buffer = @has_owned_buffer = true
     end
 
-    private def owned_new(node : SyntaxNode, args : Array(SyntaxNode), allow_outcome : Bool) : Value
+    private def owned_new(node : SyntaxNode, args : Array(SyntaxNode), allow_outcome : Bool, refill : Int32?) : Value
       prepare_owned(node, allow_outcome)
       reject(node, "ByteBuffer.new requires one Int32 capacity") unless args.size == 1
       capacity = integer(args.first)
       heap_allocation(node, args.first, "ByteBuffer.new")
       output(node, outcome_type(Kind::AllocationError, Kind::OwnedBytes)) do |dst|
-        "#{select_owner(available_owner(node))}ad_owned_new(r, t, #{capacity}, #{dst});"
+        "#{select_owner(refill || available_owner(node))}ad_owned_new(r, t, #{capacity}, #{dst});"
       end
     end
 
-    private def owned_read(site : SyntaxNode, node : SyntaxNode, allow_outcome : Bool) : Value
+    private def owned_read(site : SyntaxNode, node : SyntaxNode, allow_outcome : Bool, refill : Int32?) : Value
       prepare_owned(node, allow_outcome)
       args = children(node)
       reject(node, "await #{node.name} requires one Int32 count") unless args.size == 2
@@ -135,7 +161,7 @@ module AdamasV2
       @has_read = @has_exact_read = true
       explain_await(site, node, Kind::Task, "io", error, Kind::OwnedBytes) if @facts
       output(node, outcome_type(error, Kind::OwnedBytes)) do |dst|
-        "#{select_owner(available_owner(node))}ad_owned_read(r, t, #{object.code}, #{dst}, #{limit}, #{exact ? 1 : 0});"
+        "#{select_owner(refill || available_owner(node))}ad_owned_read(r, t, #{object.code}, #{dst}, #{limit}, #{exact ? 1 : 0});"
       end
     end
   end

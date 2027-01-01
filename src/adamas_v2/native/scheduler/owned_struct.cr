@@ -6,7 +6,7 @@ module AdamasV2
 
     private def live_regions(place : OwnerPlace) : Array(OwnedRegion)
       @frame.owners.select do |r|
-        r.name == place.root && r.offset >= place.offset && r.offset < place.offset + place.kind.width
+        !r.vacant && r.name == place.root && r.offset >= place.offset && r.offset < place.offset + place.kind.width
       end
     end
 
@@ -68,7 +68,7 @@ module AdamasV2
       kind.name.gsub(Kind::OwnedBytes.name, "ByteBuffer")
     end
 
-    private def move_words(arg : SyntaxNode, kind : Kind, slots : Array(Int32)) : Array(String)
+    private def move_words(arg : SyntaxNode, kind : Kind, slots : Array(Int32), *, transfer = false) : Array(String)
       unless owned_operation?(arg, "move")
         reject(arg, "#{owner_type_name(kind)} requires an explicit move")
       end
@@ -77,7 +77,7 @@ module AdamasV2
       unless place.kind == kind
         reject(arg, "a move requires the exact owning specialization #{owner_type_name(kind)}")
       end
-      consume_owned(source).each { |region| slots << region.slot }
+      consume_owned(source, transfer: transfer).each { |region| slots << region.slot }
       kind == Kind::OwnedBytes ? ["0"] : frame_value(place.base, kind).words
     end
 

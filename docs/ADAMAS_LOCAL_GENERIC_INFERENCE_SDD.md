@@ -23,8 +23,10 @@ slice or struct loan permits a refill, move or release.
 and releases per leaf across scheduled branches.
 [G6g](#g6g-ownership-across-loops-and-scopes) checks transfers at
 loop exits and scope cancellation.
+[G6h](#g6h-reinitializing-a-moved-field) restores a vacant field before
+a loop repeats and accounts for each generation in cleanup and heap bounds.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6g-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6h-verification).
 
 ## Goal and starting point
 
@@ -607,7 +609,8 @@ supersedes its field-count and extraction restrictions.
 [G6f](#g6f-conditional-moves-and-drop-at-joins) extends the original
 same-block restriction to conditional arms.
 [G6g](#g6g-ownership-across-loops-and-scopes) extends the check to loops
-and nested task scopes.
+and nested task scopes. [G6h](#g6h-reinitializing-a-moved-field)
+permits initialization of a vacant leaf.
 
 A specialization can own one built-in `ByteBuffer` in an allocating,
 single-file hosted program. The following fragment runs in the successful
@@ -736,7 +739,7 @@ and owned storage remain mutually exclusive within a task.
 
 | Operation | Checked transition |
 | --- | --- |
-| `x = p.left.move` | Retire the selected subtree and bind the same slots under a fresh local. Leave disjoint siblings usable. |
+| `x = p.left.move` | Retire the selected subtree and bind the payload under a fresh local. [G6h](#g6h-reinitializing-a-moved-field) reserves the original slot for a refillable leaf. Leave disjoint siblings usable. |
 | `p.left.release` | End the selected obligations. A dead field stays dead even if a new allocation reuses its slot. |
 | `p.move` or `p.borrow` | Require every leaf of the selected value to be live. A whole move also requires all of them to be free of loans. |
 | `p.release` after a partial move | Drop just the remaining leaves in reverse initialization order. A subtree with no live leaves is inaccessible. |
@@ -900,7 +903,8 @@ extends this join to loop and task-scope exits.
 ## G6g. Ownership across loops and scopes
 
 A scheduled task can move a buffer, one field or a complete owning
-structure into a nested loop or `scope`. A local move keeps the slot.
+structure into a nested loop or `scope`. A local move keeps the slot
+except for [refillable fields](#g6h-reinitializing-a-moved-field).
 [Binding the destination](../src/adamas_v2/native/scheduler/owned_buffer.cr)
 assigns cleanup to its block, innermost loop and task scope.
 The source cannot be read again on that path. A worker handoff removes
@@ -949,8 +953,10 @@ the same per-field access and cleanup masks as G6f.
 
 Normal exits and jumps drop local owners in reverse registration order.
 A jump through inner task scopes drops the leaving parent bindings before
-aborting their children. A terminal failure or cancellation uses the
-existing task cleanup, including for a move whose next allocation failed.
+aborting their children. This order relies on the prohibition of
+child loans from parent-owned buffers. Revisit it before admitting
+such loans. A terminal failure or cancellation uses the existing task
+cleanup, including for a move whose next allocation failed.
 The compiler adds no runtime tracking field or extra allocation.
 The allocating hosted profile and invocation-wide `no alloc` gate are
 unchanged. Heap estimates can still include unreachable allocation events
@@ -962,6 +968,78 @@ an underestimated heap bound, or a missing, duplicate or late free. Check
 zero trips, nested loops and scopes, interruption before and after a move,
 a worker handoff and a fresh allocation reusing a slot. Recheck on changes
 to jumps, loan liveness, registration order, worker transfer or heap analysis.
+
+## G6h. Reinitializing a moved field
+
+A scheduled task can initialize a definitely empty `ByteBuffer` leaf
+of a local owning structure with a fresh fallible allocation or an
+explicit move. The existing assignment syntax names a stored leaf by
+its binding and flattened offset. Two readers of the same field refer
+to the same storage. No user setter runs.
+
+```text
+while i < limit
+  previous = pair.left.move
+  pair.left = try ByteBuffer.new(23)
+  total += previous.capacity
+  i += 1
+end
+```
+
+The extracted owner and its replacement can coexist. To rotate two
+fields without allocating, use `previous = pair.left.move`, then
+`pair.left = pair.right.move` and `pair.right = previous.move`.
+A fresh replacement can also use `try await feed.read_exactly(n)` in
+a worker with the appropriate failure union.
+
+**Access and control flow.** [Lowering](../src/adamas_v2/native/scheduler/owner_refill.cr)
+accepts a stored leaf vacated by a direct move or release on **every**
+continuing path. Reading a hole, overwriting a live or possibly live
+field, writing through a loan and reviving a consumed aggregate are
+errors. The previous owner's last use still governs extraction. A view
+of a sibling or of the extracted local can remain live. A whole move or
+loan requires all leaves again. Whole binding reassignment, subtree
+replacement, mutation of a live projected buffer and user destructors
+remain outside this profile.
+
+The [join](../src/adamas_v2/native/scheduler/owner_branches.cr) keeps
+a vacancy only when all edges carry it. A missing obligation after
+whole release conveys no permission to initialize. The new buffer
+inherits the destination's block, loop and task scope. Every explicit
+or implicit repeat must restore entry identities and occupancy after
+iteration locals drop. In a `match ByteBuffer.new(n)`, the success arm
+can move its binding into the field. A failure arm that breaks leaves
+a hole at the exit. One that continues without restoring an initially
+live field fails the repeat check. Zero trips, cancelled scopes and
+terminal exits retain their G6g rules.
+
+**Storage and failure.** Only fields targeted by a write reserve their
+slots while vacant. Moving such a field to a local relocates its
+descriptor to a spare slot. A worker takes the payload on admission.
+A direct allocation can fill the reserved slot, and a move from another
+owner rebinds its descriptor. Neither move copies bytes. Only the
+immediate producer under `try` gets the destination. Only success
+publishes a live field. Failure or cancellation cleans up the resources
+actually acquired, including any partially read input. The
+[runtime](../src/adamas_v2/native/scheduler/runtime.c) drops the
+leaving subset in reverse registration order, which can differ across
+paths at one release site. A vacant slot has no destructor.
+
+The 64-slot and static frame bounds include reserved and temporary
+slots. [Heap analysis](../src/adamas_v2/native/scheduler/heap_analysis.cr)
+uses the largest reachable capacity of each refillable field, including
+at the start of later iterations. Transfers between fields can form
+cycles. Count a field once per search and return unknown for unresolved
+sizes or more than 4,096 candidate edges. The independent maxima may
+overestimate combinations that never coexist. This is still the
+allocating hosted profile. An owning specialization is rejected by
+the invocation-wide `no alloc` check.
+
+Run the [G6h probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6h-verification)
+after changes to projection lookup, ownership joins, destination passing,
+worker admission, I/O cleanup or heap bounds. A stale read, a duplicate
+or missing free, a drop in static field order when registration differs,
+or an underestimated second iteration refutes the contract.
 
 ### Decisions for the next gates
 

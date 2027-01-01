@@ -5,7 +5,7 @@
 
 // Only the request sizes in the owner lifetime tests are observed. Keep
 // the original address after free so the client can check drop order.
-enum { TRACE_ALLOC = 1, TRACE_FREE = 2, TRACE_CAPACITY = 9 };
+enum { TRACE_ALLOC = 1, TRACE_FREE = 2, TRACE_CAPACITY = 10 };
 
 struct trace_event {
     int kind;
@@ -30,7 +30,7 @@ static void unlock_trace(void)
 
 static void append(int kind, void *pointer, size_t requested)
 {
-    // Keep one extra event so an unexpected ninth event fails the trace.
+    // Keep one extra event so an unexpected tenth event fails the trace.
     if (length < TRACE_CAPACITY)
         events[length++] = (struct trace_event){kind, (uintptr_t)pointer, requested};
 }

@@ -1230,7 +1230,13 @@ pointer travels in a task word or survives a yield.
   scope exits join independently. Each loop exit includes the possible
   zero-trip path and all breaks. A literal unconditional loop exits only
   by a jump. Each handler and each `next` must leave all outer owners
-  unchanged if execution can return to the loop head.
+  in their entry state if execution can return to the loop head.
+  [G6h](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6h-reinitializing-a-moved-field)
+  allows filling a definitely vacant field with `pair.left = tmp.move`
+  or `pair.left = try await feed.read_exactly(n)`. The field keeps its
+  slot across iterations. An extracted local can require an additional
+  descriptor. A failed read cannot publish a new owner. On each exit,
+  drop only registered owners in reverse registration order.
   Other tasks choose independently. Captures, copies, channel payloads,
   task results and C exports of the owner are outside this profile.
 - [`adamas explain`](FRONTIER_SDD.md#explaining-scheduled-programs)

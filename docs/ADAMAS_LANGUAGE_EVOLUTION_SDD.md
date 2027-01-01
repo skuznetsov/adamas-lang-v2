@@ -38,6 +38,9 @@ paths determine which fields can still be used.
 [G6g](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6g-ownership-across-loops-and-scopes)
 admits transfers inside loops and nested task scopes. Check ownership at
 every repeat, break, normal scope exit and cancellation.
+[G6h](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6h-reinitializing-a-moved-field)
+allows initializing an empty owning field by move or successful
+allocation. A repeat must restore the entry state of each field.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.

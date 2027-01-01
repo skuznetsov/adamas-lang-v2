@@ -13,8 +13,32 @@ module AdamasV2
   private class SchedulerProgram
     # A worker can be invoked with different capacities. Keep the operand
     # symbolic until the caller and (for a move) the incoming owner are known.
-    private record HeapCapacity, literal : Int32? = nil, parameter : Int32? = nil, incoming : Int32? = nil, encoded : String? = nil do
+    private record HeapCapacity, literal : Int32? = nil, parameter : Int32? = nil, incoming : Int32? = nil, encoded : String? = nil, home : OwnerHome? = nil do
       def resolve(args : Array(Int64?), incoming_owners : Array(Int64?), byte_bounds : Hash(String, Int32)) : Int64?
+        # Earlier snapshots, including allocations at the top of a
+        # loop, must cover later generations of the same stored leaf.
+        # Moving between fields can form cycles. Visit each home once.
+        if root = home
+          pending = [root]
+          seen = Set(OwnerHome).new
+          maximum = 0_i64
+          budget = 4096
+          while current = pending.pop?
+            next unless seen.add?(current)
+            budget -= current.capacities.size
+            return nil if budget < 0
+            current.capacities.each do |cap|
+              if source = cap.home
+                pending << source
+              else
+                size = cap.resolve(args, incoming_owners, byte_bounds)
+                return nil unless size
+                maximum = Math.max(maximum, size)
+              end
+            end
+          end
+          return maximum
+        end
         if domain = encoded
           return Math.max(1, byte_bounds[domain]).to_i64
         end

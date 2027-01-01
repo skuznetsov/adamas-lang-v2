@@ -389,6 +389,35 @@ static void ad_owned_drop(ad_run *r, ad_task *t, int slot)
         ad_buffer_release(r, t);
 }
 
+#if AD_OWNER_SLOTS > 1
+/* Change the slot of one live descriptor, without moving bytes or
+ * yielding between removal and registration. Both directions use this:
+ * extracting a still-live local and installing a replacement by move. */
+static void ad_owned_rehome(ad_run *r, ad_task *t, int src, int dst)
+{
+    if (src == dst || !ad_owned_select(t, dst) || t->owned_buffer || t->read_capacity ||
+        !ad_owned_select(t, src) || !t->owned_buffer || !ad_owned_order_remove(t, src)) {
+        ad_fail(r, AD_INVALID, src);
+        return;
+    }
+    /* Selection loaded src and saved the empty dst. Keep the descriptor
+     * active under its new identity. The saved entry for src is empty. */
+    t->owned_active_slot = (uint8_t)dst;
+    t->owned_order[t->owned_order_count++] = (uint8_t)dst;
+}
+
+/* Registration order is path-dependent after a field refill. Release
+ * only the leaving subset, newest first, without touching other slots. */
+static void ad_owned_drop_mask(ad_run *r, ad_task *t, uint64_t mask)
+{
+    for (int i = t->owned_order_count; i > 0; --i) {
+        int slot = t->owned_order[i - 1];
+        if (mask & (UINT64_C(1) << slot))
+            ad_owned_drop(r, t, slot);
+    }
+}
+#endif
+
 static void ad_owned_release_all(ad_run *r, ad_task *t)
 {
 #if AD_OWNER_SLOTS > 1

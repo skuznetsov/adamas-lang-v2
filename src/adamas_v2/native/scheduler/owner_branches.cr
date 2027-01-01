@@ -16,6 +16,7 @@ module AdamasV2
       @capacities : Hash(Int32, HeapCapacity)?
       @possible = 0_u64
       @definite = UInt64::MAX
+      @vacant = UInt64::MAX
       @continues = false
 
       def initialize(@frame : Frame)
@@ -29,13 +30,18 @@ module AdamasV2
 
       def edge(owners : Array(OwnedRegion)) : Nil
         @continues = true
-        live = 0_u64
+        live = empty = 0_u64
         owners.each do |region|
           bit = 1_u64 << region.slot
+          if region.vacant
+            empty |= bit
+            next
+          end
           @possible |= bit
           live |= bit unless region.conditional
         end
         @definite &= live
+        @vacant &= empty
       end
 
       def arm(&) : Nil
@@ -56,13 +62,18 @@ module AdamasV2
       def merge : Bool
         return false unless @continues
         @frame.owners.reject! do |region|
-          gone = (@possible & (1_u64 << region.slot)) == 0
-          @frame.heap.try(&.owners.delete(region.slot)) if gone
-          gone
+          empty = (@possible & (1_u64 << region.slot)) == 0
+          @frame.heap.try(&.owners.delete(region.slot)) if empty
+          empty && (@vacant & (1_u64 << region.slot)) == 0
         end
         # A conditional slot is reserved for guarded cleanup only.
         @frame.owners.map! do |region|
-          region.copy_with(conditional: (@definite & (1_u64 << region.slot)) == 0)
+          bit = 1_u64 << region.slot
+          vacant = (@vacant & bit) != 0
+          if !vacant && (home = region.home)
+            @frame.heap.try { |heap| heap.owners[region.slot] = HeapCapacity.new(home: home) }
+          end
+          region.copy_with(conditional: !vacant && (@definite & bit) == 0, vacant: vacant)
         end
         true
       end

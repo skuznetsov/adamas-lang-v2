@@ -100,6 +100,7 @@ module AdamasV2
     @has_read = false
     @has_read_buffer = false
     @has_owned_buffer = false
+    @has_field_writes = false
     @owner_slots = 1
     @has_exact_read = false
     @has_record_read = false
@@ -239,6 +240,7 @@ module AdamasV2
       # Module programs always use the whole-run IR and object proof,
       # including when the only authored promise lives in a dependency.
       @no_alloc = !!modules || @tree.nodes.any?(&.kind.no_alloc_restriction?)
+      @has_field_writes = !@no_alloc && @tree.nodes.any? { |node| node.call_form == CallForm::PropertyWrite }
       @heap_analysis = HeapAnalysis.new(@tree) if @facts && !@no_alloc
       statements = sequence(root)
       if modules
@@ -548,6 +550,13 @@ module AdamasV2
 
     private def statements(nodes : Array(SyntaxNode), tail : Bool, owner : SyntaxNode) : Bool
       previous_depth, reachable = @frame.owner_statement_depth, @frame.owner_reachable?
+      if previous_depth < 0 && @has_field_writes
+        index_field_writes(nodes)
+        @frame.owners.map! do |region|
+          name = region.name.not_nil!
+          region.copy_with(home: field_home(name, @frame.locals[name].kind, region))
+        end
+      end
       @frame.owner_statement_depth = @frame.depth
       outer_loans, edges = @frame.named_loans, @frame.loan_edges
       @frame.named_loans = outer_loans.dup
@@ -696,6 +705,11 @@ module AdamasV2
       # Scratch values survive suspension through their consuming step.
       # Only bindings that remain in scope need slots in the next statement.
       base = @frame.slots
+      if node.kind.call? && node.call_form == CallForm::PropertyWrite
+        refill_field(node, parts.last, tail)
+        @frame.slots = base
+        return true
+      end
       if owned_operation?(node, "release")
         reject(node, "release requires a following result") if tail
         leaving = consume_owned(parts.first, release: true)

@@ -644,3 +644,228 @@ describe "G6g loop exits and nested handoffs" do
     LoanHost.refuse_descriptor(loan_owner(body), "loop may repeat")
   end
 end
+
+describe "G6h field reinitialization" do
+  it "keeps the previous owner live while publishing a new field on next and fallthrough" do
+    loan_check(<<-ADM, 65888867, 4)
+      n = 0
+      i = 0
+      while i < 2
+        old = p.left.move
+        p.left = try "XY".encode
+        n = n * 100 + old[0]
+        i += 1
+        if i == 1
+          next
+        end
+      end
+      n * 10000 + p.left[0] * 100 + p.right[0]
+      ADM
+  end
+
+  it "restores an empty field in both arms with a move or fresh allocation" do
+    loan_check(<<-ADM, 8867, 4)
+      i = 0
+      while i < 2
+        p.left.release
+        if i == 0
+          tmp = try "ST".encode
+          p.left = tmp.move
+        else
+          p.left = try "XY".encode
+        end
+        i += 1
+      end
+      q = p.move
+      q.left[0] * 100 + q.right[0]
+      ADM
+  end
+
+  it "rejects a conditional replacement before next" do
+    body = "while true\np.left.release\nif true\np.left = try ByteBuffer.new(8)\nend\nnext\nend\n0"
+    LoanHost.refuse_descriptor(loan_owner(body), "loop may repeat")
+  end
+end
+
+describe "G6h storage identity, loans and invalid refills" do
+  it "keeps a sibling loan and a loan of the extracted local independent of the new field" do
+    loan_check(<<-ADM, 65678883, 4)
+      sibling = p.right.slice
+      old = p.left.move
+      view = old.slice
+      tmp = try "ST".encode
+      p.left = try "XY".encode
+      view[0] * 1000000 + sibling[0] * 10000 + p.left[0] * 100 + tmp[0]
+      ADM
+  end
+
+  it "rotates two fields through a local for three iterations without allocating again" do
+    loan_check(<<-ADM, 6765)
+      i = 0
+      while i < 3
+        old = p.left.move
+        p.left = p.right.move
+        p.right = old.move
+        i += 1
+      end
+      view = p.borrow
+      view.left[0] * 100 + view.right[0]
+      ADM
+  end
+
+  it "can restore the only leaf of a nested wrapper and retain scalar metadata" do
+    wrapper = <<-ADM
+      struct Box(T)
+        getter item : T
+        getter tag : Int32
+        def initialize(@item : T, @tag : Int32)
+        end
+      end
+
+      ADM
+    loan_check(<<-ADM, 8872, 3, wrapper)
+      inner = Box(ByteBuffer).new(p.left.move, 3)
+      outer = Box(Box(ByteBuffer)).new(inner.move, 2)
+      outer.item.item.release
+      outer.item.item = try "XY".encode
+      copy = outer.move
+      copy.item.item[0] * 100 + copy.tag + copy.item.tag + p.right[0]
+      ADM
+  end
+
+  it "refills an incoming aggregate and keeps its sibling in its original worker slot" do
+    relay = <<-ADM
+      async def relay(item : Pair(ByteBuffer)) : Int32
+        old = item.left.move
+        item.left = old.move
+        item.left[0] * 100 + item.right[0]
+      end
+
+      ADM
+    loan_check("await relay(p.move)", 6567, relay: relay)
+  end
+
+  it "allows refilling a hole common to all continuing match arms" do
+    loan_check(<<-ADM, 8867, 4)
+      i = 0
+      while i < 2
+        match i == 0
+        when true
+          tmp = p.left.move
+        when false
+          p.left.release
+        end
+        p.left = try "XY".encode
+        i += 1
+      end
+      p.left[0] * 100 + p.right[0]
+      ADM
+  end
+
+  {
+    {"p.left = try ByteBuffer.new(2)", "definitely moved"},
+    {"p.left = p.left.move", "definitely moved"},
+    {"p.left.release\np.left = p.left.move", "moved or released"},
+    {"p.left.release\np.left = try ByteBuffer.new(p.left.size)", "moved or released"},
+    {"p.left.release\np.left = p.right", "explicit ByteBuffer move"},
+    {"p.left.release\np.left = p.right.move\np.right.size", "moved or released"},
+    {"p.left.release\np.release\np.left = try ByteBuffer.new(2)", "definitely moved"},
+    {"q = p.move\np.left = try ByteBuffer.new(2)", "definitely moved"},
+    {"alias_pair = p.borrow\nalias_pair.left = try ByteBuffer.new(2)", "stored ByteBuffer field"},
+    {"if true\np.left.release\nend\np.left = try ByteBuffer.new(2)", "definitely moved"},
+    {"v = p.left.slice\np.left.release\np.left = try ByteBuffer.new(2)\nv[0]", "while a byte slice is borrowed"},
+    {"p.left.release\nv = p.right.slice\np.left = p.right.move\nv[0]", "while a byte slice is borrowed"},
+    {"p.left.release\np.left = try ByteBuffer.new(2)\nv = p.left.slice\np.left.release\nv[0]", "while a byte slice is borrowed"},
+    {"while true\np.left.release\nif true\nnext\nend\np.left = try ByteBuffer.new(2)\nend", "loop may repeat"},
+    {"while true\nscope do\np.left.release\nif true\nscope.cancel\nend\np.left = try ByteBuffer.new(2)\nend\nend", "loop may repeat"},
+    {"while p.right.size > 0\np.left.release\nbreak\nend\np.left = try ByteBuffer.new(2)", "definitely moved"},
+  }.each do |body, reason|
+    it "rejects #{body.lines.last} after #{body.lines.first} (#{reason})" do
+      LoanHost.refuse_descriptor(loan_owner("#{body}\n0"), reason)
+    end
+  end
+
+  it "checks the allocation failure arm separately from the next iteration" do
+    body = <<-ADM
+      i = 0
+      while i < 2
+        p.left.release
+        match ByteBuffer.new(2)
+        when ok(fresh)
+          p.left = fresh.move
+        else
+          break
+        end
+        i += 1
+      end
+      p.right[0]
+      ADM
+    loan_check(body, 67, 4)
+    LoanHost.refuse_descriptor(loan_owner(body.sub("break", "i += 1")), "loop may repeat")
+    LoanHost.refuse_descriptor(loan_owner(body.sub("p.right[0]", "p.left.capacity")), "may have been moved or released")
+  end
+
+  it "forbids a loan of a previous generation on the next trip" do
+    body = <<-ADM
+      v = p.left.slice
+      n = 0
+      i = 0
+      while i < 2
+        n += v[0]
+        i += 1
+        p.left.release
+        p.left = try "XY".encode
+      end
+      n
+      ADM
+    LoanHost.refuse_descriptor(loan_owner(body), "while a byte slice is borrowed")
+  end
+
+  it "maps a whole worker handoff by field after refilling in reverse order" do
+    relay = <<-ADM
+      async def receive_pair(item : Pair(ByteBuffer)) : Int32
+        item.left[0] * 100 + item.right[1]
+      end
+
+      ADM
+    loan_check(<<-ADM, 8884, 4, relay)
+      p.left.release
+      p.right.release
+      p.right = try "ST".encode
+      p.left = try "XY".encode
+      await receive_pair(p.move)
+      ADM
+  end
+
+  it "fills two empty slots in reverse order with copy and format" do
+    loan_check(<<-ADM, 5298, 4)
+      p.left.release
+      p.right.release
+      p.right = try {97_u8, 98_u8}.copy
+      p.left = try format(42)
+      p.left[0] * 100 + p.right[1]
+      ADM
+  end
+
+  it "keeps nested allocations out of a refill destination" do
+    nested = "Pair(ByteBuffer).new((try ByteBuffer.new(13)), (try ByteBuffer.new(17))).left.size"
+    source = loan_owner("p.left.release\np.left = try ByteBuffer.new(#{nested})\n0")
+    LoanHost.refuse_descriptor(source, "not a copyable scheduled value type")
+    LoanHost.refuse_descriptor(source.sub(nested, "(try ByteBuffer.new(13)).size"), "requires a fresh local")
+  end
+
+  it "rejects a second initialization through another reader of the same leaf" do
+    readers = "getter left : T\n  def first : T\n    @left\n  end"
+    body = "p.first.release\np.left = try ByteBuffer.new(2)\np.first = try ByteBuffer.new(3)\n0"
+    LoanHost.refuse_descriptor(loan_owner(body).sub("getter left : T", readers), "definitely moved")
+  end
+
+  it "keeps owned replacements under the invocation-wide no alloc check" do
+    source = loan_owner("p.left.release\np.left = try ByteBuffer.new(2)\np.left.capacity")
+    # An unused owning worker signature would fail before reaching the allocation.
+    source = source.sub(/async def consume.*?\nend\n/m, "")
+    source.should_not contain("async def consume")
+    source = source.sub("fun exercise() : Int32", "fun exercise() : Int32 no alloc")
+    LoanHost.refuse_descriptor(source, "allocates a ByteBuffer", "NoAllocUnproven")
+  end
+end
