@@ -74,13 +74,17 @@ describe "bounded streaming CSV" do
     end
   end
 
+  it "refuses a view of the old prefix used after the loop" do
+    source = csv_program.sub("count = 0", "held = buffer.slice\ncount = 0").sub("\n  count\n", "\n  count + held.size\n")
+    CsvContract.refuse_descriptor(source, "while a byte slice is borrowed")
+  end
+
   {
     {"try await", "await", "try await statement"},
     {"each_csv_row(buffer)", "each_csv_row(buffer.slice)", "one fixed read buffer"},
     {"|row|", "|row, extra|", "one row parameter"},
     {"row.each do", "row.each(1) do", "no arguments"},
     {"|field|", "|field, extra|", "one byte slice parameter"},
-    {"count = 0", "held = buffer.slice\ncount = 0", "while a byte slice is borrowed"},
   }.each do |from, to, reason|
     it "rejects invalid CSV syntax or loans when replacing #{from} with #{to}" do
       CsvContract.refuse_descriptor(csv_program.sub(from, to), reason)

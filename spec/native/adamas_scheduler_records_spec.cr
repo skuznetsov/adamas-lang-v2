@@ -61,6 +61,11 @@ describe "bounded streaming records" do
     end
   end
 
+  it "refuses a view of the old prefix used after the loop" do
+    source = records_program.sub("count = 0", "held = buffer.slice\ncount = 0").sub("\n  count\n", "\n  count + held.size\n")
+    RecordsContract.refuse_descriptor(source, "while a byte slice is borrowed")
+  end
+
   {
     {"try await", "await", "try await statement"},
     {"try await", "try", "try await statement"},
@@ -69,7 +74,6 @@ describe "bounded streaming records" do
     {"each_line(buffer)", "each_record(buffer, 10)", "expected UInt8"},
     {"each_line(buffer)", "each_line(buffer.slice)", "one fixed read buffer"},
     {"|line|", "|line, extra|", "one byte slice parameter"},
-    {"count = 0", "held = buffer.slice\ncount = 0", "while a byte slice is borrowed"},
   }.each do |from, to, reason|
     it "checks the record loop when replacing #{from} with #{to}" do
       RecordsContract.refuse_descriptor(records_program.sub(from, to), reason)

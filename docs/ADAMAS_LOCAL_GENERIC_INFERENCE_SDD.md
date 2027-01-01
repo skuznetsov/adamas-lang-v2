@@ -17,8 +17,10 @@ templates across explicit Adamas module imports. G6c checks a move-only
 generic struct with one owned buffer in the hosted scheduler.
 [G6d](#g6d-multiple-owners-and-field-moves) extends this model to
 independent fields, inferred reads and ordered partial cleanup.
+[G6e](#g6e-inferred-loan-ends) infers when the last use of a named
+slice or struct loan permits a refill, move or release.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6d-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6e-verification).
 
 ## Goal and starting point
 
@@ -597,6 +599,7 @@ a public C aggregate ABI and noncopyable module exports remain open.
 
 This section describes the initial one-owner profile. [G6d](#g6d-multiple-owners-and-field-moves)
 supersedes its field-count and extraction restrictions.
+[G6e](#g6e-inferred-loan-ends) refines the lifetime of named loans.
 
 A specialization can own one built-in `ByteBuffer` in an allocating,
 single-file hosted program. The following fragment runs in the successful
@@ -701,11 +704,12 @@ view[0] * 100 + p.right[1]  # 6566
 **Reads and loans.** Prefer ordinary reads. The compiler infers the
 backing store for `p.left.size`, `p.left[i]`, `p.left.slice` and byte
 views passed to synchronous helpers. A named read-only alias such as
-`loan = p.borrow` explicitly borrows a complete struct or subtree for
-the enclosing block. Neither reading nor passing a view requires it.
+`loan = p.borrow` explicitly borrows a complete struct or subtree.
+Ordinary reads and calls with a view need no such alias.
 `q = p` remains an error for an owner. A named slice protects its
-specific leaf for the block. An unnamed slice protects it through its
-consumer, including later arguments and bounds. Moving another leaf
+specific leaf [through its last use](#g6e-inferred-loan-ends).
+An unnamed slice protects it through its consumer, including later
+arguments and bounds. Moving another leaf
 is legal. Mutation through a projected getter is excluded. A writable
 destination must first be moved to a local. A view of a sibling can
 stay live across fresh allocations and writes to that local. Replacing
@@ -764,10 +768,66 @@ Use successive `try` bindings, inline `try` fields or an allocating
 that arm. On error the failed acquisition leaves earlier owners and
 their views intact. Consumption is confined to the owning block. Conditional
 moves across a merge, exported owners, user-defined destructors,
-ownership in messages or results and last-use shortening of named
-loans remain open. Recompute the [G6d probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6d-verification)
+and ownership in messages or results remain open.
+Recompute the [G6d probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6d-verification)
 when layouts, projection identity, operand order, heap accounting,
 admission, suspension or cleanup change.
+
+## G6e. Inferred loan ends
+
+The scheduled compiler ends a named loan after the last statement
+that can use it on the current path. No lifetime annotation or extra
+`scope` is needed. A read infers the borrow. Use `.borrow` to name a
+read-only alias of a struct and `.move` to transfer ownership.
+
+```text
+loan = p.borrow
+view = loan.left.slice
+right = p.right.move
+n = inspect(view)
+left = p.left.move
+n + left.size + right.size
+```
+
+Here `loan` protects both fields until the slice is created. The slice
+then protects just the left field through the call. Adding `view[0]`
+after the second move rejects that move. A second slice, a subslice
+or a reborrow creates its own obligation, even with the same backing
+store. Releasing an owner and reusing its slot cannot revive an old view.
+
+**How the check works.** The [loan analysis](../src/adamas_v2/native/scheduler/loan_liveness.cr)
+maps each named loan to its set of owner slots, or to the task buffer
+for a view without a slot. For each statement list with active loans,
+it indexes uses in the sealed source tree. Before lowering a statement,
+it retires names whose last use has passed. The whole consuming expression
+stays protected through later arguments, checked bounds, helper calls,
+typed error propagation and suspension. Anonymous consumers, external
+inputs and iterator cursors keep separate pins. An unused loop item
+cannot release the cursor's backing store.
+
+The [statement lowering](../src/adamas_v2/native/scheduler/program.cr)
+checks each branch with its own loan map and the names needed by the
+continuation. A direct return or failure bypasses the continuation.
+`next` goes back to the loop head, `break` reaches the loop exit and
+`scope.cancel` reaches the enclosing scope's exit. Each listener arm
+may run again. A view declared inside an iteration is fresh on each
+pass. An outer loan used on a later pass stays live on the backedge.
+
+**Boundaries.** This is structured control-flow analysis. Shadowed
+spellings, nested jumps and conditions that would require proving two
+predicates exclusive may conservatively extend a loan. Ending a loan
+emits no instruction and changes neither the ABI nor cleanup order.
+The owner still drops on its original exit unless explicitly moved or
+released in its owning block. Conditional moves across merges, escaping
+views and implicit owner copies remain excluded. A task cannot take
+a slice even when its owner moves in the same call. A synchronous
+helper can borrow slices but cannot take an owner. An allocating
+owner still fails the invocation-wide `no alloc` check.
+
+The [G6e probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6e-verification)
+pair valid last reads with reachable conflicting uses. Revisit them when
+adding a way to bind, store or capture a view, a new control-flow edge,
+a suspension point or a change to heap advice or storage identity.
 
 ### Decisions for the next gates
 

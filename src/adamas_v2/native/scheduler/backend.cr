@@ -1,4 +1,5 @@
 require "./program"
+require "./loan_liveness"
 require "./run_storage"
 require "./memory_layout"
 require "./payloads"

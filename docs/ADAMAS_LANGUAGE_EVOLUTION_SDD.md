@@ -29,6 +29,9 @@ one buffer in an allocating, single-file hosted program.
 [G6d](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6d-multiple-owners-and-field-moves)
 adds direct reads, independent field moves and reverse cleanup of
 partially initialized structures.
+[G6e](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6e-inferred-loan-ends)
+allows reusing storage after the last use of every relevant slice or
+struct loan in the scheduled profile.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.

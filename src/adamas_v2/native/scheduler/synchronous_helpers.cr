@@ -93,21 +93,24 @@ module AdamasV2
       check_signature_visibility(call, helper)
       dst = allocate(call, helper.output)
       base = @frame.slots
-      previous = @frame.borrowed?
-      previous_slots = @frame.borrowed_slots.dup
+      previous = @frame.pinned_pool?
+      previous_slots = @frame.pinned_slots.dup
       actuals = args.map_with_index do |arg, index|
         kind = helper.params[index][1]
         if kind == Kind::ByteSlice
           view = byte_slice(arg)
-          @frame.borrowed = true
-          view.backing.try { |id| @frame.borrowed_slots << id }
+          if slot = view.backing
+            @frame.pinned_slots << slot
+          else
+            @frame.pinned_pool = true
+          end
           view
         else
           typed_value(arg, kind)
         end
       end
-      @frame.borrowed = previous
-      @frame.borrowed_slots = previous_slots
+      @frame.pinned_pool = previous
+      @frame.pinned_slots = previous_slots
       lower_sync_helper(call, helper, dst, actuals)
       @frame.slots = base
       frame_value(dst, helper.output)
@@ -128,7 +131,7 @@ module AdamasV2
       @frame.typed_result = true
       @frame.result_type = helper.result
       @frame.failure = helper.failure
-      @frame.borrowed = true
+      @frame.pinned_pool = true
       target = HelperReturn.new(dst, [] of Int32)
       @frame.helper_return = target
       helper.params.each_with_index do |(param, kind), i|

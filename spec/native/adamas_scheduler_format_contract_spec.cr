@@ -55,7 +55,7 @@ describe "scheduler formatting contracts" do
   it "requires an observed result, nominal errors and an exclusive destination" do
     FormatContract.refuse_descriptor("fun packet() : Int32\n  #{storage}\n  format_into(dst, 1)\n  0\nend", "requires match or try")
     FormatContract.refuse_descriptor("fun packet() : Int32\n  format(1)\n  0\nend", "requires match or try")
-    FormatContract.refuse_descriptor(format_source("format_into(dst, 42)", storage + "\nview = dst.slice"), "while a byte slice is borrowed")
+    FormatContract.refuse_descriptor(format_source("format_into(dst, 42)", storage + "\nview = dst.slice").sub("then 0", "then view.size"), "while a byte slice is borrowed")
     FormatContract.refuse_descriptor(format_source("format(42)", storage), "exclusive task buffer")
     shadow = "enum BufferError\nTooSmall(n : Int32)\nend\n"
     FormatContract.refuse_descriptor(shadow + format_source("format_into(dst, 42)", storage), "built-in BufferError")

@@ -30,7 +30,7 @@ describe "scheduler buffer pair contracts" do
 
   {"\"abc\".encode_into(dst)", "{0_u8, 255_u8}.copy_into(dst)"}.each do |call|
     it "rejects #{call} during a loan or without error observation" do
-      source = pair_call_source(call, storage + "\nview = dst.slice")
+      source = pair_call_source(call, storage + "\nview = dst.slice", result: "view.size")
       AdamasV2::SpecSupport::HostedCleanup.refuse_descriptor(source, "while a byte slice is borrowed")
       source = "fun convert() : Int32 no alloc\n#{storage}\n#{call}\n0\nend"
       AdamasV2::SpecSupport::HostedCleanup.refuse_descriptor(source, "requires match or try")

@@ -25,7 +25,7 @@ The [language design](ADAMAS_LANGUAGE_DESIGN_SDD.md) separates the target langua
 
 | Work | First runnable move | Dependency for the next move |
 |---|---|---|
-| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. G6a checks static array keys and scheduled value layouts. G6b exports generic value structs across Adamas modules. G6c checks move-only wrappers. G6d adds individual field moves, inferred reads and reverse partial cleanup. | Check last-use loan shortening and branch merges before admitting conditional moves. |
+| Simplified generics | G1 handles typed scalar facts. G2 exposes explicit binders in bare, Array, and callback restrictions. G3 matches invariant applications in HIR. G4a checks rigid scalar bodies. G4b checks literal context. G4c checks direct callbacks in HIR. G4d checks named constraints. G5 infers private parameter forwarders. G6a checks static array keys and scheduled value layouts. G6b exports generic value structs across Adamas modules. G6c checks move-only wrappers. G6d adds individual field moves, inferred reads and reverse partial cleanup. G6e ends named loans after their last use. | Check owner state and cleanup at branch merges before admitting conditional moves. |
 | English syntax with Crystal coexistence | P1 selects the source profile and P2 adds scalar `in` and `not in`. | P3 checks the shared selector and Adamas list before the remaining relations. |
 | Eager and lazy iteration | Qualify a concrete typed iterator and its container result. | Eager collection soundness precedes suspension and lazy capture semantics. |
 | Incremental compilation | Establish the cold reference and one sealed scalar demand. | Prove same-input reuse before edit dependency reuse. Measure time and memory after both correctness gates. |
@@ -1191,6 +1191,48 @@ crystal spec spec/cli/explain_heap_spec.cr
 Rollback restores the G6c single-slot admission rules, expression
 lowering, heap accounting and task layout together. Retain the original
 whole-program allocation checks and copyable module profile.
+
+### G6e. Inferred loan ends
+
+A lexical block can contain a complete read, a final consumer and a refill.
+[G6e](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6e-inferred-loan-ends)
+tracks the last use of each binding independently. Preserve the existing
+owner transitions, access checks, task ABI and cleanup paths.
+
+#### G6e verification
+
+Run with the pinned compiler and native toolchain manifest.
+
+```sh
+crystal spec spec/native/adamas_scheduler_loan*_spec.cr spec/native/adamas_scheduler_linux_spec.cr -e G6e
+crystal spec spec/native/adamas_scheduler_{generic_owner*,multi_owner*,owned_*,slice_*,write_*,heap_*,buffer_*,records,csv,format*,listen,multiplex*}_spec.cr
+crystal spec spec/cli/explain_{heap,suggest}_spec.cr
+```
+
+* [Move and refill tests](../spec/native/adamas_scheduler_loan_ends_spec.cr)
+  read a subslice, transfer a sibling, move the last field to a worker
+  and count allocations and frees. Reuse the slot for different bytes.
+  A later read through the old name must fail at the conflicting release.
+* Exercise both branch outcomes, a shadowed binding, a loop-local view,
+  a loop guard, listener re-entry, return, typed failure, `next`, `break`
+  and cancellation. Verify the failure payload from the refilled buffer.
+  Reject a stale read in that payload and a task taking both a slice
+  and its owner.
+  Keep an iterator pinned even if the loop item goes unused.
+* [Native pipes](../spec/native/adamas_scheduler_loan_io_spec.cr) check the
+  bytes sent before a refill and the bytes read afterward. Require zero
+  heap events. Refuse replacement while a later operand, suspended call
+  or successor still needs the original view.
+* [Linux cross-compilation](../spec/native/adamas_scheduler_linux_spec.cr)
+  checks the allocator-free report and published ELF object for x86-64
+  and AArch64 after an imported slice consumer. Inject `malloc` into
+  `ad_step` and require `NoAllocUnproven` before publication.
+* The [heap advisor](../spec/cli/explain_suggest_spec.cr) may propose a
+  release at a yield after the last use of a subslice. Retain another
+  use past the yield and require it to suppress the suggestion.
+
+Rollback restores G6d's lexical loan checks and advice together. Keep
+the existing prohibitions on escaping views and cross-branch moves.
 
 ## Iteration and additional language candidates
 

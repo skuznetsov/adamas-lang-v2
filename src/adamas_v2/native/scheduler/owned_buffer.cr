@@ -70,7 +70,7 @@ module AdamasV2
     private def consume_owned(node : SyntaxNode, *, release = false) : Array(OwnedRegion)
       place = owner_place(node).not_nil!
       regions = release ? live_regions(place) : require_complete(node, place)
-      if regions.any? { |region| @frame.borrowed_slots.includes?(region.slot) }
+      if regions.any? { |region| @frame.borrowed_slot?(region.slot) }
         reject(node, "cannot move or release a buffer while a byte slice is borrowed or a struct loan is live")
       end
       unless regions.all? { |region| owning_block?(region) }
@@ -98,7 +98,7 @@ module AdamasV2
       reject(node, "an owned buffer requires match or try") unless allow_outcome
       # A fresh slot cannot alias an existing owned view. A pooled or
       # external view has no slot and still requires exclusive storage.
-      if @frame.read_buffer || @frame.helper_return || (@frame.borrowed? && @frame.borrowed_slots.empty?)
+      if @frame.read_buffer || @frame.helper_return || @frame.borrowed_pool?
         reject(node, "an owned buffer requires an exclusive task buffer")
       end
       unless @types[type_key(node, Kind::AllocationError.name)]? == Kind::AllocationError

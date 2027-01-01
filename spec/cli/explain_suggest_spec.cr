@@ -117,7 +117,12 @@ private def assert_heap_advice(scratch : String, fixtures : String, invoke : Pro
   end
 
   used = original.sub("n + await child", "if n > 0\n        bytes.capacity + await child\n      else\n        0\n      end")
-  borrowed = original.sub("yield_now()", "view = bytes.slice\n      yield_now()")
+  # The release trial must follow the last use, even through a derived view.
+  viewed = original.sub("yield_now()", "view = bytes.slice\n      sub = view.slice\n      n += sub.size\n      yield_now()")
+  ended = trial.call(viewed)["heap_advice"]["suggestions"][0]
+  ended["location"].as_s.should eq("main.adm:20:7")
+  ended["estimated_savings_bytes"].as_i.should eq(19)
+  borrowed = viewed.sub("n + await child", "n + sub.size + await child")
   masked = original.sub("match ByteBuffer.new(37)", "old = await hold(56)\n    match ByteBuffer.new(37)")
   dynamic = original.sub("heap_peak()", "heap_peak(nbytes : Int32)").sub("hold(19)", "hold(nbytes)")
   # A call named release can transfer the buffer to another task.

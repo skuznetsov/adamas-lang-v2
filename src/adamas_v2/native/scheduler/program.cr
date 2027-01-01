@@ -41,8 +41,6 @@ module AdamasV2
       property? uses_owned_buffer = false
       getter owners = [] of OwnedRegion
       property heap : HeapBody?
-      property? borrowed = false
-      property borrowed_slots = Set(Int32).new
       property helper_return : HelperReturn?
       property failure : Kind?
       property await_target : AwaitTarget?
@@ -300,7 +298,7 @@ module AdamasV2
       @frame = frame_for(@params, export)
       if @borrowed_input
         reject(root, "a borrowed byte entry cannot import async workers") unless @worker_definitions.empty?
-        @frame.borrowed = true
+        @frame.pinned_pool = true
         body.each { |statement| check_helper_body(statement) }
       end
       jump(0, @cases.size)
@@ -534,7 +532,10 @@ module AdamasV2
       first = @cases.size
       @storage.body.scope(first)
       emit("ad_scope_enter(r, t);")
+      edges = @frame.loan_edges
+      @frame.loan_edges = edges.copy_with(on_cancel: edges.after)
       statements(children(block).flat_map { |part| sequence(part) }, tail, block)
+      @frame.loan_edges = edges
       @frame.heap.try(&.events.push(HeapDrain.new(first)))
       @frame.scopes.pop
       @frame.locals = locals
@@ -545,16 +546,19 @@ module AdamasV2
     end
 
     private def statements(nodes : Array(SyntaxNode), tail : Bool, owner : SyntaxNode) : Nil
-      # A shadowing pattern can hide a binding without ending its loan.
-      # Restore the outer loan only when the entire lexical block ends.
-      borrowed = @frame.borrowed?
-      previous_slots = @frame.borrowed_slots.dup
+      outer_loans, edges = @frame.named_loans, @frame.loan_edges
+      @frame.named_loans = outer_loans.dup
+      last = nil.as(Hash(String, Int32)?)
       if tail && nodes.empty?
         reject(owner, "scheduled functions must produce #{@frame.result_type}") if @frame.typed_result?
         finish("0")
       end
       window = nil.as(HeapWindow?)
       nodes.each_with_index do |node, i|
+        unless @frame.named_loans.empty?
+          last ||= loan_ends(nodes, edges)
+          enter_loan_statement(last, i, edges)
+        end
         first = @cases.size
         heap = @frame.heap
         name = advice_owner_name if heap && !@frame.borrowed?
@@ -574,8 +578,7 @@ module AdamasV2
         emit_drops(leaving) unless tail
         forget_owners(leaving)
       end
-      @frame.borrowed = borrowed
-      @frame.borrowed_slots = previous_slots
+      @frame.named_loans, @frame.loan_edges = outer_loans, edges
     end
 
     # PC order differs from source order. Walk the sealed revision once.
@@ -615,7 +618,13 @@ module AdamasV2
       @frame.loop_scopes = @frame.scopes.size
       previous_head, previous_breaks = @frame.loop_head, @frame.breaks
       @frame.loop_head, @frame.breaks = start, [] of Int32
+      # Every handler may run again, including a different listen arm.
+      # Loans declared inside the body are fresh on each iteration.
+      edges = @frame.loan_edges
+      head = @frame.named_loans.keys
+      @frame.loan_edges = edges.copy_with(after: head, on_next: head, on_break: edges.after)
       yield
+      @frame.loan_edges = edges
       done = @cases.size
       @storage.body.loop_from(start)
       @frame.heap.try(&.events.push(HeapLoop.new(start, node.try { |loop_node| heap_loop_edit(loop_node) })))
@@ -692,9 +701,7 @@ module AdamasV2
         if listener_call?(call, "listen") && !callable_named?("listen")
           return listen(call, block, tail)
         end
-      elsif node.kind.call? && node.name == "cancel" && node.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized) &&
-            parts.size == 1 && parts.first.kind.call? && parts.first.name == "scope" && parts.first.child_count == 0 &&
-            parts.first.call_form == CallForm::Implicit
+      elsif scope_cancel?(node)
         scope = @frame.scopes.last?
         reject(node, "scope.cancel requires an enclosing task scope") unless scope
         reject(node, "scope.cancel cannot produce an Int32 result") if scope.tail && @frame.typed_result?
@@ -788,9 +795,8 @@ module AdamasV2
           reject(node, "a borrow cannot escape as a result") if tail
           place = owner_place(children(rhs).first).not_nil!
           reject(rhs, "use slice to borrow bytes") if place.kind == Kind::OwnedBytes
-          require_complete(rhs, place).each { |region| @frame.borrowed_slots << region.slot }
+          @frame.named_loans[name] = require_complete(rhs, place).map(&.slot)
           @frame.locals[name] = Local.new(place.base, place.kind, @frame, loan: place)
-          @frame.borrowed = true
           return
         end
         if node.kind.assign? && slice_operand?(rhs)
@@ -800,8 +806,7 @@ module AdamasV2
           @frame.slots = base
           slot = allocate(target, Kind::ByteSlice)
           @frame.locals[name] = Local.new(slot, Kind::ByteSlice, @frame, backing: value.backing)
-          @frame.borrowed = true
-          value.backing.try { |id| @frame.borrowed_slots << id }
+          @frame.named_loans[name] = value.backing.try { |id| [id] } || [] of Int32
           emit(assign_value(slot, value))
           return
         end

@@ -20,6 +20,17 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Inferred loan ends
+
+**Step 105 · 2026-12-31.** [G6e](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6e-inferred-loan-ends)
+lets a task reuse a buffer after the final use of its slices and
+named struct loans. A helper or a suspended write keeps its inputs
+live until it completes. The [probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6e-verification)
+cover alternate arms, loop exits, cancellation, stale reads after slot
+reuse and the allocation proof for a refill after an imported helper.
+This changes compile-time admission and heap advice. It adds no runtime
+drop or scheduling point. Recheck when aliases, jumps or consumers change.
+
 ## Multiple owners and field moves
 
 **Step 104 · 2026-12-31.** [G6d](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6d-multiple-owners-and-field-moves)
@@ -9143,11 +9154,12 @@ spawn/join pairs. Cancelling a parent could leave a blocked child alive.
     outside the whole-buffer loop optimization, whose bound would not
     establish that an index lies inside a narrower view.
 
-    The [lowering](../src/adamas_v2/native/scheduler/byte_slices.cr)
-    keeps a named borrow through its lexical block, including shadowing.
-    A temporary protects the remaining call arguments or index operands.
-    Replacement reads, writes, task or continuation capture, message
-    transfer, result escape and aggregate storage are rejected. Uncalled
+    The [loan analysis](../src/adamas_v2/native/scheduler/loan_liveness.cr)
+    keeps a named borrow through its last use, including uses after
+    shadowing. A temporary protects the remaining call arguments or
+    index operands. Replacement reads and writes conflict with live
+    views. Task or continuation capture, message transfer, result
+    escape and aggregate storage are rejected. Uncalled
     helpers are checked too. Direct helpers have ordinary FIFO turns on
     their caller's task. They cannot start work, suspend explicitly or
     declare typed failures. The 64-word frame and 65,536-byte run bound
@@ -9288,8 +9300,9 @@ result annotation guard, G3 invariant HIR matching,
 [G5 private inference](#private-generic-signatures),
 [G6a static arrays](#static-array-specializations),
 [G6b generic value exports](#exported-generic-value-structs),
-[G6c move-only structs](#move-only-generic-structs) and
-[G6d field moves](#multiple-owners-and-field-moves) are implemented
+[G6c move-only structs](#move-only-generic-structs),
+[G6d field moves](#multiple-owners-and-field-moves) and
+[G6e inferred loan ends](#inferred-loan-ends) are implemented
 within their stated profiles. Conditional moves across merges remain open.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).

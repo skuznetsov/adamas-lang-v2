@@ -1220,7 +1220,9 @@ pointer travels in a task word or survives a yield.
   several independent buffers. An allocating `match` binds another
   buffer only in its successful arm. [G6d](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6d-multiple-owners-and-field-moves)
   permits moving a field or a whole generic struct. Direct reads and
-  byte views require no `.borrow`. A view protects its own buffer.
+  byte views require no `.borrow`. A view protects its own buffer
+  through its last use. Moving or releasing an owner still requires
+  its original owning block.
   Other tasks choose independently. Captures, copies, channel payloads,
   task results and C exports of the owner are outside this profile.
 - [`adamas explain`](FRONTIER_SDD.md#explaining-scheduled-programs)
@@ -1449,13 +1451,15 @@ the run with INVALID and the offending offset, count or index in
 exists in the backing buffer. The [runtime](../src/adamas_v2/native/scheduler/runtime.c)
 checks the remaining length before adding offsets.
 
-A named view borrows the buffer until the end of its lexical block.
-Use a fresh local for each view. Several views may coexist. A match
-binding that hides a name does not end the borrow. In a loop, create the
-views inside the iteration, after the read. The next iteration may
-refill the buffer. A temporary passed to `sum(buffer.slice)` ends at the
-call. Once an argument borrows the buffer, later arguments cannot
-refill it. Both the [two-view decoder](../spec/native/fixtures/hosted_scheduler/slice_reports.adm)
+A [named view](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6e-inferred-loan-ends)
+protects the buffer through its last use. Use a fresh local for each
+view. After `n = sum(view)`, a new read can refill the same buffer if
+no view of those bytes will be used again. A match binding that hides
+a name cannot invalidate a later use of the outer view. A loop must
+preserve views needed on the next iteration. A temporary passed to
+`sum(buffer.slice)` ends at the call. Once an argument borrows the
+buffer, later arguments cannot refill it, even across an `await`.
+Both the [two-view decoder](../spec/native/fixtures/hosted_scheduler/slice_reports.adm)
 and the [lifetime checks](../spec/native/adamas_scheduler_slice_contract_spec.cr)
 illustrate these rules.
 

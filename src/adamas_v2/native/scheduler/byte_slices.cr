@@ -30,12 +30,12 @@ module AdamasV2
     # subslice bound or an index. A read in one of those operands would
     # replace the prefix before the earlier operand is consumed.
     private def borrowing_bytes(backing : Int32? = nil, &)
-      previous = @frame.borrowed?
-      added = backing && @frame.borrowed_slots.add?(backing)
-      @frame.borrowed = true
+      previous = @frame.pinned_pool?
+      added = backing && @frame.pinned_slots.add?(backing)
+      @frame.pinned_pool = true unless backing
       result = yield
-      @frame.borrowed_slots.delete(backing) if backing && added
-      @frame.borrowed = previous
+      @frame.pinned_slots.delete(backing) if backing && added
+      @frame.pinned_pool = previous
       result
     end
 

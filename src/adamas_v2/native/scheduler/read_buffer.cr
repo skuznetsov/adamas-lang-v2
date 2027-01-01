@@ -55,7 +55,7 @@ module AdamasV2
     private def check_buffer_write(node : SyntaxNode, destination : SyntaxNode) : Nil
       return unless @frame.borrowed?
       slot = buffer_slot(destination)
-      unless slot && !@frame.borrowed_slots.empty? && !@frame.borrowed_slots.includes?(slot)
+      if !slot || @frame.borrowed_pool? || @frame.borrowed_slot?(slot)
         reject(node, "cannot replace the buffer while a byte slice is borrowed or a struct loan is live")
       end
     end
