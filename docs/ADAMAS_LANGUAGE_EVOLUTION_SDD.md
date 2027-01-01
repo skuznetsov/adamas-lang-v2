@@ -58,6 +58,9 @@ a vacancy inside that structure and every ancestor remains available.
 [G6m](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6m-last-uses-in-nested-loops)
 lets a loan end before a nested loop whose jumps cannot repeat the
 last read. A real repeat still protects the original storage.
+[G6n](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6n-loans-under-shadowing)
+lets a match arm or block parameter reuse the name of a dead loan.
+A later use of the outer binding still prevents early storage reuse.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.

@@ -20,6 +20,16 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Loans under shadowing
+
+**Step 114 · 2027-01-01.** [G6n](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6n-loans-under-shadowing)
+allows a buffer refill or owner transfer when only an inner binding
+uses the old name. Real reads after the block and on control transfers
+still protect the original owner. [Probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6n-verification)
+cover 108 combinations of nested bindings and aliases, task outcomes,
+event delivery, CSV replay and Linux object publication. Recheck when
+changing patterns, block parameters, jumps or storage reuse.
+
 ## Last uses in nested loops
 
 **Step 113 · 2027-01-01.** [G6m](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6m-last-uses-in-nested-loops)
@@ -9400,8 +9410,9 @@ result annotation guard, G3 invariant HIR matching,
 [G6i subtree reinitialization](#reinitializing-an-owning-subtree),
 [G6j local reinitialization](#reinitializing-a-local-owning-structure),
 [G6k restoration after conditional moves](#restoring-a-structure-after-conditional-moves),
-[G6l nested restoration](#restoring-a-nested-field-after-conditional-moves) and
-[G6m last uses in nested loops](#last-uses-in-nested-loops)
+[G6l nested restoration](#restoring-a-nested-field-after-conditional-moves),
+[G6m last uses in nested loops](#last-uses-in-nested-loops) and
+[G6n loans under shadowing](#loans-under-shadowing)
 are implemented within their stated profiles.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).

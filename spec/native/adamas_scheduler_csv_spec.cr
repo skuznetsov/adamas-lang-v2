@@ -126,3 +126,14 @@ describe "G6m record loop continuations" do
       scheduler_selectors: [] of Int32, replay: true, compare_native: true, interposer: File.join(CSV_FIXTURES, "heap_observe.c"))
   end
 end
+
+describe "G6n CSV row and field scopes" do
+  it "reuses the old prefix for a row and shadows the row inside field iteration" do
+    source = File.read(File.join(CSV_FIXTURES, "csv_stream.adm"))
+      .sub("digest = 0", "field = buffer.slice\ndigest = field.size")
+      .sub("|row|", "|field|").sub("row.each", "field.each")
+    CsvContract.refuse_descriptor(source.sub("\n  digest\n", "\n  digest + field.size\n"), "while a byte slice is borrowed")
+    CsvContract.check("release", "c", source, File.read(File.join(CSV_FIXTURES, "csv_stream.c")),
+      scheduler_selectors: [] of Int32, replay: true, compare_native: true, interposer: File.join(CSV_FIXTURES, "heap_observe.c"))
+  end
+end

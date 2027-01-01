@@ -1900,3 +1900,386 @@ describe "G6m combinations of loop and scope exits" do
     checked.should eq(500)
   end
 end
+
+describe "G6n lexical loan ends" do
+  it "ends the old view before a guarded match and restores each nested binding" do
+    loan_fixed_check(<<-ADM, 162, 157)
+      n = view[0]
+      #{REFILL}
+      match flag
+      when view if view == 1
+        match view + 1
+        when view then n += view
+        end
+      else n += 7
+      end
+      n
+      ADM
+  end
+
+  it "distinguishes the subject, a shadowed branch and a sibling reading the original" do
+    loan_fixed_check(<<-ADM, 155, 66)
+      match view[flag]
+      when view if view == 65
+        #{REFILL}
+        if flag == 0
+          n += view
+        end
+      else n = view[1]
+      end
+      n
+      ADM
+  end
+
+  it "separates an event parameter from a dead pool view across repeated deliveries" do
+    loan_fixed_check(<<-ADM, 15510, 15511)
+      events = Channel(Int32).new(2)
+      events.send(1)
+      events.send(flag)
+      events.close
+      n = view[0]
+      #{REFILL}
+      listen events do
+        on message do |view|
+          n = n * 10 + view
+          next
+        end
+      end
+      n
+      ADM
+  end
+
+  it "can reuse a field slot before an unrelated iterator shadows a struct alias" do
+    loan_check(<<-ADM, 658867, 3)
+      view = p.borrow
+      n = view.left[0]
+      p.left.release
+      p.left = try "XY".encode
+      n = n * 100 + p.left[0]
+      p.right.slice.lines.each do |view|
+        n = n * 100 + view[0]
+      end
+      n
+      ADM
+  end
+
+  it "distinguishes a then parameter from an outer view when registering the task" do
+    loan_fixed_check(<<-ADM, 155, 156)
+      scope do
+        first = spawn do
+          flag
+        end
+        n = view[0]
+        #{REFILL}
+        second = first.then do |view|
+          view + 1
+        end
+        n += second.join - 1
+      end
+      n
+      ADM
+  end
+end
+
+describe "G6n pattern and selector boundaries" do
+  it "binds nested constructor payloads in the guard and restores the sibling's scope" do
+    names = <<-ADM
+      enum Number
+        Value(n : Int32)
+      end
+      enum Packet
+        Data(number : Number)
+      end
+      ADM
+    body = <<-ADM
+      n = view[0]
+      #{REFILL}
+      match Packet::Data(Number::Value(flag))
+      when Packet::Data(Number::Value(view)) if view == 1
+        task = spawn do
+          view + 1
+        end
+        n += task.join
+      else n += 3
+      end
+      n
+      ADM
+    loan_run_fixed(names + "\n" + loan_fixed(body), 158, 157)
+    LoanHost.refuse_descriptor(names + "\n" + loan_fixed(body.sub("n += 3", "n += view[1]")), "while a byte slice is borrowed")
+  end
+
+  it "separates an outcome payload from an old view of the exact buffer being refilled" do
+    body = <<-ADM
+      n = view[flag]
+      match "Z".encode_into(dst)
+      when ok(view) then n += view + dst[0]
+      else n = -1
+      end
+      n
+      ADM
+    loan_fixed_check(body, 156, 157)
+    LoanHost.refuse_descriptor(loan_fixed(body + "\nview[0]"), "while a byte slice is borrowed")
+  end
+
+  it "distinguishes a message selector from a same-named variable in the handler" do
+    body = <<-ADM
+      events = Channel(Int32).new(1)
+      events.send(flag)
+      n = view[0]
+      #{REFILL}
+      listen events do
+        on message do |item|
+          n += item
+          break
+        end
+      end
+      n
+      ADM
+    source = loan_fixed(body).gsub("view", "message")
+    loan_run_fixed(source, 155, 156)
+    LoanHost.refuse_descriptor(source.sub("n += item", "n += message[item]"), "while a byte slice is borrowed")
+  end
+
+  it "keeps a real outer read under bare ok, error and cancelled tags" do
+    worker = <<-ADM
+      enum Fault
+        Lost
+      end
+      async def task(flag : Int32) : Int32 fails Fault no alloc
+        if flag == 0
+          fail => Fault::Lost
+        end
+        flag
+      end
+      ADM
+    {"ok", "error", "cancelled"}.each do |tag|
+      arms = {"ok", "error", "cancelled"}.map { |name| "when #{name} then n += #{name == tag ? "view[flag]" : "1"}" }
+      body = <<-ADM
+        scope do
+          work = task(flag)
+          rows = Task.all_settled({work})
+          #{REFILL}
+          match rows[0]
+          #{arms.join("\n")}
+          end
+        end
+        n
+        ADM
+      source = worker + "\n" + loan_fixed(body).gsub("view", tag)
+      LoanHost.refuse_descriptor(source, "while a byte slice is borrowed")
+      loan_run_fixed(source.sub("n += #{tag}[flag]", "n += 1"), 91, 91)
+    end
+  end
+end
+
+describe "G6n outer loan protection" do
+  {
+    "match subject"      => "#{REFILL}\nmatch view[0]\nwhen view then n += view\nend\nn",
+    "iterator header"    => "#{REFILL}\nview.lines.each do |view|\nn += view[0]\nend\nn",
+    "cursor pin"         => "view.lines.each do |view|\n#{REFILL}\nbreak\nend\nn",
+    "sibling arm"        => "#{REFILL}\nmatch flag\nwhen view if view > 0 then n += view\nelse n += view[0]\nend\nn",
+    "other alias"        => "alias_view = view.slice(1)\nmatch flag\nwhen view\n#{REFILL}\nn = alias_view[0] + view\nend\nn",
+    "return to caller"   => "match flag\nwhen view\n#{REFILL}\nn += view\nend\nview[0]",
+    "next"               => "while n < 2\nn += view[0]\nmatch flag\nwhen view\n#{REFILL}\nnext\nend\nend\nn",
+    "break"              => "while true\nmatch flag\nwhen view\n#{REFILL}\nbreak\nend\nend\nview[0]",
+    "scope cancellation" => "scope do\nmatch flag\nwhen view\n#{REFILL}\nscope.cancel\nend\nreturn n\nend\nview[0]",
+    "other handler"      => "ch = Channel(Int32).new\nlisten ch do\non message do |view|\n#{REFILL}\nnext\nend\non idle_ms(1) do\nn += view[0]\nbreak\nend\nend\nn",
+    "after then"         => "scope do\nt = spawn do\nflag\nend\n#{REFILL}\nchild = t.then do |view|\nview + 1\nend\nn += child.join\nend\nview[0]",
+  }.each do |path, body|
+    it "protects the original bytes through #{path}" do
+      LoanHost.refuse_descriptor(loan_fixed(body), "while a byte slice is borrowed")
+    end
+  end
+
+  it "does not resurrect a struct loan when an inner name leaves scope" do
+    body = <<-ADM
+      view = p.borrow
+      n = view.left[0]
+      match n
+      when view
+        p.left.release
+        p.left = try "XY".encode
+        n += view
+      end
+      n + view.left[0]
+      ADM
+    LoanHost.refuse_descriptor(loan_owner(body), "while a byte slice is borrowed")
+    LoanHost.refuse_descriptor(loan_owner(body.sub("n = view.left", "other = view.borrow\nn = view.left").sub("n + view.left", "n + other.left")), "while a byte slice is borrowed")
+  end
+end
+
+describe "G6n nested binding combinations" do
+  it "protects two aliases according to the binding visible at each read" do
+    checked = 0
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("loan-shadow") do |dir|
+      path = File.join(dir, "cases.adm")
+      # Both aliases point into the same storage. A binding at one
+      # depth can hide either alias without changing the other one.
+      ["view", "peer", "x"].each_repeated_permutation(2) do |bindings|
+        {"view", "peer"}.each do |name|
+          3.times do |depth|
+            reads_loan = !bindings.first(depth).includes?(name)
+            read = reads_loan ? "n += #{name}[0]" : "n += #{name}"
+            {false, true}.each do |inside|
+              source = loan_fixed(<<-ADM)
+                peer = view.slice(1)
+                x = 3
+                #{REFILL unless inside}
+                match flag
+                when #{bindings[0]}
+                  match flag + 1
+                  when #{bindings[1]}
+                    #{REFILL if inside}
+                    #{depth == 2 ? read : "n += 1"}
+                  end
+                  #{read if depth == 1}
+                end
+                #{read if depth == 0}
+                n
+                ADM
+              File.write(path, source)
+              snapshot = LoanHost.session(dir).run(root_path: path)
+              snapshot.readiness.ready_for_semantic_phase?.should be_true, source
+              error = AdamasV2.scheduled_lowering_error(snapshot)
+              if reads_loan
+                error.should_not be_nil, source
+                error.not_nil!.should contain("while a byte slice is borrowed"), source
+              else
+                error.should be_nil, "#{error}\n#{source}"
+              end
+              checked += 1
+            end
+          end
+        end
+      end
+    end
+    checked.should eq(108)
+  end
+end
+
+describe "G6n outcome bindings and ordinary calls" do
+  it "shadows the outer view with either a success or an error payload" do
+    worker = <<-ADM
+      enum Fault
+        Lost(code : Int32)
+      end
+      async def request(flag : Int32) : Int32 fails Fault no alloc
+        if flag == 0
+          fail => Fault::Lost(7)
+        end
+        flag
+      end
+      ADM
+    body = <<-ADM
+      scope do
+        work = request(flag)
+        settled = Task.all_settled(work)
+        n = view[0]
+        #{REFILL}
+        match settled[0]
+        when ok(view)
+          n += view
+        when error(view)
+          match view
+          when Fault::Lost(view) then n += view
+          end
+        when cancelled then n = -1
+        end
+      end
+      n
+      ADM
+    loan_run_fixed(worker + "\n" + loan_fixed(body), 162, 156)
+  end
+
+  it "counts an ordinary on(message) loop test as an actual read" do
+    helper = "def on(input : Bytes) : Bool\ninput[0] == 65\nend\n"
+    body = "#{REFILL}\nwhile on(view)\nbreak\nend\nn"
+    source = helper + loan_fixed(body).gsub("view", "message")
+    LoanHost.refuse_descriptor(source, "while a byte slice is borrowed")
+  end
+end
+
+describe "G6n scalar names shared with outcome tags" do
+  it "knows that a bare name binds a scalar when matching an established integer local" do
+    {"ok", "error", "cancelled"}.each do |name|
+      body = <<-ADM
+        n = view[0]
+        #{REFILL}
+        match flag
+        when view then n += view
+        end
+        n
+        ADM
+      loan_run_fixed(loan_fixed(body).gsub("view", name), 155, 156)
+    end
+  end
+
+  it "recognizes a parenthesized boolean and an enum constructor as ordinary subjects" do
+    body = <<-ADM
+      n = view[0]
+      #{REFILL}
+      match (true)
+      when view if view then n += 1
+      else n = -1
+      end
+      match Marker::Set
+      when view
+        match view
+        when Marker::Set then n += 2
+        end
+      end
+      n
+      ADM
+    source = "enum Marker
+Set
+end
+" + loan_fixed(body).gsub("view", "ok")
+    loan_run_fixed(source, 158, 158)
+  end
+
+  it "keeps an outer read under a named infallible settlement with no error type" do
+    body = <<-ADM
+      scope do
+        work = spawn do
+          flag
+        end
+        rows = Task.all_settled(work)
+        result = rows[0]
+        ok = dst.slice
+        #{REFILL}
+        match result
+        when ok then n += ok[0]
+        when cancelled then n = -1
+        end
+      end
+      n
+      ADM
+    source = loan_fixed(body)
+    LoanHost.refuse_descriptor(source, "while a byte slice is borrowed")
+    loan_run_fixed(source.sub("n += ok[0]", "n += 1"), 91, 91)
+  end
+
+  it "does not reuse the outer scalar type when a completion handler rebinds the subject" do
+    body = <<-ADM
+      scope do
+        work = spawn do
+          flag
+        end
+        #{REFILL}
+        listen do
+          on completed(work) do |flag|
+            match flag
+            when ok then n += view[0]
+            when cancelled then n = -1
+            end
+            break
+          end
+        end
+      end
+      n
+      ADM
+    source = loan_fixed(body).gsub("view", "ok")
+    LoanHost.refuse_descriptor(source, "while a byte slice is borrowed")
+    loan_run_fixed(source.sub("n += ok[0]", "n += 1"), 91, 91)
+  end
+end

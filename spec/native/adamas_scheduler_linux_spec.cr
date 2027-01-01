@@ -126,6 +126,26 @@ private module LinuxSchedulerSpec
     files
   end
 
+  def self.shadow_refill_project : Hash(String, String)
+    files = slice_view_project
+    files["main.adm"] = <<-ADM
+      import "./decoder"
+
+      fun read_second(feed : BorrowedInt32) : Int32 no alloc
+        buffer = StaticArray(UInt8, 4096).uninitialized
+        count = await feed.read_into(buffer, 4096)
+        view = buffer.slice(0, count)
+        value = second(view)
+        more = await feed.read_into(buffer, 1)
+        match more
+        when view if view > 0 then value + view
+        else value
+        end
+      end
+      ADM
+    files
+  end
+
   # One tag, a width-word result, two parameters and one checked sum.
   # The ordinary caller needs only the task ID, tag and result.
   def self.record_project(width : Int32, prelude = "") : Hash(String, String)
@@ -250,7 +270,11 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
-  {"G6e" => LinuxSchedulerSpec.slice_refill_project, "G6m" => LinuxSchedulerSpec.nested_refill_project}.each do |gate, files|
+  {
+    "G6e" => LinuxSchedulerSpec.slice_refill_project,
+    "G6m" => LinuxSchedulerSpec.nested_refill_project,
+    "G6n" => LinuxSchedulerSpec.shadow_refill_project,
+  }.each do |gate, files|
     it "rejects an injected allocation in the #{gate} refill path before publication" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-slice-refill-effect") do |dir|
         profile, ir = LinuxSchedulerSpec.observe_ir(dir, "ad_step")

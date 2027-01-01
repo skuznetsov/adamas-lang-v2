@@ -35,8 +35,10 @@ allows the moved fields to differ across continuing branches.
 rule inside a nested field while protecting its ancestors and siblings.
 [G6m](#g6m-last-uses-in-nested-loops) distinguishes the targets of loop
 jumps and scope cancellation when computing the last read of a loan.
+[G6n](#g6n-loans-under-shadowing) distinguishes a use of an inner
+binding from a later read of the outer loan with the same name.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6m-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6n-verification).
 
 ## Goal and starting point
 
@@ -840,9 +842,11 @@ pass. An outer loan used on a later pass stays live on the backedge.
 
 [G6m](#g6m-last-uses-in-nested-loops) refines the treatment of nested
 jumps and branches whose arms all transfer control.
+[G6n](#g6n-loans-under-shadowing) handles lexical shadowing in arms
+and parameterized blocks.
 
-**Boundaries.** This is structured control-flow analysis. Shadowed
-spellings and conditions that would require proving two predicates
+**Boundaries.** This is structured control-flow analysis. Ambiguous
+outcome tags and conditions that would require proving two predicates
 exclusive may conservatively extend a loan. Ending a loan
 emits no instruction and changes neither the ABI nor cleanup order.
 The owner still drops on its original exit unless explicitly moved or
@@ -1418,6 +1422,70 @@ programs. Repeat the [G6m probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.
 when changing jump binding, block dispatch, match coverage, named
 loans or storage reuse. In particular, revisit `each` before admitting
 a receiver block that does not create a local loop.
+
+## G6n. Loans under shadowing
+
+A local binding can reuse the name of a borrowed view without keeping
+the old bytes live. For a fixed buffer `dst` containing `"AB"`, this
+[example](../spec/native/adamas_scheduler_loan_ends_spec.cr) returns
+156 for `flag == 0` and 157 for `flag == 1`.
+
+```text
+view = dst.slice
+n = view[flag]
+match "Z".encode_into(dst)
+when ok(view) then n += view + dst[0]
+else n = -1
+end
+n
+```
+
+The slice's last use is the indexed read. The success arm binds the
+number of bytes written, here 1. Adding `view[0]` after `end` makes the
+refill illegal because the old slice is visible again. The same rule
+protects a struct loan across release and reuse of an owner slot.
+
+**Binding boundaries.** The [last-use pass](../src/adamas_v2/native/scheduler/loan_liveness.cr)
+uses the [parser's pattern walk](../src/adamas_v2/frontend/case_parser.cr)
+for nested enum fields and `ok(name)` or `error(name)` payloads.
+A match evaluates its subject in the enclosing environment. Each arm
+introduces bindings for its guard and body. If the guard fails, those
+bindings go out of scope before the next arm. Block parameters hide a
+name only in their body. Receivers, sources, loop tests and other header
+arguments still see the enclosing bindings. This covers byte, record,
+fragment and CSV iterators, `listen` handlers and `Task.then`. The
+`message` in `on message do` is a selector even if a local has that
+name. An ordinary `on(message)` call still reads its argument.
+
+**Control flow.** When indexing a nested list, start with the bindings
+already installed by [match lowering](../src/adamas_v2/native/scheduler/patterns.cr)
+and [handlers](../src/adamas_v2/native/scheduler/program.cr). An inner
+use cannot extend a hidden loan. A read after the block, at a loop
+head, in another handler on the next delivery, or after cancellation
+can still require the original storage. Keep the destination's live
+names on normal exits, `break`, `next` and `scope.cancel` even when
+hidden at the transfer. Independent aliases, anonymous consumers and
+cursor pins retain their own obligations. Loans still require fresh
+locals. Shadowing gives no permission to reassign, capture or return
+a borrowed value.
+
+**Ambiguous names.** A bare `ok`, `error` or `cancelled` may be a
+tag without a binding. On an integer, boolean or ordinary enum it
+binds a local. The scan recognizes those types on literals, enum
+constructors and established, unshadowed locals, including parentheses.
+An inner `on completed(work) do |flag|` hides an outer integer `flag`.
+Matching the completion must still protect a slice named `ok` read
+under `when ok`. The same rule applies to a stored `Task.all_settled`
+row even when the task cannot fail. Its `ok` arm still tests a tag.
+
+**Limits.** For an unknown subject such as a call, the scan conservatively
+counts same-named reads under those three bare patterns. This can
+extend a loan even if the call eventually resolves to a scalar.
+After resolution the arm uses its actual bindings. There is no added
+runtime state, ABI change or allocation. Repeat the
+[G6n probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6n-verification)
+when changing pattern syntax, outcome tags, parameter binding, jump
+targets, the fresh-local rule or owner slot reuse.
 
 ### Decisions for the next gates
 

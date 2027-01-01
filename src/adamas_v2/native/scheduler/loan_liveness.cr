@@ -53,22 +53,92 @@ module AdamasV2
       end
     end
 
-    private def loan_mentions(node : SyntaxNode, index : Int32, last : Hash(String, Int32), edges : LoanEdges) : Nil
+    include MatchPatternBindings
+
+    private def node_for(ref : NodeRef) : SyntaxNode
+      @tree.resolve(ref)
+    end
+
+    # A bare ok, error or cancelled binds a name on a scalar or enum,
+    # but can be a tag on a task result. Only trust types visible here.
+    private def plain_loan_subject?(subject : SyntaxNode, shadowed : Array(String)) : Bool
+      case subject.kind
+      when .number_literal?, .bool_literal?, .variant_application?, .path?
+        true
+      when .var?
+        name = subject.name.not_nil!
+        return false if shadowed.includes?(name)
+        return false unless binding = @frame.locals[name]?
+        kind = binding.kind
+        kind.int? || kind.bool? || (!kind.variants.empty? && !kind.settled? && kind.outcome.nil?)
+      when .expressions_paren?
+        subject.child_count == 1 && plain_loan_subject?(@tree.resolve(subject.children.first), shadowed)
+      else
+        false
+      end
+    end
+
+    private def loan_arm_shadows(patterns : Array(SyntaxNode), shadowed : Array(String), plain : Bool) : Array(String)
+      names = shadowed.dup
+      patterns.each do |pattern|
+        next if !plain && pattern.child_count == 0 && pattern.name.in?("ok", "error", "cancelled")
+        each_match_pattern_leaf(pattern) do |_, name|
+          names << name if name
+        end
+      end
+      names
+    end
+
+    private def loan_match_mentions(node : SyntaxNode, index : Int32, last : Hash(String, Int32),
+                                    edges : LoanEdges, shadowed : Array(String)) : Nil
+      subject = @tree.resolve(node.children.first)
+      loan_mentions(subject, index, last, edges, shadowed)
+      plain = plain_loan_subject?(subject, shadowed)
+      node.children.skip(1).each do |ref|
+        arm = @tree.resolve(ref)
+        unless arm.kind.when_arm?
+          loan_mentions(arm, index, last, edges, shadowed)
+          next
+        end
+        header, body = children(arm)
+        patterns = children(header)
+        guard = patterns.pop? if header.value == "guard"
+        names = loan_arm_shadows(patterns, shadowed, plain)
+        loan_mentions(guard, index, last, edges, names) if guard
+        loan_mentions(body, index, last, edges, names)
+      end
+    end
+
+    private def loan_mentions(node : SyntaxNode, index : Int32, last : Hash(String, Int32),
+                              edges : LoanEdges, shadowed : Array(String)) : Nil
       if node.kind.while? || node.kind.until? || node.kind.call_with_block?
         header, body = children(node)
-        loan_mentions(header, index, last, edges)
-        loan_mentions(body, index, last, nested_loan_edges(node, header, edges))
+        # The contextual selector in "on message do" can be a Var in
+        # the tree. Other headers still evaluate their operands outside
+        # the parameter scope, including a loop test named on(message).
+        unless node.kind.call_with_block? && listener_call?(header, "on") &&
+               header.child_count == 1 && message_selector?(@tree.resolve(header.children.first))
+          loan_mentions(header, index, last, edges, shadowed)
+        end
+        loan_mentions(body, index, last, nested_loan_edges(node, header, edges), shadowed)
         return
+      elsif node.kind.case? && node.value == "match"
+        return loan_match_mentions(node, index, last, edges, shadowed)
+      elsif node.kind.block? && !node.block_parameters.empty?
+        shadowed = shadowed + node.block_parameters.reject(&.discard?).map(&.name)
       elsif node.kind.var?
-        last[node.name.not_nil!] = index
+        name = node.name.not_nil!
+        last[name] = index unless shadowed.includes?(name)
       elsif node.kind.next?
+        # All jump targets refer to bindings at their destination, even
+        # when those names are hidden at the jump site.
         edges.on_next.each { |name| last[name] = index }
       elsif node.kind.break?
         edges.on_break.each { |name| last[name] = index }
       elsif scope_cancel?(node)
         edges.on_cancel.each { |name| last[name] = index }
       end
-      node.children.each { |ref| loan_mentions(@tree.resolve(ref), index, last, edges) }
+      node.children.each { |ref| loan_mentions(@tree.resolve(ref), index, last, edges, shadowed) }
     end
 
     # A loop body has no implicit backedge when every arm transfers
@@ -94,7 +164,10 @@ module AdamasV2
     # expression. Build it lazily, once per list that has a named loan.
     private def loan_ends(nodes : Array(SyntaxNode), edges : LoanEdges) : Hash(String, Int32)
       last = {} of String => Int32
-      nodes.each_with_index { |node, i| loan_mentions(node, i, last, edges) }
+      # Re-indexing an arm starts inside its already resolved bindings.
+      # Loans require fresh locals, so none can rebind a pattern name.
+      shadowed = @pattern_bindings.flat_map(&.to_a)
+      nodes.each_with_index { |node, i| loan_mentions(node, i, last, edges, shadowed) }
       unless loan_list_exit?(nodes.last)
         edges.after.each { |name| last[name] = nodes.size }
       end

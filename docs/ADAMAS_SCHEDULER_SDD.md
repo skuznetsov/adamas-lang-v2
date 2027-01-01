@@ -1262,6 +1262,10 @@ pointer travels in a task word or survives a yield.
   binds `break` and `next` to the nearest loop, iterator or listener
   when computing loan ends. Only a nested task scope redirects
   `scope.cancel`. All arms of a listener still share its loop head.
+  [G6n](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6n-loans-under-shadowing)
+  distinguishes match and block bindings from an outer loan. An
+  inner name can hide a view during a handler while the next delivery
+  or a jump still needs the original bytes.
   Other tasks choose independently. Captures, copies, channel payloads,
   task results and C exports of the owner are outside this profile.
 - [`adamas explain`](FRONTIER_SDD.md#explaining-scheduled-programs)
