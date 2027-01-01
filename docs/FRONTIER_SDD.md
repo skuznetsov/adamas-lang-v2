@@ -62,6 +62,10 @@ Budget the complete stack separately.
    error observation within the invocation. No scalar fallback.
 2. **IR.** Inspect every definition before optimization for the exact
    target, general-register features, `nounwind` and `noredzone`.
+   Bare AArch64 also emits `-mstrict-align` and requires the LLVM
+   feature `+strict-align` on every definition. Callers must align SP
+   to 16 bytes, respect each argument's ABI alignment and allow
+   clobbering x18. A platform reserving x18 needs a separate profile.
    Admit only checked arithmetic intrinsics, known literals and
    direct internal calls. Exclude inline assembly and host helpers.
    This profile disables the hosted stack protector. The caller

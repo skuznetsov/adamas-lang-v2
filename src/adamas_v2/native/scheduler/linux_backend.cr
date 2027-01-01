@@ -57,6 +57,9 @@ module AdamasV2
       # The caller supplies the stack. No process TLS, canary, red zone,
       # vector register state or host headers are available on this path.
       flags += %w(-DAD_FREESTANDING=1 -fno-stack-protector -mgeneral-regs-only -mno-red-zone) if free
+      # With the EL1 MMU off, even an unaligned integer store to the
+      # guest stack can fault. Preserve the IR alignment of each access.
+      flags << "-mstrict-align" if target == SchedulerKernel::FREE_AARCH64
       if name = program.name
         elf_header!(program, name, stage, work, flags)
       end

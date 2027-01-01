@@ -100,6 +100,9 @@ module AdamasV2
       return false if flags.any? { |flag| flag.starts_with?("ssp") }
       features = attributes.match(/"target-features"="([^"]+)"/).try(&.[1].split(','))
       return false unless features
+      if @target == SchedulerKernel::FREE_AARCH64
+        return false unless features.includes?("+strict-align") && !features.includes?("-strict-align")
+      end
       disabled = SchedulerKernel.x86?(@target) ? %w(-mmx -sse -sse2 -x87) : %w(-fp-armv8 -neon)
       disabled.all? { |feature| features.includes?(feature) && !features.includes?("+#{feature[1..]}") }
     end

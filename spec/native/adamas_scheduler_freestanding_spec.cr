@@ -148,7 +148,7 @@ describe "freestanding scheduler exports" do
     end
   end
 
-  {"malloc", "noredzone", "neon", "memset"}.each do |fault|
+  {"malloc", "noredzone", "neon", "alignment", "memset"}.each do |fault|
     it "refuses #{fault} drift before either publication or explanation" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("free-injection") do |dir|
         path, document = FreestandingSpec.local_manifest(dir)
@@ -163,8 +163,12 @@ describe "freestanding scheduler exports" do
                                END { print "declare ptr @malloc(i64)" }' "$out" > "$out.tmp"
                              mv "$out.tmp" "$out"
                              SH
-                         when "noredzone", "neon"
-                           pattern = fault == "neon" ? "s/-neon/+neon/g" : "s/ noredzone / /g"
+                         when "noredzone", "neon", "alignment"
+                           pattern = case fault
+                                     when "neon"      then "s/-neon/+neon/g"
+                                     when "alignment" then "s/+strict-align/-strict-align/g"
+                                     else                  "s/ noredzone / /g"
+                                     end
                            {<<-SH, "missing freestanding function attributes"}
                              sed '#{pattern}' "$out" > "$out.tmp"
                              mv "$out.tmp" "$out"
