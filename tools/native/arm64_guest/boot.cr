@@ -40,12 +40,14 @@ begin
       end
     end
     code = image.verified_code(bytes)
-    exits = verify_only ? [] of JSON::Any : image.boot(work, bytes)
+    report = image.boot(work, bytes) unless verify_only
     output.try { |path| publish(path, bytes) }
     puts({status: verify_only ? "verified" : "booted", target: AdamasV2::Arm64Guest::TARGET,
           elf_sha256: Digest::SHA256.hexdigest(bytes), elf_bytes: bytes.size, rx_bytes: code.size,
           run_bytes: image.proof.memory.run_bytes, heap_peak_bytes: image.proof.heap.not_nil!.peak_bytes,
-          no_alloc: "proved", no_alloc_scope: "guest_entry_through_hvc", exits: exits}.to_json)
+          fault_run_bytes: image.fault_proof.memory.run_bytes, fault_heap_peak_bytes: image.fault_proof.heap.not_nil!.peak_bytes,
+          no_alloc: "proved", no_alloc_scope: "guest_entry_through_hvc", exits: report.try(&.exits) || [] of JSON::Any,
+          faults: report.try(&.faults) || [] of JSON::Any}.to_json)
   ensure
     FileUtils.rm_r(work)
   end

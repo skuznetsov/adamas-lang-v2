@@ -22,21 +22,17 @@ bootstrap a way to split implementation files without global name lookup.
 
 ## ARM64 guest kernel
 
-**Step 122 · 2027-01-01.** [kernel_main](../tools/native/arm64_guest/main.adm)
-runs on one Apple Silicon vCPU at EL1h without an OS. The parent yields
-to a worker, sends a seed on an unbuffered channel and observes its
-typed result with `match await`. For nonnegative inputs it returns
-`2 * seed + 2`. For negative inputs it consumes the `BootFault::BadSeed`
-payload and adds one. Thus returning the input unchanged fails the test.
-The last two cases exercise overflow in the parent and worker separately.
+On Apple Silicon the [runner](../tools/native/test_arm64_guest.sh) builds a
+standalone ARM64 ELF, checks the linked instructions and runs eleven fresh
+single-vCPU guests under [Hypervisor.framework](https://developer.apple.com/documentation/Hypervisor).
+Seven runs exercise the kernel. Four deliberately cause
+[synchronous exceptions](#arm64-synchronous-exceptions) and require a
+separate diagnostic exit. Only the complete set reports `booted`.
 
-### Running the guest
-
-Use a Mac with Apple Silicon, `kern.hv_support=1`, the pinned LLVM
-tools, LLD 23.1.8 and the macOS SDK from the hosted manifest.
-The [runner](../tools/native/test_arm64_guest.sh) finds Crystal 1.21.1
-in the main checkout's oracle cache. To use another pinned checkout,
-set `ADAMAS_CRYSTAL` to its `source/.build/crystal` executable.
+Use a Mac with `kern.hv_support=1`, the pinned LLVM tools, LLD 23.1.8
+and the macOS SDK from the hosted manifest. The runner finds Crystal
+1.21.1 in the main checkout's oracle cache. To use another pinned
+checkout, set `ADAMAS_CRYSTAL` to its `source/.build/crystal` executable.
 
 ```sh
 tools/native/test_arm64_guest.sh
@@ -44,85 +40,142 @@ tools/native/test_arm64_guest.sh --verify-only --output kernel.elf
 tools/native/test_arm64_guest.sh --check-elf kernel.elf
 ```
 
-The first command builds, verifies and boots. Only `--output` keeps a
-file and it requires a new path. Verification alone reports `verified`
-with no exits. `--check-elf` compares a saved image to a fresh proof
-and runs only the accepted bytes. Each run discards its private build
-tree, including the signed host and Crystal and LLVM caches.
+Only `--output` keeps a file and it requires a new path. Verification
+alone reports `verified` with empty `exits` and `faults`. `--check-elf`
+compares the supplied bytes with a fresh proof before using them. Each
+run discards its private build tree, signed host and compiler caches.
+
+### ARM64 synchronous exceptions
+
+**Step 123 · 2027-01-01.** An alignment fault can leave the interrupted
+stack unusable. The [entry stub](../tools/native/arm64_guest/start.S)
+sets `SP_EL0` to `0x60000`, installs `VBAR_EL1=0x40800` and sets
+`SP_EL1` to `0x80000`. Both stacks have independent 64 KiB RW/NX
+mappings with unmapped gaps. Boot with the seed in `w0` and
+`w15=0`. Only the four probes set `w15` to 1–4. The vCPU starts at
+EL1h with the MMU off, interrupts masked, alignment checks on and
+FP/SIMD trapped.
+
+Of the 16 [Arm exception vectors](https://developer.arm.com/-/media/Arm%20Developer%20Community/PDF/Learn%20the%20Architecture/Exception%20model.pdf#page=16),
+only slot 4 at `0x40a00` enters the handler. It saves the interrupted
+SP without accessing memory, selects `SP_EL0` via `SPSel` and captures
+`ESR_EL1`, `ELR_EL1`, `FAR_EL1` and `SPSR_EL1`. A second synchronous
+exception after the switch enters slot 0 and stops. The other slots
+also stop with distinct `hvc #(0xb00 + slot)` syndromes. The host
+rejects each of them.
+
+The [Adamas decoder](../tools/native/arm64_guest/fault.adm) matches a
+`CpuFault` and returns an integer tag through the checked export ABI.
+The exception class (EC) and, for data aborts, the fault status (DFSC)
+are its only inputs. The host's probe selector never enters the decoder.
+Zero means unclassified and fails every probe. EC zero identifies the
+known `udf` probe here. It does not generally identify an instruction.
+
+| Probe | Adamas result | Observed ESR_EL1 | ELR_EL1 | Interrupted SP |
+| --- | --- | --- | --- | --- |
+| `udf #0` | `UndefinedInstruction` | `0x02000000` | `0x40080` | `0x80000` |
+| `fmov s0, wzr` | `FloatingPointTrap` | `0x1fe00000` | `0x40088` | `0x80000` |
+| Load with misaligned SP | `StackAlignment` | `0x9a000000` | `0x40094` | `0x7fff8` |
+| Unaligned 64-bit store | `DataAlignment` | `0x96000061` | `0x400a4` | `0x80000` |
+
+The [host](../tools/native/arm64_guest/hypervisor.c) initializes the
+exception registers with nonzero values, then checks the captured
+64-bit values against the vCPU's [system registers](https://developer.apple.com/documentation/Hypervisor/hv_sys_reg_t).
+It checks the saved x0, x25–x29, both stacks, exception level, vector
+base and return PC. The remaining general registers are expendable.
+The [runner](../tools/native/arm64_guest/host.cr) checks
+the expected class, instruction length and saved EL1h state. Only the
+data probe gives `fault_far` an address interpretation. It requires a
+write, alignment DFSC, valid FAR and address `0x7fff1`. Ignore the raw
+register when `far_valid` is false.
+
+The outer `esr` describes the HVC. A successful diagnostic uses
+`hvc #0xadb` at EL1t, post-HVC PC `0x40148` and host exit code 2.
+Only explicit self-tests accept this outcome. An unexpected exception
+during a kernel run fails the run even if the decoder recognizes it.
+A stage-2 abort such as writing RX code exits directly to the host,
+which reports the guest physical address. There is no resumption,
+device interrupt delivery, lower-EL handling or general trap frame.
 
 ### From source to the last instruction
 
 1. The [builder](../tools/native/arm64_guest/image.cr) explains and
-   exports the same captured revision under the [freestanding profile](#freestanding-elf-exports).
-   Both compilations check source, LLVM IR and ELF machine code.
-   The reported heap and layout come from the explanation. The linked
-   bytes come from the separately checked export.
-   Require `no alloc`, zero heap, no kernel helpers and the exact
-   `kernel_main` status and result ABI. Recheck the actual export and
-   retain its machine-checked bytes. The only allocated section must be
-   `.text`, with no relocations and the entry at offset zero.
-2. Link the [startup](../tools/native/arm64_guest/start.S) and that
-   object with a [fixed layout](../tools/native/arm64_guest/kernel.ld).
-   Reuse only the pinned host LLD from the Linux manifest. Check the
-   sectionless AArch64 ELF64 `ET_EXEC` header and its sole RX `PT_LOAD`
-   at file offset `0x4000`, entry and physical address `0x40000`.
-   Require equal file and memory sizes, zero padding, ten exact startup
-   instructions and byte-for-byte equality with the retained text.
-   Only LLD's known, zero-filled, unmapped section-table reservation
-   is removed before publication. No guest loader, libc or fixups run.
-3. The [temporary C host](../tools/native/arm64_guest/hypervisor.c)
-   is signed locally with the [Hypervisor.framework](https://developer.apple.com/documentation/Hypervisor)
-   entitlement. It receives the checked segment over a private pipe,
-   requires its exact length and maps a 16 KiB RX page with zero tail.
-   The only other mapping is a 64 KiB RW, non-executable stack at
-   `[0x70000, 0x80000)`. Start with the MMU off, interrupts masked,
-   SP cleared and exception vectors at unmapped address zero. Enable
-   data and stack alignment checks and trap FP/SIMD. Poison the stack,
-   x1–x29 and the unspecified upper half of the seed. The stub sets
-   SP, reserves a 16-byte result slot, calls Adamas, loads the result,
-   restores SP, reads CurrentEL and exits via `hvc #0xada`.
-4. Require seven fresh VMs to report syndrome `0x5a000ada`,
-   post-HVC PC `0x40028`, EL1h, masked exceptions, MMU off,
-   SP `0x80000`, preserved x19–x29, expected status and value, and zero
-   detail and cleanup.
-   A wrong exit, timeout, cleanup error or unavailable hypervisor fails
-   the run. Only the complete set reports `booted`.
+   exports each of `kernel_main` and `fault_main` from its own captured
+   source snapshot under the [freestanding profile](#freestanding-elf-exports).
+   Require explicit `no alloc`, zero heap, no kernel helpers and the
+   exact input, status and result ABI. Check source, LLVM IR and machine
+   code. Retain each checked object's single relocation-free `.text`
+   section with the named entry at offset zero.
+2. [Link](../tools/native/arm64_guest/kernel.ld) the startup and both
+   objects using only the LLD pin from the Linux manifest. Check the
+   sectionless AArch64 ELF64
+   `ET_EXEC` header and sole RX `PT_LOAD` at file offset `0x4000`,
+   entry and physical address `0x40000`. Check equal file and memory
+   sizes, zero padding and every byte of the 4 KiB startup and vector
+   region against an independent encoding. Compute both branch targets
+   from the checked input lengths. Compare the two linked bodies to
+   their retained bytes. Strip only LLD's known zero-filled unmapped
+   trailer. No guest loader, libc or fixups run.
+3. Pass exactly the checked segment over a private pipe to a temporary
+   locally signed host. Map one 16 KiB RX page with zero tail and the
+   two stacks. Poison both stacks and the unused input bits. Require
+   the expected HVC, diagnostic or kernel result, preserved registers
+   and clean teardown. Wrong exits and a five-second timeout fail.
 
-The reference run produced a 22,504-byte ELF with 6,120 RX bytes
-(40 startup and 6,080 Adamas), `ad_run` of 520 bytes and zero heap.
-The resulting SHA-256 was
-`0b34683489bf0ee39d81284a3a1d75fdcabbb4cdba3a8875301f1dc55e4ee5a0`.
-The digest identifies this build. Acceptance always uses the fresh
-proof. It covers guest entry through HVC under the pinned compiler,
-ABI, trusted host and transport. The host and compilation allocate.
-The stack mapping supplies capacity, with no static bound on total
-call frames. Interrupts, devices, multiprocessor startup and kernel
-modules remain outside this profile.
+The reference ELF has 28,800 bytes, including 12,416 RX bytes (4,096
+startup and vectors, 6,080 kernel and 2,240 decoder). Its SHA-256 is
+`3ac0b0d1ffd7b233913e93fcef7a58574588ffe9e81fad54e8cd78edbeb175a7`.
+The digest identifies this build. Acceptance requires fresh verification.
+The two `ad_run` layouts measure 520 and 232 bytes respectively, each
+with zero heap. The allocation proof covers guest entry through the
+terminal HVC under the pinned compiler, ABI and trusted host transport.
+It excludes the compiler and host. Mapped stack capacity gives no
+static bound on total call depth.
 
-**Hardware counterexample.** The first EL1 run faulted at `0x400bc`,
-with `ESR_EL1=0x96000061` and `FAR_EL1=0x7ffa4`. LLVM combined
-zeroing two adjacent 32-bit fields of `ad_run` (`pool_used` at 492
-and `error` at 496) into one unaligned `str xzr`. The compiler now
-requires strict alignment for bare AArch64. The resulting aligned
-stores passed all seven boots. A generic object check alone did
-not expose the original fault.
+### Kernel workload and alignment regression
 
-After changes to lowering, the toolchain, startup, linker, verifier
-or VM host, rerun the freestanding gates below and the [guest specs](../spec/native/arm64_guest_spec.cr).
-Use the same pinned Crystal with the repository test launcher.
+**Step 122 · 2027-01-01.** [kernel_main](../tools/native/arm64_guest/main.adm)
+yields to a worker, sends a seed on an unbuffered channel and observes
+its typed result with `match await`. For nonnegative inputs it returns
+`2 * seed + 2`. For negative inputs it consumes the `BootFault::BadSeed`
+payload and adds one. The last two cases exercise overflow in the parent
+and worker separately. With the Step 123 vectors installed, all seven
+cases require `hvc #0xada`, post-HVC PC `0x40040`, EL1h, restored SP,
+unchanged exception registers and x19–x29, expected status and value,
+and zero detail and cleanup.
+
+The first EL1 run faulted at `0x400bc` with `ESR_EL1=0x96000061`
+and `FAR_EL1=0x7ffa4`. LLVM combined zeroing two adjacent 32-bit
+fields of `ad_run` (`pool_used` at 492 and `error` at 496) into one
+unaligned `str xzr`. The compiler now requires strict alignment for
+bare AArch64. The aligned stores passed all seven boots. The object
+check alone missed the fault. The original 22,504-byte pre-vector ELF
+had SHA-256 `0b34683489bf0ee39d81284a3a1d75fdcabbb4cdba3a8875301f1dc55e4ee5a0`.
+
+### Rechecking the guest
+
+Rerun after changes to the guest, lowering, toolchain, startup, linker,
+verifier or VM host. Use the repository test launcher with the pinned
+Crystal executable (`--crystal PATH` in a worktree without the oracle).
 
 ```sh
-ADAMAS_TEST_HYPERVISOR=1 python3 -B scripts/test.py -- spec/native/arm64_guest_spec.cr
+ADAMAS_TEST_HYPERVISOR=1 python3 -B scripts/test.py -- \
+  spec/native/arm64_guest_spec.cr \
+  spec/native/adamas_scheduler_freestanding_spec.cr \
+  spec/native/adamas_scheduler_freestanding_elf_spec.cr
 ```
 
-The default suite checks the build and link only. It rejects source,
-effect and ABI drift, changes to headers, mappings, padding, startup
-or payload, and wrong file length. The opt-in test adds real boots and
-challenges the host independently with a premature HVC, another syndrome,
-a stack guard fault, misaligned or unrestored SP, a clobbered x19, FP
-use, a write into code, execution on the stack, missing HVC, a hanging
-guest and short or long pipe input. For a regression, keep the object-only
-path available and withhold the guest image until the failed gate passes.
+The [guest specs](../spec/native/arm64_guest_spec.cr) exercise both
+source and ABI contracts, 427 single-byte ELF mutations and wrong file
+lengths without a VM. The opt-in test adds the eleven boots and tests
+the host independently with altered code and pipe lengths. A second
+`udf` at the decoder entry produced slot 0's `0x5a000b00` exit with
+PC `0x40804`. Direct branches to all 15 refusal slots test their stop
+instructions only. Removing a probe must hit its own `hvc #0xadc`.
+A fault before vector installation, guard violations, writes to code
+and execution on either stack must fail separately in the host.
+Withhold the image on a regression and retain the object-only path
+until the failed gate passes.
 
 ## Freestanding ELF exports
 

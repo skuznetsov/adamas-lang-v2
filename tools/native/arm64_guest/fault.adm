@@ -1,0 +1,35 @@
+# The vector preserves full registers. Only EC and the low six ISS bits
+# are needed here. DFSC is meaningful for a data abort.
+enum CpuFault
+  Unclassified
+  UndefinedInstruction
+  FloatingPointTrap
+  StackAlignment
+  DataAlignment
+end
+
+fun fault_main(ec : Int32, dfsc : Int32) : Int32 no alloc
+  fault = CpuFault::Unclassified
+  if ec == 0
+    fault = CpuFault::UndefinedInstruction
+  end
+  if ec == 7
+    fault = CpuFault::FloatingPointTrap
+  end
+  if ec == 38
+    fault = CpuFault::StackAlignment
+  end
+  if ec == 37
+    if dfsc == 33
+      fault = CpuFault::DataAlignment
+    end
+  end
+  # Unknown syndromes cannot satisfy any expected fault probe.
+  match fault
+  when CpuFault::Unclassified then 0
+  when CpuFault::UndefinedInstruction then 1
+  when CpuFault::FloatingPointTrap then 2
+  when CpuFault::StackAlignment then 3
+  when CpuFault::DataAlignment then 4
+  end
+end

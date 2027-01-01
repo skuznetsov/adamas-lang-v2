@@ -5,9 +5,16 @@ require "../support/native_instance_bridge"
 private alias Guest = AdamasV2::Arm64Guest
 
 describe "ARM64 kernel link" do
-  it "binds the only load segment to the checked object, entry and completion stub" do
+  it "binds the load segment to both checked exports, the bridge and all 16 vectors" do
     AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("guest-link") do |work|
       image = Guest.build(work)
+      # VBAR_EL1 + 0x200 must route EL1h sync to the entry at +0x100.
+      image.verified_code(image.elf)[0xa00, 4].should eq(Bytes[0xc0, 0xfd, 0xff, 0x17])
+      image.fault_proof.entry.should eq("fault_main")
+      image.fault_proof.no_alloc?.should be_true
+      image.fault_proof.heap.not_nil!.peak_bytes.should eq(0)
+      image.fault_proof.ir_kernel_helpers.should be_empty
+      image.fault_proof.memory.task_capacity.should eq(1)
       image.proof.no_alloc?.should be_true
       image.proof.memory.run_bytes.should be > 0
       image.proof.memory.task_capacity.should eq(2)
@@ -20,11 +27,13 @@ describe "ARM64 kernel link" do
       image.verified_code(image.elf).size.should eq(image.elf.size - Guest::PAGE)
       # Change one field at a time, including cases still accepted by ELF readers.
       {
-        "ELF header"   => [0, 4, 5, 16, 18, 24, 32, 40, 48, 54, 56, 60],
-        "load segment" => [64, 68, 72, 80, 88, 96, 104, 112],
-        "padding"      => [120, Guest::PAGE - 1],
-        "startup"      => (0...40).map { |i| Guest::PAGE + i },
-        "Adamas text"  => [Guest::PAGE + 40, image.elf.size - 1],
+        "ELF header"      => [0, 4, 5, 16, 18, 24, 32, 40, 48, 54, 56, 60],
+        "load segment"    => [64, 68, 72, 80, 88, 96, 104, 112],
+        "padding"         => [120, Guest::PAGE - 1],
+        "startup"         => (0...0x150).map { |i| Guest::PAGE + i } + [Guest::PAGE + 0x7ff],
+        "vector table"    => (0...16).flat_map { |i| [0, 3, 4, 127].map { |b| Guest::PAGE + 0x800 + 128 * i + b } },
+        "Adamas text"     => [Guest::PAGE + Guest::BOOT_BYTES, Guest::PAGE + image.fault_offset - 1],
+        "fault_main text" => [Guest::PAGE + image.fault_offset, image.elf.size - 1],
       }.each do |reason, offsets|
         offsets.each do |offset|
           bytes = image.elf.dup
@@ -40,16 +49,23 @@ end
 
 describe "ARM64 kernel inputs" do
   {
-    {" : Int32 no alloc\n  scope", " : Int32\n  scope", "explicit no alloc"},
-    {"seed = inbox.receive", "ByteBuffer.new(4)\n  seed = inbox.receive", "alloc"},
-    {"yield_now()", "sleep_ms(1)", "timers"},
-    {"kernel_main(seed : Int32)", "kernel_main(seed : Int32, extra : Int32)", "kernel_main ABI"},
-  }.each do |original, replacement, reason|
-    it "refuses #{reason} drift before linking" do
+    {"main.adm", " : Int32 no alloc\n  scope", " : Int32\n  scope", "explicit no alloc"},
+    {"main.adm", "seed = inbox.receive", "ByteBuffer.new(4)\n  seed = inbox.receive", "alloc"},
+    {"main.adm", "yield_now()", "sleep_ms(1)", "timers"},
+    {"main.adm", "kernel_main(seed : Int32)", "kernel_main(seed : Int32, extra : Int32)", "kernel_main ABI"},
+    {"fault.adm", " : Int32 no alloc", " : Int32", "explicit no alloc"},
+    {"fault.adm", "fault = CpuFault::Unclassified", "ByteBuffer.new(4)\n  fault = CpuFault::Unclassified", "alloc"},
+    {"fault.adm", "fault = CpuFault::Unclassified", "sleep_ms(1)\n  fault = CpuFault::Unclassified", "timers"},
+    {"fault.adm", "dfsc : Int32)", "dfsc : Int32, extra : Int32)", "fault_main ABI"},
+  }.each do |file, original, replacement, reason|
+    it "refuses #{file} #{reason} drift before linking" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("guest-input") do |work|
-        source = File.read(File.join(Guest::SOURCE, "main.adm"))
+        %w(main.adm fault.adm).each do |name|
+          File.copy(File.join(Guest::SOURCE, name), File.join(work, name))
+        end
+        source = File.read(File.join(work, file))
         source.should contain(original)
-        File.write(File.join(work, "main.adm"), source.sub(original, replacement))
+        File.write(File.join(work, file), source.sub(original, replacement))
         expect_raises(ArgumentError, reason) { Guest.build(work, work) }
         File.exists?(File.join(work, "kernel.elf")).should be_false
       end
@@ -62,32 +78,67 @@ if ENV["ADAMAS_TEST_HYPERVISOR"]? == "1"
     it "boots the checked image and rejects false completions in the host itself" do
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("guest-hv") do |work|
         image = Guest.build(work)
-        image.boot(work, image.elf).size.should eq(7)
+        report = image.boot(work, image.elf)
+        report.exits.size.should eq(7)
+        report.faults.map { |fault| fault["fault"].as_s }.should eq(
+          %w(UndefinedInstruction FloatingPointTrap StackAlignment DataAlignment))
+        report.faults.map { |fault| fault["far_valid"].as_bool }.should eq([false, false, false, true])
         # Exercise the lower-level host independently of the ELF gate.
         # The normal boot path rejects every one of these edits before VM creation.
-        {
-          {0, 0xd4015b42_u32, "completion state mismatch"},     # right HVC at wrong PC
-          {0, 0xd4000002_u32, "unexpected exception syndrome"}, # HVC #0
-          {8, 0xb90003ff_u32, "unexpected exception syndrome"}, # str wzr, [sp] above stack
-          {20, 0xaa1f03f3_u32, "clobbered x19"},                # mov x19, xzr
-          {8, 0xd10023ff_u32, "ESR_EL1=0x9a"},                  # misalign SP by eight
-          {0, 0x1e2703e0_u32, "ELR_EL1=0x40000"},               # fmov s0, wzr
-          {40, 0xb90003df_u32, "PC=0x40028"},                   # str wzr, [x30] into RX
-          {16, 0xd61f0020_u32, "PC=0x7fff0"},                   # br x1 into NX stack
-          {28, 0xd503201f_u32, "completion state mismatch"},    # skip restoring SP
-          {36, 0xd503201f_u32, "expected HVC"},                 # no completion
-          {0, 0x14000000_u32, "5-second limit"},                # b .
-        }.each do |offset, word, reason|
-          payload = image.verified_code(image.elf).dup
+        code = image.verified_code(image.elf)
+        reject = ->(mode : Int32, offset : Int32, word : UInt32, reason : String) do
+          payload = code.dup
           IO::ByteFormat::LittleEndian.encode(word, payload[offset, 4])
           output, error = IO::Memory.new, IO::Memory.new
-          result = Process.run(File.join(work, "hypervisor"), ["20"], input: IO::Memory.new(payload),
+          args = ["20"]
+          args << mode.to_s unless mode.zero?
+          result = Process.run(File.join(work, "hypervisor"), args, input: IO::Memory.new(payload),
             output: output, error: error)
-          result.exit_code.should eq(word == 0x14000000_u32 ? 124 : 1)
+          result.exit_code.should eq(word == 0x14000000_u32 ? 124 : 1), "mode #{mode} offset #{offset}: #{error}"
           output.to_s.should be_empty
           error.to_s.should contain(reason)
         end
-        code = image.verified_code(image.elf)
+        {
+          {0, 0, 0xd4015b42_u32, "completion state mismatch"},       # right HVC at wrong PC
+          {0, 0, 0xd4000002_u32, "ESR_EL1=<initial>"},               # HVC #0, no EL1 fault
+          {0, 0, 0_u32, "stage-2 abort IPA=0x200"},                  # UDF before VBAR installation
+          {0, 0x0c, 0xd503201f_u32, "vbar=0x0"},                     # missing guest installation
+          {0, 0x1c, 0xd518521f_u32, "change to exception register"}, # clobbered ESR
+          {0, 0x1c, 0xaa1f03f3_u32, "clobbered x19"},
+          {0, 0x20, 0xb90003ff_u32, "stage-2 abort IPA=0x80000"},              # guard above SP
+          {0, 0x20, 0xd10023ff_u32, "guest_kind=0x3 ESR_EL1=0x9a"},            # unexpected SP fault
+          {0, 0x20, 0x1e2703e0_u32, "ELR_EL1=0x40020"},                        # unexpected FP
+          {0, Guest::BOOT_BYTES, 0xb90003df_u32, "stage-2 abort IPA=0x4002c"}, # write RX
+          {0, 0x28, 0xd61f0020_u32, "stage-2 abort IPA=0x7fff0"},              # execute main stack
+          {0, 0x34, 0xd503201f_u32, "completion state mismatch"},              # unrestored SP
+          {0, 0x3c, 0xd503201f_u32, "expected HVC"},
+          {1, 0x1c, 0xd503201f_u32, "reached normal HVC"}, # missing self-test
+          # Removing a selector branch or a fault must stop at its own HVC #0xadc.
+          {4, 0x64, 0xd503201f_u32, "0x5a000adc PC=0x4006c"},
+          {1, 0x80, 0xd503201f_u32, "0x5a000adc PC=0x40088"},
+          {2, 0x88, 0xd503201f_u32, "0x5a000adc PC=0x40090"},
+          {3, 0x94, 0xd503201f_u32, "0x5a000adc PC=0x4009c"},
+          {4, 0xa4, 0xd503201f_u32, "0x5a000adc PC=0x400ac"},
+          {1, 0x130, 0xd4015b62_u32, "completion state mismatch"}, # premature fault HVC
+          {1, 0x144, 0xd503201f_u32, "expected HVC"},
+          {2, 0x130, 0xd61f0040_u32, "stage-2 abort IPA=0x5fff0"}, # execute emergency stack
+          {1, 0x10c, 0x2a0003f8_u32, "fault capture mismatch"},    # truncate saved x0
+          {4, 0x100, 0xaa1f03f7_u32, "fault capture mismatch"},    # lose interrupted SP
+          {4, 0x118, 0xaa1f03f5_u32, "fault capture mismatch"},    # lose FAR, correct kind
+          {4, 0x128, 0x52800081_u32, "kind=0x0"},                  # non-alignment DFSC
+          {1, 0x134, 0x52800100_u32, "x0=0x8"},                    # non-OK handler status
+          {1, image.fault_offset, 0_u32, "0x5a000b00 PC=0x40804"}, # nested UDF takes slot 0
+          {3, 0, 0xd2800109_u32, "0x5a000b00 PC=0x40804"},         # both stacks misaligned
+          {0, 0, 0x14000000_u32, "5-second limit"},
+        }.each { |mode, offset, word, reason| reject.call(mode, offset, word, reason) }
+        # Branch directly to each refusal slot. This checks the code at
+        # the slots, not hardware delivery of interrupts or lower-EL events.
+        16.times do |slot|
+          next if slot == 4
+          target = 0x800 + 128 * slot
+          branch = 0x14000000_u32 | ((target - 0x1c) // 4).to_u32
+          reject.call(0, 0x1c, branch, "0x#{(0x5a000b00 + slot).to_s(16)} PC=0x#{(Guest::BASE + target + 4).to_s(16)}")
+        end
         {code[0, code.size - 1], code + Bytes[0]}.each do |short_or_long|
           error = IO::Memory.new
           result = Process.run(File.join(work, "hypervisor"), ["20"], input: IO::Memory.new(short_or_long), error: error)

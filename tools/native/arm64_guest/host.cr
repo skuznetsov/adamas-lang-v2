@@ -9,6 +9,17 @@ module AdamasV2
       {1_073_741_822, 0, 2_147_483_646}, {1_073_741_823, 8, 0}, {Int32::MAX, 8, 0},
     }
 
+    # Mode, guest classification, expected EC, faulting instruction offset,
+    # interrupted SP. These instructions are part of the verified boot page.
+    FAULTS = {
+      {1, "UndefinedInstruction", 0, 0x80, 0x80000},
+      {2, "FloatingPointTrap", 7, 0x88, 0x80000},
+      {3, "StackAlignment", 38, 0x94, 0x7fff8},
+      {4, "DataAlignment", 37, 0xa4, 0x80000},
+    }
+
+    record Report, exits : Array(JSON::Any), faults : Array(JSON::Any)
+
     protected def self.build_host(work : String, rx_bytes : Int32) : String
       host = File.join(work, "hypervisor")
       sdk = JSON.parse(File.read(File.expand_path("../toolchain-manifest.json", __DIR__)))["sdk"]["path"].as_s
@@ -24,25 +35,51 @@ module AdamasV2
       host
     end
 
-    def boot(work : String, bytes : Bytes) : Array(JSON::Any)
+    private def run_vm(host : String, code : Bytes, args : Array(String), expected_exit = 0) : JSON::Any
+      output = IO::Memory.new
+      result = Process.run(host, args, input: IO::Memory.new(code), output: output, error: Process::Redirect::Inherit)
+      raise "Hypervisor.framework boot failed for #{args} (#{result})" unless result.normal_exit? && result.exit_code == expected_exit
+      data = JSON.parse(output.to_s)
+      unless data["detail"].as_i == 0 && data["cleanup"].as_i == 0 && data["el"].as_i == 1
+        raise "unexpected guest state: #{data}"
+      end
+      data
+    end
+
+    def boot(work : String, bytes : Bytes) : Report
       code = verified_code(bytes)
       host = Arm64Guest.build_host(work, code.size)
       exits = [] of JSON::Any
       CASES.each do |seed, status, value|
-        output = IO::Memory.new
-        result = Process.run(host, [seed.to_s], input: IO::Memory.new(code), output: output, error: Process::Redirect::Inherit)
-        raise "Hypervisor.framework boot failed for #{seed} (#{result})" unless result.success?
-        data = JSON.parse(output.to_s)
+        data = run_vm(host, code, [seed.to_s])
         unless data["status"].as_i == status && data["value"].as_i == value &&
-               data["detail"].as_i == 0 && data["cleanup"].as_i == 0 &&
-               data["el"].as_i == 1 && data["sp"].as_i == 0x80000 &&
-               data["pc"].as_i == BASE + BOOT_BYTES && data["esr"].as_i == 0x5a000ada
+               data["sp"].as_i == 0x80000 && data["pc"].as_i == BASE + 0x40 &&
+               data["esr"].as_i == 0x5a000ada
           raise "unexpected guest result for #{seed}: #{data}"
         end
         data.as_h["seed"] = JSON::Any.new(seed.to_i64)
         exits << data
       end
-      exits
+      faults = [] of JSON::Any
+      FAULTS.each do |kind, name, ec, offset, sp|
+        data = run_vm(host, code, ["20", kind.to_s], expected_exit: 2)
+        esr = data["fault_esr"].as_i64
+        unless data["status"].as_i == 0 && data["value"].as_i == kind &&
+               data["pc"].as_i == BASE + 0x148 && data["esr"].as_i == 0x5a000adb &&
+               data["sp"].as_i == 0x60000 && data["fault_sp"].as_i == sp &&
+               data["fault_elr"].as_i64 == BASE + offset && (data["fault_spsr"].as_i64 & 0x1003df) == 0x3c5 &&
+               ((esr >> 26) & 63) == ec && (esr & 0x02000000) != 0
+          raise "unexpected #{name} report: #{data}"
+        end
+        # Only the data probe requires a valid FAR. Verify DFSC, write and FnV.
+        if ec == 37 && ((esr & 0x47f) != 0x61 || data["fault_far"].as_i64 != 0x7fff1)
+          raise "unexpected data abort: #{data}"
+        end
+        data.as_h["fault"] = JSON::Any.new(name)
+        data.as_h["far_valid"] = JSON::Any.new(ec == 37)
+        faults << data
+      end
+      Report.new(exits, faults)
     end
   end
 end

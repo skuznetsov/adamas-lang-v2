@@ -84,7 +84,10 @@ On Apple Silicon, run `tools/native/test_arm64_guest.sh` to build and
 boot the [minimal ARM64 kernel](docs/FRONTIER_SDD.md#arm64-guest-kernel).
 It checks the linked ELF against the proved Adamas code and exercises
 two tasks, a channel and typed errors through Hypervisor.framework.
-Use `--verify-only` to check the image without starting a VM.
+Four additional VMs trigger [synchronous exceptions](docs/FRONTIER_SDD.md#arm64-synchronous-exceptions)
+and check the Adamas fault classification against hardware registers.
+Each fault ends its VM. Use `--verify-only` to check the image without
+starting a VM.
 
 ### Explain a scheduled program
 
