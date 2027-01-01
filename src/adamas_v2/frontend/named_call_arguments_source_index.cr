@@ -407,6 +407,8 @@ module AdamasV2
     @command_commas : Set(Int32)
     # Names the parser read as command calls. Whether `x -1` subtracts or calls
     # depends on the locals in scope, which the source alone does not show.
+    @uninitialized_value_starts : Set(Int64)
+    @uninitialized_value_ends : Set(Int64)
     @command_name_starts : Set(Int64)
     # The colon of `f x : Int32` declares a local, while the one of
     # `a ? f x : 2` ends the arguments of `f`.
@@ -461,10 +463,13 @@ module AdamasV2
       @aggregate_field_name_spans = Set(Tuple(Int64, Int64, String)).new
       @aggregate_union_header_spans = Set(Tuple(Int64, Int64)).new
       @out_argument_starts = candidate_nodes.try(&.select(&.kind.out_argument?).map(&.span.start_byte).to_set) || Set(Int64).new
+      @uninitialized_value_starts = Set(Int64).new
+      @uninitialized_value_ends = Set(Int64).new
       @command_name_starts = Set(Int64).new
       @typed_local_starts = candidate_nodes.try(&.select(&.kind.typed_local_declaration?).map(&.span.start_byte).to_set) || Set(Int64).new
       if nodes = candidate_nodes
         index_command_name_starts(nodes)
+        index_uninitialized_values(nodes)
         index_aggregate_field_name_spans(nodes)
         index_aggregate_union_header_spans(nodes)
       end
@@ -1109,6 +1114,8 @@ module AdamasV2
       return false if nilable_index_mark?(index - 1) && !@tokens[index].line_before
       # So are `a.class if b`, `f :def if b` and the local `type if b`.
       return false if keyword_spelled_value?(index - 1) && !@tokens[index].line_before
+      # And `x = uninitialized A* if b`, whose type ends with an operator sign.
+      return false if @uninitialized_value_ends.includes?(previous_token.end_byte) && !@tokens[index].line_before
       return true if @tokens[index].line_before || previous_token.logical_operator? ||
                      previous.in?(";", "then", "else", "elsif", "begin", "do", "(", "[", "{", ",", "=", "=>", "?") ||
                      propagation_prefix_token?(index - 1)
@@ -1295,6 +1302,8 @@ module AdamasV2
       return nil if adamas_type_marker?(token)
       # `f(out x, b: 1)`: the marker starts an argument and calls nothing.
       return nil if out_argument_marker?(token)
+      # `f(x = uninitialized A, b: 1)`: the word takes a type and calls nothing.
+      return nil if @uninitialized_value_starts.includes?(token.start_byte)
       # `[] of T` and `{} of K => V` name element types.
       return nil if token.text == "of" && index > 0 && !token.line_before && @tokens[index - 1].text.in?("]", "}")
 
@@ -1336,6 +1345,14 @@ module AdamasV2
         next unless node.kind.call? && (name_span = node.name_span)
         next unless node.call_form.in?(CallForm::ImplicitArguments, CallForm::ReceiverCommandArguments)
         @command_name_starts << name_span.start_byte
+      end
+    end
+
+    private def index_uninitialized_values(nodes : Array(SyntaxNode)) : Nil
+      nodes.each do |node|
+        next unless node.kind.uninitialized_value?
+        @uninitialized_value_starts << node.span.start_byte
+        @uninitialized_value_ends << node.span.end_byte
       end
     end
 

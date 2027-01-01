@@ -643,6 +643,10 @@ module AdamasV2
                               local_name_source_owned?(target, allow_suffix: false) && type &&
                               type.kind.common_type_root?
           pending << refs[2] if refs.size == 3
+        when .uninitialized_value?
+          # Only a type follows the word; the type validators authenticate it.
+          type = node.children.first?.try { |ref| resolve_ref(ref) }
+          return false unless node.children.size == 1 && type && type.kind.common_type_root?
         when .call?
           return false unless admitted_body_call?(node)
           if form = node.call_form
@@ -766,7 +770,8 @@ module AdamasV2
       return false if proc_body_context_forbidden_kind?(kind)
 
       ExpressionGrammar.ordinary_expression_kind?(kind) || kind.assign? || kind.control_transfer? ||
-        kind.in?(SyntaxNodeKind::NamedArgument, SyntaxNodeKind::BlockArgument, SyntaxNodeKind::ShorthandBlock)
+        kind.in?(SyntaxNodeKind::NamedArgument, SyntaxNodeKind::BlockArgument, SyntaxNodeKind::ShorthandBlock,
+          SyntaxNodeKind::UninitializedValue)
     end
 
     private def proc_body_context_forbidden_kind?(kind : SyntaxNodeKind) : Bool

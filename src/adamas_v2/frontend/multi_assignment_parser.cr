@@ -58,7 +58,7 @@ module AdamasV2
 
       @session.skip_horizontal_and_comments
       final_target = targets.last || raise ArgumentError.new("multi-assignment target list is empty")
-      parts = @plain_assignments.parse_parts(final_target, context) do |_target, _assignment, rhs_context|
+      parts = @plain_assignments.parse_parts(final_target, context, multiple: true) do |_target, _assignment, rhs_context|
         if final_target.kind.instance_variable? && !@session.definition_scope?
           @session.with_bindings(Set(String).new) { yield rhs_context }
         else

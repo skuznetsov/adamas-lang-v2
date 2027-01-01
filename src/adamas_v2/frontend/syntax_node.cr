@@ -179,6 +179,8 @@ module AdamasV2
     NoRaiseRestriction
     # `out name` in a call argument slot. Keep append-only.
     OutArgument
+    # `uninitialized T` as the value of a variable assignment. Keep append-only.
+    UninitializedValue
 
     def control_transfer? : Bool
       in?(SyntaxNodeKind::Return, SyntaxNodeKind::Break, SyntaxNodeKind::Next)

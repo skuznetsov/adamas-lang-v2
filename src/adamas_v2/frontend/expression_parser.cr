@@ -95,7 +95,10 @@ module AdamasV2
       @out_arguments = OutArgumentParser.new(@session)
       @index_reads = IndexReadParser.new(@session)
       @index_writes = IndexWriteParser.new(@session)
-      @plain_assignments = PlainAssignmentParser.new(@session)
+      @plain_assignments = PlainAssignmentParser.new(
+        @session,
+        UninitializedValueParser.new(@session, @types, -> { @active_expression_parse_context || ExpressionParseContext.new })
+      )
       @range_expressions = RangeExpressionParser.new(
         @session,
         ->(value : ExpressionValue, expression_context : ExpressionParseContext) { materialize_expression_value(value, expression_context) }

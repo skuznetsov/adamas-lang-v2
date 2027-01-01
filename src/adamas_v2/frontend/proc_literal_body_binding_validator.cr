@@ -135,6 +135,8 @@ module AdamasV2
         walk_proc_expression(node_for(operand_ref), "BlockArgument binding: ")
       when .out_argument?
         bind_out_argument(node)
+      when .uninitialized_value?
+        walk_proc_type_syntax(last_child(node), "Uninitialized value binding: ")
       when .call_argument_splat?
         operand_ref = node.children.first?
         unless node.children.size == 1 && operand_ref
@@ -310,9 +312,14 @@ module AdamasV2
       name = target.name
       return unless name && name != "_"
       previous = @bindings[name]?
-      @bindings[name] = ProcLiteralBindingState::Initializing if previous.nil?
+      @bindings[name] = initial_binding_state(value) if previous.nil?
       walk_source(value)
       @bindings[name] = ProcLiteralBindingState::Bound
+    end
+
+    # The type of an uninitialized value already sees the new local.
+    private def initial_binding_state(value : SyntaxNode) : ProcLiteralBindingState
+      value.kind.uninitialized_value? ? ProcLiteralBindingState::Bound : ProcLiteralBindingState::Initializing
     end
 
     private def walk_typed_local_declaration(declaration : SyntaxNode) : Nil
@@ -708,7 +715,7 @@ module AdamasV2
         raise ArgumentError.new("#{diagnostic_prefix}local #{name} is still initializing")
       end
 
-      @bindings[name] = ProcLiteralBindingState::Initializing if previous.nil?
+      @bindings[name] = initial_binding_state(value) if previous.nil?
       if value.kind.exception_handler?
         walk_proc_exception_handler(value, diagnostic_prefix)
       else
@@ -785,6 +792,8 @@ module AdamasV2
         validate_local_read!(node, diagnostic_prefix) unless @macro_name_mode_depth > 0
       when .out_argument?
         bind_out_argument(node)
+      when .uninitialized_value?
+        walk_proc_type_syntax(last_child(node), diagnostic_prefix)
       when .call?
         validate_command_regex_argument_binding!(node, diagnostic_prefix)
         if node.call_form == CallForm::Implicit

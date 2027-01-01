@@ -41,6 +41,8 @@ module AdamasV2
         if node.children.size == 2
           value = node_for(node.children[1])
           if target.kind.var?
+            # The type of an uninitialized value already sees the new local.
+            seed_root_local(target) if value.kind.uninitialized_value?
             walk_top_level(value)
             seed_root_local(target)
           elsif target.kind.discard_target?
@@ -57,6 +59,8 @@ module AdamasV2
       when .out_argument?
         target = first_child(node)
         seed_root_local(target) if target.kind.var?
+      when .uninitialized_value?
+        walk_type_syntax(first_child(node))
       when .call?
         validate_command_regex_argument_binding!(node)
         node.children.each { |child| walk_top_level(node_for(child)) }
@@ -214,6 +218,8 @@ module AdamasV2
         if target.kind.var? && (name = target.name)
           @bindings[name] = NominalBodyBindingState::Bound
         end
+      when .uninitialized_value?
+        walk_type_syntax(first_child(node), macro_names)
       when .call?
         validate_command_regex_argument_binding!(node, macro_names)
         case node.call_form
@@ -375,7 +381,9 @@ module AdamasV2
         raise ArgumentError.new("local #{name} is still initializing")
       end
 
-      @bindings[name] = NominalBodyBindingState::Initializing if previous.nil?
+      # The type of an uninitialized value already sees the new local.
+      initial = value.kind.uninitialized_value? ? NominalBodyBindingState::Bound : NominalBodyBindingState::Initializing
+      @bindings[name] = initial if previous.nil?
       walk_expression(value, macro_names)
       @bindings[name] = NominalBodyBindingState::Bound
     end

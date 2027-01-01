@@ -168,6 +168,7 @@ module AdamasV2
       end
       validate_block_argument_ownership!(parent_index)
       validate_call_argument_wrapper_ownership!(parent_index)
+      validate_uninitialized_value_ownership!(parent_index)
       validate_forall_type_parameter_ownership!(parent_index)
       AdamasFailureSyntax.validate_ownership!(@revision, @root, @nodes, parent_index) if @language_profile.experimental_adamas?
       adamas_callback_refs = if @language_profile.experimental_adamas?
@@ -393,6 +394,49 @@ module AdamasV2
           end
         end
       end
+    end
+
+    # `uninitialized` right after the `=` of a variable always takes a type, and
+    # the node can stand nowhere else.
+    private def validate_uninitialized_value_ownership!(parent_index : Array(Int32)) : Nil
+      @nodes.each_with_index do |node, index|
+        next unless node.kind.uninitialized_value?
+
+        parent = parent_index[index]
+        next if parent >= 0 && uninitialized_value_slot?(@nodes[parent]) && @nodes[parent].children[1] == node.ref
+
+        raise ArgumentError.new("UninitializedValue must be the value of one variable assignment")
+      end
+
+      @nodes.each do |parent|
+        next unless value = variable_assignment_value(parent)
+        next if value.kind.uninitialized_value? && parent.kind.assign?
+        next unless @layout.keyword_matches_at?(value.span.start_byte, UninitializedValueParser::WORD)
+
+        raise ArgumentError.new("a variable value that starts with uninitialized must be an UninitializedValue")
+      end
+    end
+
+    private def uninitialized_value_slot?(parent : SyntaxNode) : Bool
+      parent.kind.assign? && parent.children.size == 2 && uninitialized_value_target?(parent.children[0])
+    end
+
+    # The value behind the one `=` of an assignment whose target is a variable.
+    private def variable_assignment_value(parent : SyntaxNode) : SyntaxNode?
+      if parent.kind.assign?
+        return nil unless uninitialized_value_slot?(parent)
+        return @nodes[parent.children[1].index.to_i32]
+      end
+      return nil unless layout = parent.multi_assignment_layout
+      return nil unless parent.children.size > layout.target_count && layout.target_count > 0
+      return nil unless uninitialized_value_target?(parent.children[layout.target_count - 1])
+
+      @nodes[parent.children[layout.target_count].index.to_i32]
+    end
+
+    private def uninitialized_value_target?(target : NodeRef) : Bool
+      @nodes[target.index.to_i32].kind.in?(SyntaxNodeKind::Var, SyntaxNodeKind::InstanceVariable,
+        SyntaxNodeKind::ClassVariable, SyntaxNodeKind::SpecialVariable)
     end
 
     # `out` at the start of an argument is always the marker, never a call.
@@ -721,6 +765,8 @@ module AdamasV2
         children.size == 2 && slot == 1
       when .lib_type_def?
         children.size == 2 && slot == 1
+      when .uninitialized_value?
+        children.size == 1 && slot == 0 && common_type_root_child?(children, slot)
       when .include?
         children.size == 1 && slot == 0
       when .extend?

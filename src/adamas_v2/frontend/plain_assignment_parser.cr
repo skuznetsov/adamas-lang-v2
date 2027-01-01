@@ -23,7 +23,7 @@ module AdamasV2
     @index_reads : IndexReadParser
     @transfer_entry_guard : CommonTransferEntryGuard
 
-    def initialize(@session : ParseSession)
+    def initialize(@session : ParseSession, @uninitialized_values : UninitializedValueParser)
       @index_writes = IndexWriteParser.new(@session)
       @property_writes = PropertyWriteParser.new(@session)
       @index_reads = IndexReadParser.new(@session)
@@ -43,6 +43,8 @@ module AdamasV2
     def parse_parts(
       target : PlainAssignmentTarget,
       context : StatementContext,
+      *,
+      multiple : Bool = false,
       &parse_rhs : PlainAssignmentRhs
     ) : PlainAssignmentParts
       target_token = target.token
@@ -65,7 +67,13 @@ module AdamasV2
 
       begin_local_binding!(target, assignment)
       skip_rhs_layout
-      reject_untyped_uninitialized!(target)
+      if @uninitialized_values.ahead?(target)
+        reject_multiple_uninitialized! if multiple
+        # The type may already name the new local, as in `typeof(x)`.
+        bind_local!(target)
+        value = with_assignment_rhs(target, assignment) { @uninitialized_values.parse(context) }
+        return PlainAssignmentParts.new(target, assignment, value)
+      end
       # This checks only whether any source event exists. Do not demand it in
       # the default lexical context: an expression entry may reclassify a
       # context-dependent token such as a bare symbol literal.
@@ -74,43 +82,25 @@ module AdamasV2
       end
       @transfer_entry_guard.reject_leading_transfer!(context, "assignment RHS")
 
-      value = @session.with_nesting(assignment.span, "assignment RHS") do
-        if target.kind.instance_variable? && !@session.definition_scope?
-          @session.with_isolated_instance_variable_assignment_rhs do
-            yield target, assignment, context
-          end
-        else
-          yield target, assignment, context
-        end
-      end
+      value = with_assignment_rhs(target, assignment) { yield target, assignment, context }
       bind_local!(target)
 
       PlainAssignmentParts.new(target, assignment, value)
     end
 
-    # After `name =` Crystal reads `uninitialized` as a keyword that needs a type
-    # on its line, even when a method or a local has that name.
-    private def reject_untyped_uninitialized!(target : PlainAssignmentTarget) : Nil
-      return if target.kind.property_write? || target.index_access
-      return unless word = @session.raw_item_at(0).as?(ParseToken)
-      return unless word.kind.keyword? && word.value == "uninitialized"
-
-      offset = 1
-      while trivia = @session.raw_item_at(offset).as?(ParseTrivia)
-        break if trivia.kind.newline? || trivia.kind.comment?
-        offset += 1
+    private def with_assignment_rhs(target : PlainAssignmentTarget, assignment : ParseToken, & : -> NodeRef) : NodeRef
+      @session.with_nesting(assignment.span, "assignment RHS") do
+        if target.kind.instance_variable? && !@session.definition_scope?
+          @session.with_isolated_instance_variable_assignment_rhs { yield }
+        else
+          yield
+        end
       end
-      following = @session.raw_item_at(offset)
-      return if following.is_a?(ParseToken) && uninitialized_type_start?(following)
-
-      @session.reject(word.span, ParseIssueCode::ExpectedExpression, "expected a type after 'uninitialized'")
     end
 
-    private def uninitialized_type_start?(token : ParseToken) : Bool
-      return token.value.in?("typeof", "self") if token.kind.keyword? || token.kind.identifier?
-
-      token.kind.in?(LexTokenKind::Constant, LexTokenKind::DoubleColon, LexTokenKind::LeftParen, LexTokenKind::LeftBrace,
-        LexTokenKind::ProcArrow, LexTokenKind::Underscore)
+    private def reject_multiple_uninitialized! : NoReturn
+      word = @session.raw_item_at(0) || raise ArgumentError.new("the uninitialized value has no source token")
+      @session.reject(word.span, ParseIssueCode::UnexpectedToken, "a multiple assignment cannot hold an uninitialized value")
     end
 
     def publish_scalar(parts : PlainAssignmentParts) : NodeRef

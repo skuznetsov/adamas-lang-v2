@@ -327,6 +327,16 @@ module AdamasV2
                @layout.skip_complete_syntax_trivia(node.span.start_byte + 3, operand.span.start_byte) == operand.span.start_byte
           raise ArgumentError.new("OutArgument requires the out marker, one separated source-owned target, and no metadata")
         end
+      when .uninitialized_value?
+        type = children.first?
+        unless children.size == 1 && type && no_payload && no_call_metadata &&
+               node.header_span.nil? && node.multi_assignment_layout.nil? && node.block_parameters.empty? &&
+               type.kind.common_type_root? && node.span.end_byte == type.span.end_byte &&
+               @layout.keyword_matches_at?(node.span.start_byte, UninitializedValueParser::WORD) &&
+               type.span.start_byte >= node.span.start_byte + UninitializedValueParser::WORD.bytesize &&
+               @layout.skip_same_line_trivia(node.span.start_byte + UninitializedValueParser::WORD.bytesize, type.span.start_byte) == type.span.start_byte
+          raise ArgumentError.new("UninitializedValue requires the uninitialized word, one source-owned type on its line, and no metadata")
+        end
       when .implicit_block_receiver?
         unless children.empty? && no_payload && no_call_metadata && valid_implicit_block_receiver?(node)
           raise ArgumentError.new("ImplicitBlockReceiver requires a source-owned dot point and no metadata or children")
