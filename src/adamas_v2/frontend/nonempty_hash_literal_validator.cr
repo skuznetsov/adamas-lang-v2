@@ -22,7 +22,7 @@ module AdamasV2
              children.size == refs.size &&
              children.each_with_index.all? { |child, index|
                child.ref.owner == node.ref.owner && child.ref == refs[index] &&
-               (SyntaxNodeExpressionValidator.ordinary_expression_kind?(child.kind) ||
+               (SyntaxNodeExpressionValidator.ordinary_expression_kind?(child.kind) || child.kind.assign? ||
                (index.odd? && child.kind.control_transfer?))
              }
         raise ArgumentError.new("NonemptyHashLiteral requires ordered key/value expression pairs and no metadata")

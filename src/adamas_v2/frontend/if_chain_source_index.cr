@@ -387,7 +387,7 @@ module AdamasV2
           statement_start = false
           previous_member_dot = false
           declaration_prefix = nil
-          symbol_prefix = expects_expression
+          symbol_prefix = expects_expression || spaced_symbol_at?(bytes, cursor, scope.start_byte, scope.end_byte)
           expects_expression = true
           if cursor + 1 < scope.end_byte && bytes[(cursor + 1).to_i32] == 0x3a_u8
             cursor += 2
@@ -607,6 +607,13 @@ module AdamasV2
         cursor += 1
       end
       cursor < limit && bytes[cursor.to_i32] == 0x2e_u8
+    end
+
+    # `f :end` passes a symbol: the colon stands apart from the word before it
+    # and touches the name behind it.
+    private def spaced_symbol_at?(bytes : Bytes, colon : Int64, start_byte : Int64, end_byte : Int64) : Bool
+      colon > start_byte && bytes[(colon - 1).to_i32].in?(0x20_u8, 0x09_u8) &&
+        colon + 1 < end_byte && identifier_start?(bytes[(colon + 1).to_i32])
     end
 
     private def expression_operator_byte?(byte : UInt8) : Bool

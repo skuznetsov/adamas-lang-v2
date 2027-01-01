@@ -14,6 +14,8 @@ module AdamasV2
     @multiplicative_operator_starts : Set(Int64)
     @pointer_type_suffix_offsets : Set(Int64)
     @regex_operand_starts : Set(Int64)
+    @macro_texts : Array(SourceSpan)
+    @next_macro_text = 0
     @stopped : Bool
 
     def initialize(@revision : SourceRevision, nodes : Array(SyntaxNode))
@@ -49,6 +51,11 @@ module AdamasV2
         next unless @revision.bytes[span.start_byte.to_i32] == 0x2f_u8
         starts << span.start_byte
       end
+      # Macro text may hold a lone quote or bracket. The macro validators prove
+      # its bounds; a span that covered real code would leave the brackets
+      # there without events, and their literal would be refused.
+      @macro_texts = nodes.compact_map { |node| node.span if node.kind.macro_template_text? }
+      @macro_texts.sort_by!(&.start_byte)
       @stopped = !@revision.valid_utf8?
     end
 
@@ -196,6 +203,10 @@ module AdamasV2
       return if @stopped || finish_byte <= 0
       while @cursor.checkpoint.position.to_i64 < finish_byte && @cursor.checkpoint.position < @revision.byte_size
         position = @cursor.checkpoint.position.to_i64
+        if text_end = macro_text_end(position)
+          @cursor.skip_to(text_end.to_i32)
+          next
+        end
         context = scanner_context(position)
         candidate = @cursor.consume(context)
         break unless candidate
@@ -229,6 +240,17 @@ module AdamasV2
           # LexScanCursor commits the opaque event. Do not continue consuming
           # later source from a prefix whose lexical ownership is unknown.
           break
+        end
+      end
+    end
+
+    private def macro_text_end(position : Int64) : Int64?
+      return nil unless @cursor.checkpoint.string_frames.empty?
+      while text = @macro_texts[@next_macro_text]?
+        if text.end_byte <= position
+          @next_macro_text += 1
+        else
+          return text.start_byte <= position && text.end_byte <= @revision.byte_size ? text.end_byte.to_i64 : nil
         end
       end
     end

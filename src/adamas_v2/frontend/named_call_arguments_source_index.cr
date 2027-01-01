@@ -399,6 +399,7 @@ module AdamasV2
     @annotations : Array(NamedCallArgumentsAnnotationFact)
     @annotation_named_arguments : Array(NamedCallArgumentsAnnotationNamedArgumentFact)
     @annotation_by_argument_opening : Hash(Int32, NamedCallArgumentsAnnotationFact)
+    @body_end_by_opener : Hash(Int32, Int32)
     @annotation_definition_ends : Hash(Tuple(Int64, Int64), SourceSpan)
     @calls_by_span : Hash(Tuple(Int64, Int64), NamedCallArgumentsCallFact)
     @command_calls_by_span : Hash(Tuple(Int64, Int64), CommandNamedCallFact)
@@ -437,6 +438,7 @@ module AdamasV2
       @annotations = [] of NamedCallArgumentsAnnotationFact
       @annotation_named_arguments = [] of NamedCallArgumentsAnnotationNamedArgumentFact
       @annotation_by_argument_opening = {} of Int32 => NamedCallArgumentsAnnotationFact
+      @body_end_by_opener = {} of Int32 => Int32
       @annotation_definition_ends = {} of Tuple(Int64, Int64) => SourceSpan
       @calls_by_span = {} of Tuple(Int64, Int64) => NamedCallArgumentsCallFact
       @command_calls_by_span = {} of Tuple(Int64, Int64) => CommandNamedCallFact
@@ -757,6 +759,7 @@ module AdamasV2
       @declaration_parameter_openings.clear
       @expression_start_cache.clear
       @annotation_by_argument_opening.clear
+      @body_end_by_opener.clear
     end
 
     private def lex_scope(scope : RevisionLexicalScope) : Bool
@@ -1022,6 +1025,7 @@ module AdamasV2
             @complete = false
             return
           end
+          @body_end_by_opener[scope[1]] = token_index
           if scope[0] == "annotation"
             opening = @tokens[scope[1]]
             @annotation_definition_ends[{opening.start_byte, opening.end_byte}] =
@@ -1089,6 +1093,8 @@ module AdamasV2
       previous = previous_token.text
       # `a[0]? if b` is a complete read with a postfix condition.
       return false if nilable_index_mark?(index - 1) && !@tokens[index].line_before
+      # So are `a.class if b`, `f :def if b` and the local `type if b`.
+      return false if keyword_spelled_value?(index - 1) && !@tokens[index].line_before
       return true if @tokens[index].line_before || previous_token.logical_operator? ||
                      previous.in?(";", "then", "else", "elsif", "begin", "do", "(", "[", "{", ",", "=", "=>", "?") ||
                      propagation_prefix_token?(index - 1)
@@ -1302,6 +1308,8 @@ module AdamasV2
       return nil if definition_name_token?(index) || token.text.in?("def", "fun", "macro")
       # Exact input-type markers can precede another parameter and its colon.
       return nil if token.text.in?("type", "of") && @adamas_type_syntax_starts.try(&.includes?(token.start_byte))
+      # `[] of T` and `{} of K => V` name element types.
+      return nil if token.text == "of" && index > 0 && !token.line_before && @tokens[index - 1].text.in?("]", "}")
 
       following = @tokens[index + 1]?
       return nil unless following
@@ -1411,10 +1419,14 @@ module AdamasV2
         end
         return false if depths[cursor] < head.delimiter_depth
         return false unless command_do_context_at(token.start_byte) == head.do_context
-        return false if token.text.in?(";", "do", "end", "else", "elsif", "rescue", "ensure", "when")
+        return false if command_boundary?(cursor)
         if token.line_before
           previous = @tokens[cursor - 1]?
           return false unless previous && (previous.logical_operator? || previous.text.in?(",", "+", "-", "*", "/", "//", "&+", "&-", "&*", "=", "=>", "?", ":"))
+        end
+        if body_end = @body_end_by_opener[cursor]?
+          return false if target_index <= body_end
+          cursor = body_end
         end
         cursor += 1
       end
@@ -1430,7 +1442,7 @@ module AdamasV2
           break
         end
         if depths[cursor] == head.delimiter_depth
-          break if token.text.in?(";", "do", "end", "else", "elsif", "rescue", "ensure", "when")
+          break if command_boundary?(cursor)
           if token.line_before
             previous = @tokens[cursor - 1]?
             break unless previous && (previous.logical_operator? || previous.text.in?(",", "+", "-", "*", "/", "//", "&+", "&-", "&*", "=", "=>", "?", ":"))
@@ -1447,12 +1459,22 @@ module AdamasV2
           break unless closing
           last = closing.not_nil!
           cursor = closing.not_nil! + 1
+        elsif body_end = @body_end_by_opener[cursor]?
+          last = body_end
+          cursor = body_end + 1
         else
           last = cursor.to_i32
           cursor += 1
         end
       end
       last + 1
+    end
+
+    # A word that ends the arguments of a command call. `:end`, `x.end` and the
+    # label `end:` only spell such a word.
+    private def command_boundary?(index : Int32) : Bool
+      text = @tokens[index].text
+      text == ";" || text.in?("do", "end", "else", "elsif", "rescue", "ensure", "when") && scope_keyword_at?(index)
     end
 
     # `foo a: 1 if ready` guards the whole call, so its arguments end before `if`.
@@ -1489,8 +1511,8 @@ module AdamasV2
     ) : Hash(Int32, Int32)
       owners = {} of Int32 => Int32
       @tokens.each_with_index do |token, index|
-        next unless token.text == "do"
         block_index = index.to_i32
+        next unless token.text == "do" && scope_keyword_at?(block_index)
         owner = nil.as(Int32?)
         heads.each do |head|
           next unless head.token_index < block_index && raw_ends[head.token_index]? == block_index &&
@@ -1598,6 +1620,10 @@ module AdamasV2
           cursor = nested_close.not_nil! + 1
           next
         end
+        if body_end = nested_body_end(cursor.to_i32, closing_index)
+          cursor = body_end + 1
+          next
+        end
         if token.text == "," && !command_call_owns_comma?(cursor.to_i32, opening_index, closing_index)
           append_named_segment(
             result,
@@ -1643,6 +1669,10 @@ module AdamasV2
           cursor = nested_close.not_nil! + 1
           next
         end
+        if body_end = nested_body_end(cursor.to_i32, closing_index)
+          cursor = body_end + 1
+          next
+        end
         if token.text == "," && !command_call_owns_comma?(cursor.to_i32, opening_index, closing_index)
           if segment_start == cursor
             @complete = false
@@ -1663,6 +1693,13 @@ module AdamasV2
         @complete = false
       end
       count
+    end
+
+    # A `do … end` block or a control expression inside an argument keeps its
+    # own commas: `f(build do g a, b end, inner: 1)` passes two arguments.
+    private def nested_body_end(index : Int32, closing_index : Int32) : Int32?
+      body_end = @body_end_by_opener[index]?
+      body_end if body_end && body_end < closing_index
     end
 
     private def command_call_owns_comma?(index : Int32, opening_index : Int32, closing_index : Int32) : Bool
@@ -1693,6 +1730,9 @@ module AdamasV2
           nested_close = @matching_delimiter[cursor.to_i32]?
           return nil unless nested_close
           cursor = nested_close.not_nil! + 1
+          next
+        elsif body_end = nested_body_end(cursor.to_i32, closing_index)
+          cursor = body_end + 1
           next
         elsif token.text == "," && !command_call_owns_comma?(cursor.to_i32, opening_index, closing_index)
           return nil if cursor == segment_start
@@ -1725,6 +1765,9 @@ module AdamasV2
           nested_close = @matching_delimiter[cursor.to_i32]?
           return nil unless nested_close
           cursor = nested_close.not_nil! + 1
+          next
+        elsif body_end = nested_body_end(cursor.to_i32, closing_index)
+          cursor = body_end + 1
           next
         elsif token.text == "," && !command_call_owns_comma?(cursor.to_i32, opening_index, closing_index)
           return nil if cursor == segment_start
@@ -1979,6 +2022,14 @@ module AdamasV2
     private def separating_keyword?(index : Int32) : Bool
       token = @tokens[index]
       token.identifier && CONTROL_WORDS.includes?(token.text) && !token.text.in?("yield", "end") && !member_token?(index)
+    end
+
+    # A member, a symbol or a local can be spelled like a keyword.
+    private def keyword_spelled_value?(index : Int32) : Bool
+      token = @tokens[index]
+      return false unless token.identifier
+      member_token?(index) || symbol_name_token?(index) && global_path_prefix?(index - 1) ||
+        ContextualNameGrammar.ordinary_local_keyword_spelling?(token.text)
     end
 
     private def symbol_name_token?(index : Int32) : Bool

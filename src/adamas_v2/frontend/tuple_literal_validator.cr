@@ -84,7 +84,7 @@ module AdamasV2
     private def tuple_element_kind?(kind : SyntaxNodeKind, tuple_pattern : Bool) : Bool
       return true if tuple_pattern && kind.wildcard_pattern?
       return false if kind.in?(SyntaxNodeKind::TuplePattern, SyntaxNodeKind::WildcardPattern)
-      DelimitedExpressionGrammar.value_kind?(kind)
+      DelimitedExpressionGrammar.element_kind?(kind)
     end
 
     private def valid_child_gaps?(children : Array(SyntaxNode), tuple_pattern : Bool) : Bool

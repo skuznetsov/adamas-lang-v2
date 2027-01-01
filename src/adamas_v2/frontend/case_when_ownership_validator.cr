@@ -172,8 +172,15 @@ module AdamasV2
       end
 
       call_index = call.ref.index.to_i32
+      condition = call
       header = parent_node(call_index, nodes, parent_index)
-      unless header && header.kind.when_header? && header.children.includes?(call.ref)
+      # `case {a, b}` reads `when {.x?, .y?}` slot by slot.
+      if header && header.kind.in?(SyntaxNodeKind::TupleLiteral, SyntaxNodeKind::TuplePattern)
+        tuple = header
+        condition = tuple if tuple.children.includes?(call.ref)
+        header = parent_node(tuple.ref.index.to_i32, nodes, parent_index)
+      end
+      unless header && header.kind.when_header? && header.children.includes?(condition.ref)
         raise ArgumentError.new("When implicit receiver Call must be a direct WhenHeader condition")
       end
 
@@ -187,6 +194,7 @@ module AdamasV2
       owner_case = parent_node(arm_index, nodes, parent_index)
       subject = owner_case.try { |candidate| candidate.children.first?.try { |ref| nodes[ref.index.to_i32]? } }
       unless owner_case && owner_case.kind.case? && subject && case_subject_node?(subject.kind) &&
+             (condition.ref == call.ref || subject.kind.tuple_literal?) &&
              owner_case.children[1..].includes?(arm.ref)
         raise ArgumentError.new("When implicit receiver must belong to an arm of a subject-bearing Case")
       end

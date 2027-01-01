@@ -989,8 +989,11 @@ module AdamasV2
         return true
       end
 
+      # A method name behind a dot and a local such as `type` are values, so
+      # the colon behind them may separate two branches: `x ? a.def : 1`.
+      return true if index > 0 && tokens[index - 1].text.in?(".", "&.")
       ContextualNameGrammar.ordinary_local_keyword_spelling?(token.text) &&
-        typed_local_target_position?(tokens, index)
+        (typed_local_target_position?(tokens, index) || !can_end_expression?(tokens[index - 1]))
     end
 
     private def method_operator_definition_name?(

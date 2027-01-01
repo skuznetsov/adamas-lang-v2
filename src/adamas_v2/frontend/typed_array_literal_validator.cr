@@ -26,7 +26,7 @@ module AdamasV2
       element_count = children.size - 1
       elements = children[0, element_count]
       type_node = children.last
-      unless elements.all? { |child| DelimitedExpressionGrammar.value_kind?(child.kind) } && valid_type_child?(type_node)
+      unless elements.all? { |child| DelimitedExpressionGrammar.element_kind?(child.kind) } && valid_type_child?(type_node)
         raise ArgumentError.new("ArrayLiteral children must be expression elements followed by one recursive element type")
       end
 

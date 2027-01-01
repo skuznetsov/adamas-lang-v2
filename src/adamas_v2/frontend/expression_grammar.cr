@@ -52,5 +52,11 @@ module AdamasV2
       ExpressionGrammar.ordinary_expression_kind?(kind) &&
         !kind.macro_expression?
     end
+
+    # An element slot of an array, a tuple or a hash also takes an assignment:
+    # `{x = a, b}` binds `x` and stores its value.
+    def self.element_kind?(kind : SyntaxNodeKind) : Bool
+      value_kind?(kind) || kind.assign?
+    end
   end
 end

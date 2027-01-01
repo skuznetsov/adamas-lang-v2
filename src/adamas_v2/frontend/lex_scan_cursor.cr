@@ -84,6 +84,15 @@ module AdamasV2
       clear_cache
     end
 
+    # Moves over source that another owner frames, such as the text of a macro.
+    # Such text is not code, so no token starts or ends inside it.
+    def skip_to(position : Int32) : Nil
+      raise ArgumentError.new("scan cursor can only skip forward") unless position.in?(@checkpoint.position..@revision.byte_size)
+      raise ArgumentError.new("scan cursor cannot skip out of an open literal") unless @checkpoint.string_frames.empty?
+      @checkpoint = LexScanCheckpoint.new(@owner_token, @revision.id, position, LexStatus::Complete, nil)
+      clear_cache
+    end
+
     def enter_macro_template(
       expected_end_end_byte : Int32? = nil,
       scan_limit_end_byte : Int32? = nil,

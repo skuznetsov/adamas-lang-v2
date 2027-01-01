@@ -64,7 +64,7 @@ module AdamasV2
     end
 
     private def expression_kind?(kind : SyntaxNodeKind) : Bool
-      DelimitedExpressionGrammar.value_kind?(kind)
+      DelimitedExpressionGrammar.element_kind?(kind)
     end
 
     private def valid_source_order?(children : Array(SyntaxNode)) : Bool
