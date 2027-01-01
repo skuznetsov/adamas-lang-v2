@@ -20,6 +20,17 @@ bootstrap a way to split implementation files without global name lookup.
 | P1 | External libraries with effect contracts | Exercise a declared ABI, lifetime and effect boundary, including an unknown or incompatible dependency. |
 | P2 | Complete demonstration application | Combine multiple modules, concurrent requests, typed failures, streaming I/O and CI budgets in one end-to-end task. |
 
+## Last uses in nested loops
+
+**Step 113 · 2027-01-01.** [G6m](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6m-last-uses-in-nested-loops)
+allows a refill or move after a final read even if an inner iterator
+or listener repeats. The compiler tracks the nearest loop and task
+scope separately and keeps every explicit exit when all branches
+transfer control. [Probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6m-verification)
+distinguish reuse of the same slot from a fresh loan on each iteration,
+check 500 combinations of arm exits and later reads, and cover CSV
+replay and Linux object publication. Repeat when changing control flow, block dispatch or loans.
+
 ## Restoring a nested field after conditional moves
 
 **Step 112 · 2027-01-01.** [G6l](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6l-conditional-restoration-of-nested-structures)
@@ -9388,8 +9399,9 @@ result annotation guard, G3 invariant HIR matching,
 [G6h field reinitialization](#reinitializing-a-moved-field),
 [G6i subtree reinitialization](#reinitializing-an-owning-subtree),
 [G6j local reinitialization](#reinitializing-a-local-owning-structure),
-[G6k restoration after conditional moves](#restoring-a-structure-after-conditional-moves) and
-[G6l nested restoration](#restoring-a-nested-field-after-conditional-moves)
+[G6k restoration after conditional moves](#restoring-a-structure-after-conditional-moves),
+[G6l nested restoration](#restoring-a-nested-field-after-conditional-moves) and
+[G6m last uses in nested loops](#last-uses-in-nested-loops)
 are implemented within their stated profiles.
 
 Detailed parser, source-revision, project-snapshot, and LSP lifecycle boundary: [Frontend and Project Snapshot SDD](FRONTEND_SDD.md) (PROPOSED; no capability admitted).

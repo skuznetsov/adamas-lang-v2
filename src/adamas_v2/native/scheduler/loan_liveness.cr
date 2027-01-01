@@ -35,12 +35,31 @@ module AdamasV2
       base.kind.call? && base.name == "scope" && base.child_count == 0 && base.call_form == CallForm::Implicit
     end
 
-    # Record a use on an exit edge even when the operand is absent (next,
-    # break or cancellation). Nested control flow can conservatively add
-    # mentions, never erase one. A shadowed outer name stays protected
-    # when it will be observed again after the arm.
+    private NO_LOANS = [] of String
+
+    # A nested statement occupies one index. Its own reads and the uses
+    # after it already cover its local head and exit. Only jumps leaving
+    # that statement can add an enclosing target here. Lowering installs
+    # the actual targets again when indexing the body as a separate list.
+    private def nested_loan_edges(node : SyntaxNode, header : SyntaxNode, edges : LoanEdges) : LoanEdges
+      if node.kind.while? || node.kind.until? || listen_call?(header) ||
+         self.class.each_call?(header) || awaited_record_call(header)
+        # Every admitted receiver.each block is a byte or CSV loop.
+        edges.copy_with(on_break: NO_LOANS, on_next: NO_LOANS)
+      elsif task_scope_call?(header)
+        edges.copy_with(on_cancel: NO_LOANS)
+      else
+        edges
+      end
+    end
+
     private def loan_mentions(node : SyntaxNode, index : Int32, last : Hash(String, Int32), edges : LoanEdges) : Nil
-      if node.kind.var?
+      if node.kind.while? || node.kind.until? || node.kind.call_with_block?
+        header, body = children(node)
+        loan_mentions(header, index, last, edges)
+        loan_mentions(body, index, last, nested_loan_edges(node, header, edges))
+        return
+      elsif node.kind.var?
         last[node.name.not_nil!] = index
       elsif node.kind.next?
         edges.on_next.each { |name| last[name] = index }
@@ -52,13 +71,31 @@ module AdamasV2
       node.children.each { |ref| loan_mentions(@tree.resolve(ref), index, last, edges) }
     end
 
+    # A loop body has no implicit backedge when every arm transfers
+    # control. Keep indexing the explicit jumps and all their operands.
+    # Accepted matches are exhaustive, including the guard-failure path.
+    private def loan_list_exit?(node : SyntaxNode) : Bool
+      case node.kind
+      when .return?, .failure_return?, .break?, .next?
+        true
+      when .expressions?, .when_arm?, .when_body?, .else_arm?
+        node.child_count > 0 && loan_list_exit?(@tree.resolve(node.children.last))
+      when .if?, .unless?
+        _, yes, no = children(node)
+        loan_list_exit?(yes) && loan_list_exit?(no)
+      when .case?
+        node.value == "match" && node.children[1..].all? { |arm| loan_list_exit?(@tree.resolve(arm)) }
+      else
+        scope_cancel?(node)
+      end
+    end
+
     # A sparse last-statement index avoids copying a live set for every
     # expression. Build it lazily, once per list that has a named loan.
     private def loan_ends(nodes : Array(SyntaxNode), edges : LoanEdges) : Hash(String, Int32)
       last = {} of String => Int32
       nodes.each_with_index { |node, i| loan_mentions(node, i, last, edges) }
-      final = nodes.last
-      unless final.kind.return? || final.kind.failure_return? || final.kind.break? || final.kind.next? || scope_cancel?(final)
+      unless loan_list_exit?(nodes.last)
         edges.after.each { |name| last[name] = nodes.size }
       end
       last

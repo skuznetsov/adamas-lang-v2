@@ -68,11 +68,15 @@ module AdamasV2
       end
     end
 
+    protected def self.each_call?(call : SyntaxNode) : Bool
+      call.kind.call? && call.name == "each" && call.child_count > 0 &&
+        call.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)
+    end
+
     # Recognize only the two immediate consumers. No iterator value can
     # escape or be confused with a user function named split, lines or each.
     protected def self.byte_iteration?(tree : SyntaxTree, call : SyntaxNode) : Bool
-      return false unless call.kind.call? && call.name == "each" && call.child_count > 0 &&
-                          call.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)
+      return false unless each_call?(call)
       source = tree.resolve(call.children.first)
       source.kind.call? && source.name.in?("split", "lines") && source.child_count > 0 &&
         source.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)

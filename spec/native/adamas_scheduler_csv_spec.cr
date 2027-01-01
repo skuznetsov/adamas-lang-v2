@@ -96,3 +96,33 @@ describe "bounded streaming CSV" do
     CsvContract.refuse_descriptor(shadow + csv_program, "built-in CsvError")
   end
 end
+
+describe "G6m record loop continuations" do
+  it "reuses the prefix after its final read and preserves CSV rows, errors and replay" do
+    body = <<-ADM
+      match "X".encode_into(buffer)
+      when ok(size) then yield_now()
+      else return -1
+      end
+      prefix = buffer.slice
+      digest = 0
+      while true
+        digest = prefix[0] - 88
+        try await feed.each_csv_row(buffer) do |row|
+          row.each do |field|
+            digest = append_csv_field(digest, field)
+            next
+          end
+          digest = digest * 10 + 9
+          next
+        end
+        break
+      end
+      digest
+      ADM
+    source = File.read(File.join(CSV_FIXTURES, "csv_stream.adm")).sub(/  digest = 0.*?\n  digest\n/m, body + "\n")
+    CsvContract.refuse_descriptor(source.sub("break", "next"), "while a byte slice is borrowed")
+    CsvContract.check("release", "c", source, File.read(File.join(CSV_FIXTURES, "csv_stream.c")),
+      scheduler_selectors: [] of Int32, replay: true, compare_native: true, interposer: File.join(CSV_FIXTURES, "heap_observe.c"))
+  end
+end

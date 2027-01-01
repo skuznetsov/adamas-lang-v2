@@ -100,6 +100,32 @@ private module LinuxSchedulerSpec
     files
   end
 
+  def self.nested_refill_project : Hash(String, String)
+    files = slice_view_project
+    files["main.adm"] = <<-ADM
+      import "./decoder"
+
+      fun read_second(feed : BorrowedInt32) : Int32 no alloc
+        buffer = StaticArray(UInt8, 4096).uninitialized
+        count = await feed.read_into(buffer, 4096)
+        view = buffer.slice(0, count)
+        value = 0
+        while count >= 2
+          value = second(view)
+          more = await feed.read_into(buffer, 1)
+          while more > 0
+            value += buffer[0]
+            more -= 1
+            next
+          end
+          break
+        end
+        value
+      end
+      ADM
+    files
+  end
+
   # One tag, a width-word result, two parameters and one checked sum.
   # The ordinary caller needs only the task ID, tag and result.
   def self.record_project(width : Int32, prelude = "") : Hash(String, String)
@@ -224,35 +250,38 @@ describe "Linux scheduler no alloc publication" do
     end
   end
 
-  it "rejects an injected allocation in the G6e refill path before publication" do
-    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-slice-refill-effect") do |dir|
-      profile, ir = LinuxSchedulerSpec.observe_ir(dir, "ad_step")
-      result = LinuxSchedulerSpec.compile_project(dir, LinuxSchedulerSpec.slice_refill_project,
-        "aarch64", "release", profile: profile)
-      LinuxSchedulerSpec.step(ir).includes?("@ad_slice_get(").should be_true
-      diagnostic = result.diagnostic.not_nil!
-      diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
-      diagnostic.message.should contain("unverified call malloc in ad_step")
-      Dir.children(dir).sort.should eq(%w(decoder.adm main.adm tools))
+  {"G6e" => LinuxSchedulerSpec.slice_refill_project, "G6m" => LinuxSchedulerSpec.nested_refill_project}.each do |gate, files|
+    it "rejects an injected allocation in the #{gate} refill path before publication" do
+      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-slice-refill-effect") do |dir|
+        profile, ir = LinuxSchedulerSpec.observe_ir(dir, "ad_step")
+        result = LinuxSchedulerSpec.compile_project(dir, files,
+          "aarch64", "release", profile: profile)
+        LinuxSchedulerSpec.step(ir).includes?("@ad_slice_get(").should be_true
+        diagnostic = result.diagnostic.not_nil!
+        diagnostic.code.to_s.should eq("NoAllocUnproven"), diagnostic.message
+        diagnostic.message.should contain("unverified call malloc in ad_step")
+        Dir.children(dir).sort.should eq(%w(decoder.adm main.adm tools))
+      end
+    end
+
+    {"aarch64", "x86_64"}.each do |arch|
+      it "proves #{gate} refill after the last imported slice consumer on #{arch}" do
+        AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-slice-refill") do |dir|
+          explained = LinuxSchedulerSpec.compile_project(dir, files, arch, "release", explain: true)
+          explained.success?.should be_true, explained.diagnostic.try(&.message)
+          report = explained.explanation.not_nil!
+          report.no_alloc?.should be_true
+          report.heap.not_nil!.peak_bytes.should eq(0)
+
+          published = LinuxSchedulerSpec.compile_project(dir, files, arch, "release")
+          published.success?.should be_true, published.diagnostic.try(&.message)
+          LinuxSchedulerSpec.check_elf(published.export_paths.not_nil![:object_path], arch, 1)
+        end
+      end
     end
   end
 
   {"aarch64", "x86_64"}.each do |arch|
-    it "proves G6e refill after the last imported slice consumer on #{arch}" do
-      files = LinuxSchedulerSpec.slice_refill_project
-      AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-slice-refill") do |dir|
-        explained = LinuxSchedulerSpec.compile_project(dir, files, arch, "release", explain: true)
-        explained.success?.should be_true, explained.diagnostic.try(&.message)
-        report = explained.explanation.not_nil!
-        report.no_alloc?.should be_true
-        report.heap.not_nil!.peak_bytes.should eq(0)
-
-        published = LinuxSchedulerSpec.compile_project(dir, files, arch, "release")
-        published.success?.should be_true, published.diagnostic.try(&.message)
-        LinuxSchedulerSpec.check_elf(published.export_paths.not_nil![:object_path], arch, 1)
-      end
-    end
-
     it "proves an imported generic value across a no alloc scheduled entry on #{arch}" do
       files = LinuxSchedulerSpec.generic_module_project
       AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("linux-generic-module") do |dir|

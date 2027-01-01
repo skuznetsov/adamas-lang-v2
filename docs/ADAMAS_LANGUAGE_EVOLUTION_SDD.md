@@ -55,6 +55,9 @@ remain unavailable for direct access.
 [G6l](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6l-conditional-restoration-of-nested-structures)
 allows the same repair inside a nested structure when every path has
 a vacancy inside that structure and every ancestor remains available.
+[G6m](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6m-last-uses-in-nested-loops)
+lets a loan end before a nested loop whose jumps cannot repeat the
+last read. A real repeat still protects the original storage.
 The result annotation guard rejects a separated
 `or` immediately after the result type on the same line in this profile.
 The formatter API canonicalizes Boolean operator spellings in this profile.

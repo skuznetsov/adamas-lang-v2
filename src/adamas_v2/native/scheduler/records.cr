@@ -143,8 +143,7 @@ module AdamasV2
     # Only the immediate row binding can consume its cursor. A nested
     # spawn inherits the name but cannot borrow the parent's storage.
     private def csv_cursor(call : SyntaxNode) : Local?
-      return unless call.kind.call? && call.name == "each" && call.child_count > 0 &&
-                    call.call_form.in?(CallForm::Receiver, CallForm::ReceiverParenthesized)
+      return unless self.class.each_call?(call)
       receiver = children(call).first
       return unless receiver.kind.var?
       cursor = @frame.locals[receiver.name]?

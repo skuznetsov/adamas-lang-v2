@@ -1,4 +1,4 @@
-require "../support/hosted_cleanup"
+require "../support/scheduler_lowering"
 
 private TRIO_TYPE = <<-ADM
   struct Trio(T)
@@ -443,22 +443,6 @@ describe "G6l whole nested restoration after conditional field moves" do
   end
 end
 
-module AdamasV2
-  # Exercise actual ownership lowering for every case without running
-  # the native linker hundreds of times. Native traces above check drop.
-  def self.root_join_error(snapshot : ParsedSourceSnapshot) : String?
-    budget = ProjectNominalIndexBudget.new(
-      max_units: 1, max_nodes: 1024_i64, max_require_edges: 1_i64, max_events: 128_i64,
-      max_unit_depth: 1, max_ast_depth: 64, max_total_source_bytes: 8192_i64,
-    )
-    origins = ProjectSourceOrigins.seal(snapshot, budget).as(ProjectSourceOriginsSealed).origins
-    SchedulerProgram.lower?(origins).not_nil!
-    nil
-  rescue ex : NativeBackendAbort
-    ex.message.not_nil!
-  end
-end
-
 describe "G6k vacancy proof across nested joins" do
   it "agrees with concrete paths for three leaves, three exits and every legal common refill" do
     fields = ["left", "middle", "right"]
@@ -503,7 +487,7 @@ describe "G6k vacancy proof across nested joins" do
           File.write(path, source)
           snapshot = AdamasV2::SpecSupport::HostedCleanup.session(dir).run(root_path: path)
           snapshot.readiness.ready_for_semantic_phase?.should be_true, source
-          error = AdamasV2.root_join_error(snapshot)
+          error = AdamasV2.scheduled_lowering_error(snapshot)
           if expected
             error.should be_nil, "#{error}\n#{source}"
           else
@@ -567,7 +551,7 @@ describe "G6l projections across nested joins" do
           File.write(path, source)
           snapshot = AdamasV2::SpecSupport::HostedCleanup.session(dir).run(root_path: path)
           snapshot.readiness.ready_for_semantic_phase?.should be_true, source
-          error = AdamasV2.root_join_error(snapshot)
+          error = AdamasV2.scheduled_lowering_error(snapshot)
           if child && (!restore_parent || parent)
             error.should be_nil, "#{error}\n#{source}"
           else

@@ -1,4 +1,4 @@
-require "../support/hosted_cleanup"
+require "../support/scheduler_lowering"
 
 private alias LoanHost = AdamasV2::SpecSupport::HostedCleanup
 
@@ -1653,5 +1653,250 @@ describe "G6l overlapping projections" do
       wrap = Wrapper(Inner(ByteBuffer), Inner(ByteBuffer)).new(wrap.item.move, fresh.move)
       wrap.item.left[0] * 100 + wrap.spare.right[0]
       ADM
+  end
+end
+
+describe "G6m nested loan continuations" do
+  it "refills before an inner next only when the outer iteration cannot repeat" do
+    body = <<-ADM
+      i = 0
+      while i <= flag
+        n += view[i]
+        #{REFILL}
+        i += 1
+        j = 0
+        until j == flag
+          j += 1
+          next
+        end
+        break
+      end
+      n
+      ADM
+    loan_fixed_check(body, 155, 155)
+    LoanHost.refuse_descriptor(loan_fixed(body.sub("break", "next")), "while a byte slice is borrowed")
+  end
+
+  it "keeps an outer exit read on the zero-trip path only" do
+    loan_fixed_check(<<-ADM, 66, 155)
+      while flag == 1
+        n = view[0]
+        #{REFILL}
+        while true
+          break
+        end
+        return n
+      end
+      view[1]
+      ADM
+  end
+
+  it "moves a field after the last struct read before two nested loop heads" do
+    loan_check(<<-ADM, 6566)
+      loan = p.borrow
+      n = 0
+      while true
+        n = loan.left[0] * 100
+        n += await consume(p.left.move)
+        p.right.slice.lines.each do |line|
+          i = 0
+          while i < line.size
+            i += 1
+            next
+          end
+          next
+        end
+        break
+      end
+      n
+      ADM
+  end
+
+  it "keeps the old generation protected through a real repeat even after restoring the slot" do
+    body = <<-ADM
+      loan = p.borrow
+      n = 0
+      i = 0
+      while i < 2
+        n = loan.left[0]
+        p.left.release
+        p.left = try "XY".encode
+        j = 0
+        until j == 2
+          j += 1
+          next
+        end
+        i += 1
+        break
+      end
+      n * 100 + p.left[0]
+      ADM
+    loan_check(body, 6588, 3)
+    LoanHost.refuse_descriptor(loan_owner(body.sub("break", "next")), "while a byte slice is borrowed")
+    fresh = body.sub("loan = p.borrow\n", "").sub("n = loan.left", "loan = p.borrow\nn = loan.left")
+    loan_check(fresh.sub("break", "next"), 8888, 4)
+  end
+
+  it "binds cancellation to the inner scope and skips the outer successor on return" do
+    loan_fixed_check(<<-ADM, 66, 155)
+      scope do
+        if flag == 1
+          n = view[0]
+          #{REFILL}
+          scope do
+            scope.cancel
+          end
+          return n
+        end
+      end
+      view[1]
+      ADM
+  end
+
+  it "discards a synthetic repeat when all paths leave through a branch or match" do
+    loan_fixed_check(<<-ADM, 155, 156)
+      while true
+        n = view[flag]
+        #{REFILL}
+        while n < 156
+          break
+        end
+        if flag == 0
+          break
+        else
+          match flag
+          when 1 then break
+          else return -2
+          end
+        end
+      end
+      n
+      ADM
+  end
+
+  it "separates next in a listener from the outer loop and keeps the event order" do
+    loan_fixed_check(<<-ADM, 15510, 15511)
+      events = Channel(Int32).new(2)
+      events.send(1)
+      events.send(flag)
+      events.close
+      while true
+        n = view[0]
+        #{REFILL}
+        listen events do
+          on message do |item|
+            n = n * 10 + item
+            next
+          end
+        end
+        break
+      end
+      n
+      ADM
+  end
+
+  it "allows an inner next after the last read in a listener handler" do
+    loan_fixed_check(<<-ADM, 155, 156)
+      events = Channel(Int32).new(1)
+      events.send(flag)
+      listen events do
+        on message do |item|
+          n = view[item]
+          #{REFILL}
+          i = 0
+          while i < item
+            i += 1
+            next
+          end
+          break
+        end
+      end
+      n
+      ADM
+  end
+
+  {
+    "outer fallthrough"               => "i = 0\nwhile i < 2\nn += view[0]\n#{REFILL}\ni += 1\nwhile flag == 0\nbreak\nend\nend\nn",
+    "inner test"                      => "while true\n#{REFILL}\nuntil n == view.size\nbreak\nend\nbreak\nend\nn",
+    "inner body"                      => "while true\n#{REFILL}\nwhile flag == 1\nn = view[0]\nbreak\nend\nbreak\nend\nn",
+    "outer break after inner break"   => "while flag == 1\nwhile true\nbreak\nend\n#{REFILL}\nbreak\nend\nview[0]",
+    "outer cancel after inner cancel" => "scope do\nscope do\nscope.cancel\nend\n#{REFILL}\nscope.cancel\nend\nview[1]",
+    "inner successor"                 => "while true\n#{REFILL}\nwhile true\nbreak\nend\nn = view[1]\nbreak\nend\nn",
+    "outer successor"                 => "while flag == 1\n#{REFILL}\nwhile true\nbreak\nend\nbreak\nend\nview[0]",
+    "break across scope"              => "while flag == 1\n#{REFILL}\nscope do\nbreak\nend\nreturn n\nend\nview[0]",
+    "next across scope"               => "while true\nn = view[0]\n#{REFILL}\nscope do\nnext\nend\nbreak\nend\nn",
+    "cancel across loops"             => "scope do\n#{REFILL}\nwhile true\nuntil false\nscope.cancel\nend\nend\nreturn n\nend\nview[1]",
+    "sibling next"                    => "while true\nn = view[0]\n#{REFILL}\nif flag == 0\nwhile true\nbreak\nend\nelse\nnext\nend\nbreak\nend\nn",
+    "implicit else"                   => "while true\nn = view[0]\n#{REFILL}\nif flag == 0\nbreak\nend\nend\nn",
+    "one continuing match"            => "while true\nn = view[0]\n#{REFILL}\nmatch flag\nwhen 0 then break\nelse n += 1\nend\nend\nn",
+    "explicit arm next"               => "while true\nn = view[0]\n#{REFILL}\nmatch flag\nwhen 0 then break\nelse next\nend\nend\nn",
+    "guard failure"                   => "while true\nn = view[0]\n#{REFILL}\nmatch flag\nwhen 0 if false then break\nelse n += 1\nend\nend\nn",
+    "listener cancellation"           => "scope do\nch = Channel(Int32).new(1)\nch.send(1)\n#{REFILL}\nlisten ch do\non message do |_|\nscope.cancel\nend\nend\nreturn n\nend\nview[0]",
+  }.each do |path, body|
+    it "protects a reachable read via #{path}" do
+      LoanHost.refuse_descriptor(loan_fixed(body), "while a byte slice is borrowed")
+    end
+  end
+end
+
+describe "G6m combinations of loop and scope exits" do
+  it "rejects a refill exactly when a reachable arm leads to another read" do
+    checked = 0
+    AdamasV2::SpecSupport::NativeInstanceBridge.with_scratch("nested-loan") do |dir|
+      path = File.join(dir, "cases.adm")
+      # Only next and fallthrough return to the read at the head.
+      # Break returns from inside the scope. Cancellation skips that return.
+      {false, true}.each do |read_on_break|
+        {false, true}.each do |read_on_cancel|
+          targets = {"break" => read_on_break, "scope.cancel" => read_on_cancel,
+                     "return n" => false, "next" => true, "yield_now()" => true}
+          targets.keys.each_repeated_permutation(3) do |arms|
+            source = loan_fixed(<<-ADM)
+              scope do
+                i = 0
+                while i < 2
+                  n = view[0]
+                  #{REFILL}
+                  i += 1
+                  j = 0
+                  until j == 2
+                    j += 1
+                    if j == 1
+                      next
+                    end
+                    break
+                  end
+                  scope do
+                    scope.cancel
+                  end
+                  unless flag == 0
+                    match flag
+                    when 1 if i == 1 then #{arms[0]}
+                    else #{arms[1]}
+                    end
+                  else
+                    #{arms[2]}
+                  end
+                end
+                return #{read_on_break ? "view[0]" : "n"}
+              end
+              #{read_on_cancel ? "view[1]" : "n"}
+              ADM
+            File.write(path, source)
+            snapshot = LoanHost.session(dir).run(root_path: path)
+            snapshot.readiness.ready_for_semantic_phase?.should be_true, source
+            error = AdamasV2.scheduled_lowering_error(snapshot)
+            if arms.any? { |arm| targets[arm] }
+              error.should_not be_nil, source
+              error.not_nil!.should contain("while a byte slice is borrowed"), source
+            else
+              error.should be_nil, "#{error}\n#{source}"
+            end
+            checked += 1
+          end
+        end
+      end
+    end
+    checked.should eq(500)
   end
 end

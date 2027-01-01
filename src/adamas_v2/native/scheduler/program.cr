@@ -523,6 +523,14 @@ module AdamasV2
       complete_worker(value)
     end
 
+    private def task_scope_call?(call : SyntaxNode) : Bool
+      self.class.scope_call?(call) && !callable_named?("scope")
+    end
+
+    private def listen_call?(call : SyntaxNode) : Bool
+      listener_call?(call, "listen") && !callable_named?("listen")
+    end
+
     private def task_scope(block : SyntaxNode, tail : Bool) : Bool
       reject(block, "scope requires a block without parameters") unless block.kind.block? && block.block_parameters.empty?
       @has_scope = true
@@ -737,10 +745,10 @@ module AdamasV2
           iterate_bytes(call, block, tail)
           return true
         end
-        if self.class.scope_call?(call) && !callable_named?("scope")
+        if task_scope_call?(call)
           return task_scope(block, tail)
         end
-        if listener_call?(call, "listen") && !callable_named?("listen")
+        if listen_call?(call)
           listen(call, block, tail)
           return true
         end

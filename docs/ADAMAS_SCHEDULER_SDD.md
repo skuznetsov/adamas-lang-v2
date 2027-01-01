@@ -1258,6 +1258,10 @@ pointer travels in a task word or survives a yield.
   checks this condition per nested destination. A moved parent blocks
   all descendant writes. Committing a child clears proofs that used
   its slots and leaves independent siblings untouched.
+  [G6m](ADAMAS_LOCAL_GENERIC_INFERENCE_SDD.md#g6m-last-uses-in-nested-loops)
+  binds `break` and `next` to the nearest loop, iterator or listener
+  when computing loan ends. Only a nested task scope redirects
+  `scope.cancel`. All arms of a listener still share its loop head.
   Other tasks choose independently. Captures, copies, channel payloads,
   task results and C exports of the owner are outside this profile.
 - [`adamas explain`](FRONTIER_SDD.md#explaining-scheduled-programs)

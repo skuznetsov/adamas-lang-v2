@@ -33,8 +33,10 @@ local or worker parameter after a whole or partial transfer.
 allows the moved fields to differ across continuing branches.
 [G6l](#g6l-conditional-restoration-of-nested-structures) applies the same
 rule inside a nested field while protecting its ancestors and siblings.
+[G6m](#g6m-last-uses-in-nested-loops) distinguishes the targets of loop
+jumps and scope cancellation when computing the last read of a loan.
 See the [language frontier](ADAMAS_LANGUAGE_EVOLUTION_SDD.md) and
-[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6l-verification).
+[implementation plan](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6m-verification).
 
 ## Goal and starting point
 
@@ -836,9 +838,12 @@ continuation. A direct return or failure bypasses the continuation.
 may run again. A view declared inside an iteration is fresh on each
 pass. An outer loan used on a later pass stays live on the backedge.
 
+[G6m](#g6m-last-uses-in-nested-loops) refines the treatment of nested
+jumps and branches whose arms all transfer control.
+
 **Boundaries.** This is structured control-flow analysis. Shadowed
-spellings, nested jumps and conditions that would require proving two
-predicates exclusive may conservatively extend a loan. Ending a loan
+spellings and conditions that would require proving two predicates
+exclusive may conservatively extend a loan. Ending a loan
 emits no instruction and changes neither the ABI nor cleanup order.
 The owner still drops on its original exit unless explicitly moved or
 released. [G6f](#g6f-conditional-moves-and-drop-at-joins) checks which
@@ -1348,6 +1353,71 @@ that allocates a buffer still fails a transitive `no alloc` check.
 Repeat the [G6l probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6l-verification)
 when changing layout, slot identity, continuing edges, snapshot equality,
 loan checks, publication, cleanup or heap accounting.
+
+## G6m. Last uses in nested loops
+
+A named loan can end before an inner loop even when that loop repeats.
+In this [example](../spec/native/adamas_scheduler_loan_ends_spec.cr),
+`p` owns two byte buffers and `loan` aliases the original pair.
+
+```text
+loan = p.borrow
+n = 0
+i = 0
+while i < 2
+  n = loan.left[0]
+  p.left.release
+  p.left = try "XY".encode
+  j = 0
+  until j == 2
+    j += 1
+    next
+  end
+  i += 1
+  break
+end
+n * 100 + p.left[0]
+```
+
+For original bytes `"AB"` the result is 6588. The inner `next` only
+repeats the counter loop. Change the outer `break` to `next` and the
+release must fail at compile time. Restoring the owner in the same slot
+does not make a loan of the old bytes valid again. Moving the declaration
+of `loan` immediately before its read inside the outer loop creates a
+fresh loan on each pass. That variant returns 8888 after two passes.
+
+**Jump targets.** The [last-use index](../src/adamas_v2/native/scheduler/loan_liveness.cr)
+treats a nested statement as one position in the enclosing list. It
+visits the test or call header with the enclosing targets and indexes
+every variable use in the body. A loop binds `break` and `next` in
+its body. A task scope binds only `scope.cancel`. Thus cancellation
+can cross loops, and loop control can cross task scopes. A listener
+owns the jumps in all its handlers. The same loop rule applies to byte
+and CSV field iteration and to `try await` record and fragment loops.
+
+Reads on a local repeat already occur inside the indexed statement.
+Reads on a local exit occur in its continuation. Neither jump needs
+the target of an enclosing loop. When [lowering the body](../src/adamas_v2/native/scheduler/program.cr),
+the compiler installs its own real targets and checks each branch
+again. A loop head retains the incoming loans needed on a repeat,
+including a later event in a different handler. Independent cursor
+and helper pins remain in force.
+
+**Fallthrough.** An `if`, `unless` or [exhaustive match](../src/adamas_v2/native/scheduler/patterns.cr)
+at the end of a list has no normal successor if every arm ends in a
+transfer. Each jump still contributes its own target and each return
+or failure still consumes its operands. A missing `else` on an `if` or
+one continuing arm keeps normal fallthrough. A guarded pattern cannot
+establish exhaustive coverage by itself.
+
+This rule does not prove a loop executes, infer that an entire nested
+loop or scope always exits the function, or correlate separate tests.
+Those cases can retain a loan longer than needed. The analysis changes
+no runtime instructions, storage layout or drop order for existing
+programs. Repeat the [G6m probes](ADAMAS_LANGUAGE_EVOLUTION_IMPLEMENTATION_PLAN.md#g6m-verification)
+when changing jump binding, block dispatch, match coverage, named
+loans or storage reuse. In particular, revisit `each` before admitting
+a receiver block that does not create a local loop.
 
 ### Decisions for the next gates
 
